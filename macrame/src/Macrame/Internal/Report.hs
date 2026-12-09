@@ -1,0 +1,703 @@
+-- | How diagnostics look and how they reach GHC. All the wording of
+-- the plugin's messages is here.
+module Macrame.Internal.Report
+  ( -- * Messages
+    message,
+    ghcDiagnostic,
+
+    -- * Reporting
+    wanted,
+    addToParsed,
+  )
+where
+
+import Data.List (sortBy)
+import Data.List.NonEmpty (NonEmpty (..))
+import Data.List.NonEmpty qualified as NonEmpty
+import GHC.Driver.Plugins (ParsedResult (..), PsMessages (..))
+import GHC.Parser.Errors.Types (PsMessage (..))
+import GHC.Types.Error
+  ( DiagnosticMessage,
+    DiagnosticReason (..),
+    Messages,
+    addMessage,
+    emptyMessages,
+    isEmptyMessages,
+    mkPlainDiagnostic,
+    mkSimpleUnknownDiagnostic,
+    noHints,
+    unionMessages,
+  )
+import GHC.Types.SrcLoc
+  ( SrcSpan (..),
+    leftmost_smallest,
+    srcSpanFile,
+    srcSpanStartCol,
+    srcSpanStartLine,
+  )
+import GHC.Utils.Error (DiagOpts, mkPlainMsgEnvelope)
+import GHC.Utils.Outputable
+  ( Outputable,
+    SDoc,
+    char,
+    colon,
+    comma,
+    doubleQuotes,
+    empty,
+    ftext,
+    hsep,
+    int,
+    nest,
+    ppr,
+    punctuate,
+    text,
+    vcat,
+    (<+>),
+    (<>),
+  )
+import Macrame.Internal.Diagnostic
+import Macrame.Internal.Options
+  ( BadNumber (..),
+    LimitOption (..),
+    MissingValue (..),
+    OptionError (..),
+    Options,
+    SwitchOption (..),
+    UnexpectedValue (..),
+    UnknownOption (..),
+    WarningOption (..),
+    defaultOptions,
+    limitName,
+    limitValue,
+    optionNames,
+    switchName,
+    warningOn,
+  )
+import Prelude hiding ((<>))
+
+{- Note [How diagnostics reach GHC]
+
+The plugin finds its problems in parsedResultAction. It adds them to
+parsedResultMessages, as PsUnknownMessage envelopes, and GHC prints
+them with the parser's own. An error there stops GHC before the
+renamer.
+
+The severity comes from the DiagnosticReason, through GHC's DiagOpts:
+
+- errors: ErrorWithoutFlag;
+- warnings with a GHC flag: WarningWithFlag, so -Wno-<flag> silences
+  them and -Werror turns them into errors, as for GHC's own warnings;
+- warnings with no GHC flag: WarningWithoutFlag. The plugin drops them
+  itself when their option turns them off (see 'wanted').
+-}
+
+{- Note [Warnings next to errors]
+
+When parsedResultAction returns errors, GHC throws them and drops the
+warnings of the parse: they are printed only when no error is thrown.
+So when there is an error, every warning (the parser's and the
+plugin's) goes into psErrors too. Each envelope keeps its own severity,
+so the warnings still print as warnings.
+-}
+
+{- Note [Layout]
+
+GHC prints a diagnostic as its header (file:line:col: error:) and the
+message, indented by 4. A one-line message that fits stays on the
+header line; a longer one starts on the next line.
+
+The first line of a message is "[Macrame]" and a sentence. Below it,
+relative to the first line:
+
+- position lines (file:line:col: what is there) are indented by 2,
+  sorted by position;
+- expected:/found: lines, notes and a quoted clause line are indented
+  by 4;
+- the expansion chain is indented by 2, innermost use first. A chain
+  of more than 10 uses shows the 5 innermost, a line
+  "... <n> more expansions ...", and the 5 outermost.
+-}
+
+-- | Whether a diagnostic is reported under these options: the
+-- warnings with no GHC flag can be turned off by an option.
+wanted :: Options -> Diagnostic -> Bool
+wanted opts d = case level d of
+  Warning (ByOption w) -> warningOn opts w
+  _ -> True
+
+-- | Add diagnostics to a parse result. See Note [How diagnostics reach
+-- GHC] and Note [Warnings next to errors].
+addToParsed :: DiagOpts -> Options -> [Diagnostic] -> ParsedResult -> ParsedResult
+addToParsed diagOpts opts ds r =
+  r {parsedResultMessages = moved}
+  where
+    old = r.parsedResultMessages
+    kept = filter (wanted opts) ds
+    errs = foldr (addMessage . envelope) old.psErrors [d | d <- kept, isError d]
+    warns = foldr (addMessage . envelope) old.psWarnings [d | d <- kept, not (isError d)]
+    moved
+      | isEmptyMessages errs = PsMessages {psWarnings = warns, psErrors = errs}
+      | otherwise = PsMessages {psWarnings = none, psErrors = unionMessages errs warns}
+    none :: Messages PsMessage
+    none = emptyMessages
+    envelope d =
+      mkPlainMsgEnvelope
+        diagOpts
+        (location d)
+        (PsUnknownMessage (mkSimpleUnknownDiagnostic (ghcDiagnostic d)))
+    isError d = case level d of
+      Error -> True
+      Warning _ -> False
+
+-- | A diagnostic as GHC's diagnostic message.
+ghcDiagnostic :: Diagnostic -> DiagnosticMessage
+ghcDiagnostic d = mkPlainDiagnostic reason noHints (message d)
+  where
+    reason = case level d of
+      Error -> ErrorWithoutFlag
+      Warning (ByFlag f) -> WarningWithFlag f
+      Warning (ByOption _) -> WarningWithoutFlag
+
+-- | The text of a diagnostic. See Note [Layout].
+message :: Diagnostic -> SDoc
+message d = case d of
+  MalformedMacroHead p -> line $ case p.problem of
+    NoMacroName ->
+      text "A macro clause needs an unqualified lowercase name after 'macro'"
+    PatternNotAllowed t ->
+      text "A macro clause cannot have the pattern" <+> quoted (shown t)
+  MalformedMacroBody p ->
+    line $
+      text "A clause of"
+        <+> q p.macro
+        <> text " has guards; macro clauses cannot have guards"
+  MacroArityMismatch p -> case p.problem of
+    ClausesDiffer c ->
+      lines'
+        ( text "The clauses of"
+            <+> q p.macro
+            <+> text "have different numbers of patterns"
+        )
+        ( positionLines
+            [ (c.first.at, count c.first.patterns "pattern"),
+              (c.other.at, count c.other.patterns "pattern")
+            ]
+        )
+    SignatureDiffers s ->
+      lines'
+        ( text "A clause of"
+            <+> q p.macro
+            <+> text "has"
+            <+> count s.clause.patterns "pattern"
+            <> text ", but its signature has"
+            <+> count s.parameters "parameter"
+        )
+        (positionLines [(s.signature, text "signature"), (s.clause.at, text "clause")])
+  MixedMacroKinds p ->
+    lines'
+      (text "The clauses of" <+> q p.macro <+> text "have different kinds of body")
+      (positionLines [(k.at, bodyKind k.kind) | k <- [p.first, p.other]])
+  DiscontiguousMacroClauses p ->
+    lines'
+      (text "The clauses of" <+> q p.macro <+> text "are not in one block")
+      ( positionLines
+          [ (p.first, text "first clause"),
+            (p.apart, text "this clause, after other declarations")
+          ]
+      )
+  MissingMacroSignature p ->
+    line (text "The macro" <+> q p.macro <+> text "has no signature")
+  MalformedSignature p -> line $ case p.problem of
+    NotASort t ->
+      text "The signature of"
+        <+> q p.macro
+        <+> text "uses"
+        <+> q t
+        <> text ", which is neither a sort nor a data or newtype declaration"
+    HasForall ->
+      text "The signature of" <+> q p.macro <+> text "cannot have a 'forall'"
+    MisplacedArrow ->
+      text "In the signature of"
+        <+> q p.macro
+        <> text ", '->' can only separate the parameters of a 'Macro (...)'"
+  MalformedNameBinding p -> case p.problem of
+    NotANameBinding _ ->
+      line (text "A name binding must have the form 'Placeholder = name expression'")
+    Cycle c -> line $ case c.names of
+      n :| [] -> text "The name binding of" <+> q n <+> text "depends on itself"
+      ns ->
+        text "The name bindings of"
+          <+> listAnd (map q (NonEmpty.toList ns))
+          <+> text "depend on each other in a cycle"
+    BoundTwice b ->
+      lines'
+        (q b.name <+> text "is bound twice")
+        ( positionLines
+            [(b.first, text "first binding"), (b.second, text "second binding")]
+        )
+    UppercaseString u ->
+      line (text "The string placeholder" <+> q u.name <+> text "must be lowercase")
+  MalformedEach p -> line $ case p.problem of
+    EachNotInFront ->
+      text "'each' must stand in front of a list comprehension or a prefix equation"
+    LoopLineNotSignature ->
+      text
+        "A loop that stands as a line of a declaration body must produce \
+        \signatures, 'name :: Type'"
+    EachNotOutermost ->
+      text "'Each' must be the outermost word of a case alternative's pattern"
+    BadLoopQualifier ->
+      text "A qualifier of a loop must be a generator or a 'let' of name bindings"
+    FallibleGenerator t ->
+      text "The generator pattern"
+        <+> quoted (shown t)
+        <+> text "can fail on an element of its list"
+    GuardedRepetition ->
+      text
+        "A repeated equation or alternative cannot have several guarded \
+        \right-hand sides"
+  MalformedSpread p -> line $ case p.problem of
+    SpreadMisplaced ->
+      spreadForm p.form
+        <+> text
+          "can only stand in a list, a tuple, an argument list, a deriving \
+          \clause or a context"
+    SpreadInExpand ->
+      spreadForm p.form <+> text "cannot be a direct argument of 'expand'"
+  ReservedName p -> line $ case p.use of
+    KeywordMisused k u ->
+      quoted (keyword k) <+> text "is reserved and cannot be" <+> keywordUse u
+    MacroAsOrdinaryName ->
+      text "'macro' is reserved and cannot be used as an ordinary name"
+    LoopWordMisused w u ->
+      quoted (loopWord w)
+        <+> text "is reserved and cannot be"
+        <+> loopWordUse u
+        <+> text "in a macro clause"
+  MalformedMetadata p -> line $ case p.problem of
+    MixedOperator op ->
+      text "':@' cannot be mixed with" <+> q op <+> text "in one operator chain"
+    NotATag ->
+      text "The right side of ':@' must be a tag, alone or applied to its fields"
+  MalformedShape p ->
+    line (q p.shape <+> text "cannot be a shape: it" <+> shapeProblem p.problem)
+  QuotationInMacro p -> line $ case p.problem of
+    QuotationNotWholeBody ->
+      text
+        "A quotation can only be the whole body of a macro, as [d| ... |] \
+        \or [t| ... |]"
+    QuotationInExpand -> text "A quotation cannot be an argument of 'expand'"
+  MalformedExpand _ -> line (text "'expand' must be applied to the name of a macro")
+  UnknownMacro p -> line $ case p.reason of
+    NotInScope AfterExpand ->
+      q p.name <+> text "is not in scope; 'expand' needs the name of a macro"
+    NotInScope (AtParameter a) ->
+      text "The"
+        <+> text (ordinal a.position)
+        <+> text "argument of"
+        <+> q a.macro
+        <+> text "must be the name of a macro, but"
+        <+> q p.name
+        <+> text "is not in scope"
+    NotAMacro -> q p.name <+> text "is not a macro: it has no 'macro' clauses"
+  AmbiguousMacro p ->
+    line $
+      text "The macro name"
+        <+> q p.name
+        <+> text "is ambiguous: it could be"
+        <+> alternatives p.candidates
+  WrongNumberOfArguments p ->
+    line $
+      q p.macro
+        <+> text "takes"
+        <+> count p.arity "argument"
+        <> text ", but is given"
+        <+> int p.given
+  SortMismatch p -> case p.problem of
+    Mismatch m ->
+      lines'
+        (text "Wrong sort" <+> place m.place)
+        [ nest 4 (text "expected:" <+> shown m.expected),
+          nest 4 (text "found:    " <> shown m.found)
+        ]
+    PassedMacroHasSortVariables v ->
+      line $
+        text "The macro"
+          <+> q v.name
+          <+> text "has sort variables, so it cannot be passed by name"
+    DeclsNotAResult _ -> line (text "'Decls' can only be the result of a signature")
+    TwoSorts t ->
+      lines'
+        (text "The variable" <+> q t.name <+> text "has two different sorts")
+        (positionLines [(s.at, shown s.sort) | s <- [t.first, t.second]])
+  AmbiguousSort p ->
+    line $
+      text "No argument of"
+        <+> q p.macro
+        <+> text "fixes its sort variable"
+        <+> q p.variable
+  UnknownTag p ->
+    line (text "The tag" <+> q p.tag <+> text "is not a data constructor in scope")
+  AmbiguousTag p ->
+    line $
+      text "The tag"
+        <+> q p.tag
+        <+> text "is ambiguous: it could be"
+        <+> alternatives p.candidates
+  ResolutionMismatch p -> case p.plugin of
+    ResolvedTo g ->
+      line $
+        text "The plugin resolved"
+          <+> q p.name
+          <+> text "to"
+          <+> global g
+          <> text ", but GHC resolves it to"
+          <+> global p.ghc
+    FoundNotInScope -> unresolved p "not in scope"
+    FoundAmbiguous -> unresolved p "ambiguous"
+  NoMatchingMacroClause p ->
+    expanded p.expansion $
+      text "No clause of" <+> quoted (ppr p.macro.name) <+> text "matches its arguments"
+  ArgumentNotAName p ->
+    expanded p.expansion $
+      q p.name
+        <+> text "is a binder or part of a name expression, so it cannot be qualified"
+  NamePrefixMismatch p ->
+    expanded p.expansion $
+      text "The name"
+        <+> quoted (text p.name)
+        <+> text "does not start with"
+        <+> doubleQuotes (text p.prefix)
+  MalformedMacroName p ->
+    expanded p.expansion $
+      text "The placeholder"
+        <+> q p.placeholder
+        <+> text "gives"
+        <+> doubleQuotes (text p.value)
+        <> case p.problem of
+          NotAValidName -> text ", which is not a valid name"
+          WrongCase c -> text ", but it must give" <+> nameCase c <+> text "name"
+          ReservedWord -> text ", which is reserved"
+  AmbiguousName p ->
+    expanded p.expansion $
+      q p.name
+        <> text ", written in a body in module"
+        <+> q p.inModule
+        <> text ", is ambiguous there: it could be"
+        <+> alternatives p.candidates
+  MacroNameCaptured p ->
+    expanded p.expansion $
+      text "The name"
+        <+> q p.name
+        <+> text
+          "from a clause lands inside the scope of a local variable of the \
+          \same name, bound at"
+        <+> position p.binder
+  MacroCycle p ->
+    expanded p.expansion $
+      quoted (ppr p.macro.name)
+        <+> text "is used again with the same arguments while it is being expanded"
+  MacroExpansionTooDeep p ->
+    expanded p.expansion $
+      text "Expansions are nested more than"
+        <+> int p.limit
+        <+> text "deep;"
+        <+> limitHint MaxDepth
+  MacroExpansionTooLarge p ->
+    expanded p.expansion $
+      text "Expanding"
+        <+> quoted (ppr p.macro.name)
+        <+> case p.limit of
+          TooManyExpansions n ->
+            text "takes more than"
+              <+> int n
+              <+> text "expansions;"
+              <+> limitHint MaxExpansions
+          TooManyNodes n ->
+            text "handles a term of more than"
+              <+> int n
+              <+> text "syntax nodes;"
+              <+> limitHint MaxNodes
+  IncompleteMacroClauses p ->
+    lines'
+      ( text "The clauses of"
+          <+> q p.macro
+          <+> text "do not cover every argument its signature allows"
+      )
+      [nest 4 (text "not matched:" <+> shown m) | m <- p.missing]
+  UnusedMacroParameter p ->
+    line $
+      text "The"
+        <+> parameterKind p.kind
+        <+> q p.name
+        <+> text "is not used in its clause"
+  UnusedMacroLocal p ->
+    line $
+      text "The local binder"
+        <+> q p.name
+        <+> text "is not used in the body of"
+        <+> q p.macro
+  GeneratedNameMismatch p ->
+    lines'
+      ( q p.name
+          <+> text "refers to"
+          <+> global p.resolvedTo
+          <> text ", but a use at"
+          <+> position p.generatedAt
+          <+> text "generates a top-level"
+          <+> q p.name
+          <+> text "in module"
+          <+> q p.inModule
+      )
+      [turnOff WarnGeneratedNameMismatch]
+  MetadataOperatorInScope p ->
+    lines'
+      ( case p.source of
+          DefinedIn m ->
+            text "Module"
+              <+> q m
+              <+> text "defines an operator ':@', which macros read as metadata"
+          ImportedFrom m ->
+            text "The import of"
+              <+> q m
+              <+> text "brings an operator ':@' into scope, which macros read as metadata"
+      )
+      [turnOff WarnMetadataOperator]
+  BadPluginOption p -> line (optionError p.problem)
+  where
+    line s = lines' s []
+    expanded e first = lines' first (clauseLine e ++ chainLines e)
+    unresolved :: ResolutionMismatch -> String -> SDoc
+    unresolved p what =
+      lines'
+        ( text "The plugin found"
+            <+> q p.name
+            <+> text what
+            <> text ", but GHC resolves it to"
+            <+> global p.ghc
+        )
+        [ nest 4 $
+            text "An expansion in module"
+              <+> q p.inModule
+              <+> text "may define it, or code the plugin cannot see."
+        ]
+
+-- | A message: the first line, then the lines below it.
+lines' :: SDoc -> [SDoc] -> SDoc
+lines' first rest = vcat (text "[Macrame]" <+> first : rest)
+
+turnOff :: WarningOption -> SDoc
+turnOff w =
+  nest 4 . text $
+    "(turn off with -fplugin-opt=Macrame:" ++ switchName (NoWarn w) ++ ")"
+
+limitHint :: LimitOption -> SDoc
+limitHint l =
+  text ("the limit is set with -fplugin-opt=Macrame:" ++ limitName l ++ "=<n>")
+
+optionError :: OptionError -> SDoc
+optionError e = case e of
+  UnknownOption u ->
+    text "Unknown option"
+      <+> doubleQuotes (text u.option)
+      <> text "; the options are"
+      <+> listAnd (map text optionNames)
+  MissingValue m ->
+    text "The option"
+      <+> text (limitName m.limit)
+      <+> text "needs a value, as in"
+      <+> text (limitName m.limit ++ "=" ++ show (limitValue defaultOptions m.limit))
+  UnexpectedValue u ->
+    text "The option"
+      <+> text (switchName u.switch)
+      <+> text "takes no value, but is given"
+      <+> doubleQuotes (text u.value)
+  NotAPositiveNumber b ->
+    text "The option"
+      <+> text (limitName b.limit)
+      <+> text "needs a positive whole number, not"
+      <+> doubleQuotes (text b.value)
+  TooLarge b ->
+    text "The value"
+      <+> doubleQuotes (text b.value)
+      <+> text "of option"
+      <+> text (limitName b.limit)
+      <+> text "is too large; the largest is"
+      <+> text (show (maxBound :: Int))
+
+-- Pieces of sentences
+
+bodyKind :: BodyKind -> SDoc
+bodyKind k = text $ case k of
+  ExpressionBody -> "an expression"
+  DeclarationsBody -> "declarations"
+  TypeBody -> "a type"
+
+spreadForm :: SpreadForm -> SDoc
+spreadForm f = text $ case f of
+  LowerSpread -> "'spread'"
+  UpperSpread -> "'Spread'"
+
+keyword :: Keyword -> SDoc
+keyword k = text $ case k of
+  MacroWord -> "macro"
+  ExpandWord -> "expand"
+
+keywordUse :: KeywordUse -> SDoc
+keywordUse u = text $ case u of
+  Defined -> "defined"
+  Bound -> "bound"
+  Imported -> "named in an import list"
+  NamedMacro -> "the name of a macro"
+
+loopWord :: LoopWord -> SDoc
+loopWord w = text $ case w of
+  Each -> "each"
+  Spread -> "spread"
+  EachCon -> "Each"
+  SpreadCon -> "Spread"
+
+loopWordUse :: LoopWordUse -> SDoc
+loopWordUse u = text $ case u of
+  LoopBound -> "bound"
+  LoopAsName -> "used as an ordinary name"
+  LoopAsTag -> "used as a tag"
+  LoopNamedMacro -> "the name of a macro"
+
+shapeProblem :: ShapeProblem -> SDoc
+shapeProblem s = case s of
+  RecordSyntax -> text "uses record syntax"
+  TypeParameters -> text "has type parameters"
+  StrictnessMarks -> text "has strictness marks"
+  HasContext -> text "has a context"
+  GadtConstructor -> text "has a constructor in GADT syntax"
+  ExistentialConstructor -> text "has a constructor with existential variables"
+  OperatorConstructor -> text "has an operator constructor"
+  FieldNotASort t ->
+    text "has a field of type" <+> shown t <> text ", which is not a sort"
+
+place :: Place -> SDoc
+place p = case p of
+  InArgument a ->
+    text "in the" <+> text (ordinal a.position) <+> text "argument of" <+> q a.macro
+  InClauseBody m -> text "in the body of a clause of" <+> q m
+  InTerm -> text "in a term"
+  ForName x -> text "for" <+> q x
+  InGeneratorList -> text "in the list of a generator"
+  InSpreadList -> text "in the list of a spread"
+  InNameExpressionOperand -> text "in an operand of a name expression"
+  InPattern -> text "in a pattern"
+  InResult m -> text "in the result of" <+> q m
+  PassedByName f -> text "in the macro" <+> q f <> text ", passed by name"
+
+nameCase :: NameCase -> SDoc
+nameCase c = text $ case c of
+  Lowercase -> "a lowercase"
+  Uppercase -> "an uppercase"
+
+parameterKind :: ParameterKind -> SDoc
+parameterKind k = text $ case k of
+  HeadVariable -> "head variable"
+  Placeholder -> "placeholder"
+  LoopVariable -> "loop variable"
+
+-- Helpers
+
+-- | A name as written, in single quotes.
+q :: (Outputable a) => a -> SDoc
+q = quoted . ppr
+
+quoted :: SDoc -> SDoc
+quoted s = char '\'' <> s <> char '\''
+
+shown :: Shown -> SDoc
+shown (Shown s) = s
+
+global :: Global -> SDoc
+global g = ppr g.home <> char '.' <> ppr g.name
+
+alternatives :: Alternatives -> SDoc
+alternatives a = listOr (map global (a.first : NonEmpty.toList a.others))
+
+-- | @file:line:col@ of the start of a span.
+position :: SrcSpan -> SDoc
+position s = case s of
+  RealSrcSpan r _ ->
+    ftext (srcSpanFile r)
+      <> colon
+      <> int (srcSpanStartLine r)
+      <> colon
+      <> int (srcSpanStartCol r)
+  UnhelpfulSpan _ -> ppr s
+
+-- | Lines of positions and what is there, sorted by position.
+positionLines :: [(SrcSpan, SDoc)] -> [SDoc]
+positionLines ps =
+  [ nest 2 (position s <> colon <+> what)
+  | (s, what) <- sortBy (\a b -> leftmost_smallest (fst a) (fst b)) ps
+  ]
+
+-- | The quoted clause line of an expansion, if any.
+clauseLine :: Expansion -> [SDoc]
+clauseLine e = case e.line of
+  Nothing -> []
+  Just l -> [nest 4 (text l.text <> text "  (" <> position l.at <> char ')')]
+
+-- | The expansion chain, innermost use first. See Note [Layout].
+chainLines :: Expansion -> [SDoc]
+chainLines e
+  | n > 10 = map frame (take 5 frames) ++ [more] ++ map frame (drop (n - 5) frames)
+  | otherwise = map frame frames
+  where
+    frames = e.inner ++ [e.use]
+    n = length frames
+    frame f =
+      nest 2 $
+        text "in the expansion of"
+          <+> global f.macro
+          <> text ", used at"
+          <+> position f.at
+    more = nest 2 (text "..." <+> int (n - 10) <+> text "more expansions ...")
+
+-- | @1 pattern@, @2 patterns@.
+count :: Int -> String -> SDoc
+count n word = int n <+> text (if n == 1 then word else word ++ "s")
+
+-- | @first@ to @tenth@, then @11th@, @21st@ and so on.
+ordinal :: Int -> String
+ordinal n
+  | n >= 1 && n <= 10 = small !! (n - 1)
+  | n `mod` 100 `elem` [11, 12, 13] = show n ++ "th"
+  | otherwise = show n ++ suffix (n `mod` 10)
+  where
+    small =
+      [ "first",
+        "second",
+        "third",
+        "fourth",
+        "fifth",
+        "sixth",
+        "seventh",
+        "eighth",
+        "ninth",
+        "tenth"
+      ]
+    suffix :: Int -> String
+    suffix 1 = "st"
+    suffix 2 = "nd"
+    suffix 3 = "rd"
+    suffix _ = "th"
+
+-- | @a, b or c@.
+listOr :: [SDoc] -> SDoc
+listOr = listWith "or"
+
+-- | @a, b and c@.
+listAnd :: [SDoc] -> SDoc
+listAnd = listWith "and"
+
+listWith :: String -> [SDoc] -> SDoc
+listWith conj xs = case reverse xs of
+  [] -> empty
+  [x] -> x
+  l : before -> hsep (punctuate comma (reverse before)) <+> text conj <+> l

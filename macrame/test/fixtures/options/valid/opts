@@ -1,0 +1,1 @@
+-fplugin-opt=Macrame:max-depth=5000 -fplugin-opt=Macrame:max-expansions=200000 -fplugin-opt=Macrame:max-nodes=2000000 -fplugin-opt=Macrame:no-warn-generated-name-mismatch -fplugin-opt=Macrame:no-warn-metadata-operator

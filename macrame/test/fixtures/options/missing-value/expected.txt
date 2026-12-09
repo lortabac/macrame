@@ -1,0 +1,2 @@
+MissingValue.hs:1:1: error:
+    [Macrame] The option max-nodes needs a value, as in max-nodes=1000000

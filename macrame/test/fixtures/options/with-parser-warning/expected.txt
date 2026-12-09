@@ -1,0 +1,6 @@
+WithParserWarning.hs:1:1: error:
+    [Macrame] The option max-depth needs a positive whole number, not "abc"
+
+WithParserWarning.hs:5:1: warning: [GHC-94817] [-Wtabs]
+    Tab character found here.
+    Suggested fix: Please use spaces instead.

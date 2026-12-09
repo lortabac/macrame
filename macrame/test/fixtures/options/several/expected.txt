@@ -1,0 +1,5 @@
+Several.hs:1:1: error:
+    [Macrame] The option max-depth needs a positive whole number, not "abc"
+
+Several.hs:1:1: error:
+    [Macrame] Unknown option "foo"; the options are max-depth, max-expansions, max-nodes, dump-expansions, no-warn-generated-name-mismatch and no-warn-metadata-operator

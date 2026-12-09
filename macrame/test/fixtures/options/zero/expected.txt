@@ -1,0 +1,2 @@
+Zero.hs:1:1: error:
+    [Macrame] The option max-depth needs a positive whole number, not "0"

@@ -1,0 +1,2 @@
+ValueOnSwitch.hs:1:1: error:
+    [Macrame] The option dump-expansions takes no value, but is given "yes"
