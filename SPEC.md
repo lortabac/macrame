@@ -3,7 +3,8 @@
 **Status:** draft, version 1. Nothing is implemented except two
 feasibility spikes (`spike/` and `spike-sorts/`). Statements marked
 **(verified)** were checked on GHC 9.10.3 and 9.14.1, with a spike or by
-parsing test files; the first spike was also run on 9.12.2 and 9.12.4.
+parsing test files; the first spike was also run on 9.12.2 and 9.12.4,
+and a statement checked on other versions names them.
 Unless it says otherwise, a "(verified)" on a piece of syntax means that
 it parses; the expansion rules and the sort rules themselves have never
 been run. Section 15 lists what is still open.
@@ -34,7 +35,9 @@ x = expand swap (1, 'c')
 x = ('c', 1)
 ```
 
-There are three kinds of macro, told apart by what they produce:
+There are three kinds of macro. The kind is determined by the form of
+the body (section 3); in the simplest case it is also what the macro
+produces:
 
 - An *expression macro*, like `swap`, produces an expression.
 
@@ -170,12 +173,17 @@ In a module compiled with the plugin:
     `[d | d <- ds]`;
   - `$x` and `$(…)`, with no space after the `$`, are read as splices
     and not as the operator `$`. Write `f $ x`.
-- **Two more extensions may be needed**, both implied by `GHC2021`.
+- **Two more extensions may be needed.**
   A signature that uses the sort `:::` needs `TypeOperators`, as for
-  any type operator. A type written inside an expression with the
-  keyword `type` (section 6) needs `ExplicitNamespaces` on GHC 9.10,
-  where the parser records an error without it **(verified)**; GHC 9.14
-  needs nothing.
+  any type operator; `GHC2021` includes it. A type written inside an
+  expression with the keyword `type` (section 6) needs
+  `ExplicitNamespaces` on GHC 9.10, where the parser records an error
+  without it. `GHC2021` does not include that extension: it comes
+  with `GHC2024`, or with `TypeOperators` or `TypeFamilies` when they
+  are enabled by name **(verified on 9.10.3)**. GHC 9.12 and 9.14
+  need nothing: there the keyword is checked by the renamer, which
+  never sees a form that the plugin has read **(verified on 9.12.2,
+  9.12.4 and 9.14.1 that the error comes from the renamer)**.
 
 
 ## 3. Defining a macro
@@ -220,8 +228,8 @@ parser groups them into one binding and does not check arities)**.
   | Anything else | Expression macro | Any sort but `Decls` |
 
   The name "expression macro" is historical: such a macro produces an
-  expression, a name, a list, a description, or a type that it took
-  from an argument.
+  expression, a name, a string, a list, a description, or a type
+  (section 6).
 - All clauses of a macro are in one module and form one contiguous
   block (`DiscontiguousMacroClauses`). There are no open macros. Two
   separate blocks of clauses with one name are this error too: the
@@ -263,8 +271,57 @@ macro swap (a, b) = (b, a)
   the *stub* of the macro. GHC imports and exports a macro like any
   value (section 11). A macro and a function therefore cannot have the
   same name in one module: GHC reports a duplicate definition.
+- **Only a name with clauses is a macro.** What makes a name a macro
+  is its `macro` clauses, recorded for its module (section 14), not
+  its type. `Macrame` exports the type `Macro` without its
+  constructor, so a module cannot build such a value itself. It can
+  still bind one, as in `alias = swap` or `fake = undefined`. Such a
+  binding is an ordinary value and not a macro: `expand alias` is an
+  error (`UnknownMacro`), and so is `alias` passed by name, for a
+  parameter of sort `Macro (…)`. A macro cannot be given a second
+  name; write a macro that expands it.
 - GHC checks only that a signature is well formed. Checking the
   clauses and the uses against it is done by the plugin.
+- **A signature that names something not in scope, or something
+  ambiguous, is left to GHC.** The plugin reads signatures before GHC
+  has resolved the module (section 11), so it meets the name first.
+  It *suspends* the macro and reports nothing about it, so that GHC
+  reports the name, with its usual suggestions, and the module does
+  not compile:
+  - The name can stand in the signature itself, or in a shape or a
+    synonym of the module that the signature leads to, as `Feild` in
+    `data Desc = Desc Feild`. Such a field is not a `MalformedShape`:
+    what it is cannot be known.
+  - The clauses of the macro are removed without being checked, and
+    the signature and the stub are kept. The clauses get no
+    diagnostic at all, not even for their form, until the signature
+    is repaired.
+  - A macro of the module whose clauses expand or name a suspended
+    macro is suspended too, and so on.
+  - An outermost use that involves a suspended macro, as its own
+    macro, anywhere in its arguments, or passed by name, is neither
+    checked nor expanded. It is replaced whole by a *stand-in* that
+    lets the module reach GHC's renamer.
+  - A metadata tag whose type, declared in the module, names
+    something not in scope or ambiguous has the same effect where it
+    is written: in a clause it suspends the macro, and in a use it
+    has the outermost use replaced.
+  - Everything else in the module is checked and expanded as usual.
+    If that reports an error of the plugin's own, compilation stops
+    before the renamer, as after any such error, and GHC reports the
+    name once that error is repaired.
+  - With the name, GHC may report references to what a replaced use
+    would have defined. They disappear with their cause.
+
+  If GHC does resolve the name, the comparison of section 11 reports
+  it (`ResolutionMismatch`): a stand-in is never compiled silently.
+  The message says whether an expansion of the module defines the
+  name. If one does, the name is a type that a macro generates, which
+  cannot be a shape (section 9). If none does, the plugin's resolver
+  was wrong, or the name is defined by something the plugin cannot
+  see, such as a Template Haskell splice: a shape is declared in the
+  source of a module or imported **(to confirm: none of this has
+  been tried; section 15.2)**.
 
 ### Sorts
 
@@ -272,22 +329,35 @@ macro swap (a, b) = (b, a)
 |---|---|
 | `Expr` | An expression. |
 | `Ty` | A type. |
-| `Var` | A lowercase identifier. |
-| `Con` | An uppercase identifier. |
+| `Var` | A lowercase identifier. Not an operator. |
+| `Con` | An uppercase identifier. Not an operator. |
 | `Str` | A string literal. |
 | `Decls` | The result of a declaration macro. Allowed only as the result of a signature: of the macro itself, or of a `Macro (…)` that it takes. Anywhere else it is an error (`SortMismatch`). |
 | `[S]`, `(S1, …, Sn)`, `()` | A list, a tuple or the unit written out, with parts of the given sorts. |
 | `S1 ::: S2` | An annotated term `e :: T`, with `e` of sort `S1` and `T` of sort `S2`. |
 | `Macro (S1 -> … -> R)` | The name of a macro with that signature. |
-| A data type | A *shape* (below). |
+| A type declared with `data` or `newtype` | A *shape* (below). |
 | A type variable | Any sort but `Decls`. The signature is polymorphic in it. |
 
-Any other type in a signature is an error (`MalformedSignature`).
+Any other type in a signature is an error. Which one depends on what
+the type is. A type constructor that names a `data` or `newtype`
+declaration is taken as a shape, so one that breaks the rules of a
+shape (below), such as `Int` or `Maybe Expr`, is `MalformedShape`.
+Anything else is `MalformedSignature`: a class, a type family, a
+`forall`, a function arrow anywhere but at the top of a `Macro (…)`.
 
 `Expr`, `Ty`, `Var`, `Con` and `Str` are the *leaves*: what generated
 code is made of. The other sorts are structure, which macros take apart
 and build, and which never reaches the generated code as such
 (section 6).
+
+**A `Var` or a `Con` is an identifier, never an operator**, and can
+be qualified. An operator is neither, with or without parentheses: `(+)`
+and `(:|)` are expressions, of sort `Expr`, or types, of sort `Ty`,
+and are a `SortMismatch` at a `Var` or a `Con`. A `Var` can therefore
+always be written in backticks, and an unqualified one can always be
+a binder, a field label or a part of a name expression (sections 6
+and 7).
 
 **Sorts are compared by equality.** There is no subsorting and no
 conversion: a term of sort `[Expr]` is not accepted where an `Expr` is
@@ -310,6 +380,11 @@ user :: Macro RecordDesc
 macro user = Record User [userName :: Text, userAge :: Int]
 ```
 
+- A shape can be recursive, directly or through other shapes, as in
+  `data Tree = Leaf Var | Node [Tree]`. A term is written out, so it
+  is finite, and a recursive macro takes it apart. A description can
+  thus contain descriptions.
+- A `newtype` is a shape with one tag of one field.
 - A shape is an ordinary data declaration. It is imported, exported
   and documented like any type, and can be declared in a module
   compiled without the plugin **(verified)**.
@@ -318,7 +393,17 @@ macro user = Record User [userName :: Text, userAge :: Int]
   union.
 - A shape is written with positional fields only. Record syntax, type
   parameters, strictness marks and contexts are not allowed in a data
-  type that is used as a shape (`MalformedSignature`).
+  type that is used as a shape, nor are constructors in GADT syntax or
+  with existential variables, and every field must be a sort. (A
+  field of sort `Decls` is a `SortMismatch`, as `Decls` is anywhere
+  but in a result.) A tag is a constructor named by an identifier, in
+  prefix form: a constructor that is an operator, as in
+  `data P = Var :+ Var`, is not allowed, since an operator expression
+  could never be read as a node (section 5). Any of these is
+  `MalformedShape`. The error is reported where the type is used, in
+  a signature, since the type can be declared in a module compiled
+  without the plugin. The same rules hold for a data type that
+  declares metadata tags (section 5).
 - A term of a shape never reaches generated code: it exists to be
   matched by macros ([Descriptions](#descriptions)).
 
@@ -393,8 +478,10 @@ A term that does not have the sort required of it is an error
 **When errors are reported.** An error that can be decided from a
 definition alone is reported when the defining module is compiled, even
 if the macro is never used. That covers the form of a clause and every
-sort error in it. A sort error in the arguments of a use is reported at
-the use. No sort error is reported during expansion; section 12 lists
+sort error in it. The one exception is a suspended macro, whose
+clauses are not checked until its signature can be read
+([Signatures](#signatures)). A sort error in the arguments of a use
+is reported at the use. No sort error is reported during expansion; section 12 lists
 the few errors that are.
 
 
@@ -478,11 +565,23 @@ in generated code or in the code of a module is a piece of that code.
   cannot be an argument, since no parameter has the sort `Decls`.
 
 **Sort variables.** At a use of a macro whose signature has sort
-variables, each variable is determined by the arguments whose sort is
-known without context: a variable of a clause, a use, the name of a
-macro. The other arguments are then checked against it. A sort
-variable that no argument determines is an error (`AmbiguousSort`),
-and so is a variable that would be `Decls` (`SortMismatch`).
+variables, each variable is determined by the terms whose sort does
+not depend on it: a variable of a clause, a use, and the name of a
+macro at a position of the form `Macro (…)`. Such a term can be a
+whole argument or a part of one, as an element of a list or a
+component of a tuple. The rest of the arguments is then checked
+against the variable. At a position whose sort is a bare variable, an
+identifier determines nothing: it could be a `Var`, a `Con`, an
+`Expr`, a `Ty` or the name of a macro, and is read against the sort
+that the other terms determine. A sort variable that nothing
+determines is an error (`AmbiguousSort`), and so is a variable that
+would be `Decls` (`SortMismatch`).
+
+A macro that is passed by name has a signature without sort
+variables, which must be equal to the sort of the parameter once the
+variables of the receiving macro are determined. A polymorphic macro
+cannot be passed by name (`SortMismatch`): the checker never has to
+match one signature with variables against another (section 13).
 
 ```haskell
 y = expand applyTo (1, 2) swap     -- y = (2, 1)
@@ -597,7 +696,10 @@ alone.
   after `expand` can be a head variable or a loop variable whose sort
   is `Macro (…)`. Its argument is the name of a macro with exactly
   that signature, optionally qualified, resolved in the module where
-  it was written:
+  it was written. A name passed this way is held to the rules of a
+  name after `expand`: it must be one value (`AmbiguousMacro`) and a
+  macro (`UnknownMacro`). A macro with another signature is a
+  `SortMismatch`:
 
   ```haskell
   applyTo :: Macro (a -> Macro (a -> b) -> b)
@@ -659,9 +761,9 @@ other reason than the length of a list or the tag of a node:
 | `[S]` | `[p1, …, pn]`, `[]` | A list of exactly `n` elements. Each `pi` is read against `S`. |
 | `[S]` | `p : ps` | A non-empty list. `p` is read against `S`, and `ps` against `[S]`. |
 | `(S1, …, Sn)`, `()` | `(p1, …, pn)`, `()` | Always. Each `pi` is read against `Si`. |
-| `S1 ::: S2` | `(p :: t)` | Always. `p` is read against `S1`. `t` is a lowercase variable or `_`, and is bound to the right side, with the sort `S2`. |
+| `S1 ::: S2` | `(p :: t)` | Always. `p` is read against `S1`. `t` is a lowercase variable or `_`, even if `S2` is `Con`, and is bound to the right side, with the sort `S2`. |
 | A shape | `Tag p1 … pn`, `Tag` | A node with that tag. `Tag` must be a constructor of the shape, and each `pi` is read against the sort of its field. |
-| `Con` | An uppercase word, `T` | Always. Binds the variable `T` (section 7). |
+| `Con` | An uppercase word, `T` | Always. Binds the variable `T` (section 7). Not on the right of `::`, where only a lowercase variable can be written (below). |
 
 At a leaf sort other than `Con`, at `Macro (…)` and at a sort variable,
 only the patterns of the first table can be written, with one
@@ -675,8 +777,8 @@ on what the term looks like.
 | `Expr` | `C p1 … pn`, `C` | An application of the constructor `C`, written the same way, to exactly `n` arguments. Each `pi` is read against `Expr`. |
 | `Expr` | `(p1, …, pn)`, `()` | A tuple expression of the same size. Tuple sections do not match. Each `pi` is read against `Expr`. |
 | `Expr` | `[p1, …, pn]`, `[]`, `p : ps` | A list expression written out, as for `[Expr]`. Each `pi` and `p` is read against `Expr`, and `ps` against `[Expr]`: the tail is a list of terms, no longer one expression. |
-| `Expr` | `(p :: t)` | An expression with a type annotation. `p` is read against `Expr`, and `t` is bound to the type, with the sort `Ty`. |
-| `Ty` | `T p1 … pn`, `T`, a tuple, a list, a literal, `(p :: k)` | The corresponding type (section 10). The parts are read against `Ty`. |
+| `Expr` | `(p :: t)` | An expression with a type annotation. `p` is read against `Expr`, and `t`, a lowercase variable or `_`, is bound to the type, with the sort `Ty`. |
+| `Ty` | `T p1 … pn`, `T`, a tuple, a list (`[p1, …, pn]`, `[]`, `p : ps`), a literal, `(p :: k)` | The corresponding type (section 10). The parts are read against `Ty`, except the tail `ps` of a list pattern `p : ps`, which is read against `[Ty]`, as at `Expr`. |
 
 ```haskell
 total :: Macro (Expr -> Expr)
@@ -698,7 +800,11 @@ Rules:
 - **Lists.** A list literal `[e1, …, en]` and a chain `e1 : … : en : []`
   are the same term. A pattern `[a, b]` matches the argument `x : [y]`,
   and `(g : gs)` matches `[p, q, r]`, binding `gs` to `[q, r]`.
-  A string literal is not a list.
+  A string literal is not a list. At an `Expr` or a `Ty`, a chain is
+  a list written out only if its last tail is `[]` or a list in
+  brackets:
+  `x : rest`, with any other tail, is not, and no list pattern
+  matches it. Otherwise `ps` in `p : ps` would not be a list of terms.
 - **Applications.** `C a b` is the application of `C` to two arguments.
   `(C a) b` is a different term, the application of `(C a)` to `b`, and
   is not matched by the pattern `C x y`. The constructor of a pattern
@@ -716,6 +822,9 @@ Rules:
   test matches. That includes a chain that
   mixes `:` with another operator, such as `p && q : rest`, since the
   plugin cannot know how it groups; write `(a + b) : c` to have a cons.
+  At an `Expr` or a `Ty`, a `:` chain whose last tail is neither `[]`
+  nor a list in brackets, such as `x : rest`, is opaque as well
+  (above).
   (A chain that mixes `:@` with another operator is not opaque but an
   error: see [Metadata](#metadata).)
   `1 + 1` does not match the pattern `2`, and no pattern can take
@@ -747,6 +856,15 @@ Rules:
   arguments, of sort `[Var ::: Ty]`. The type is parsed as a type, so
   every type the using module's extensions allow can be written,
   function types included **(verified)**.
+- **The right side of `::` in a pattern is a variable or `_`.** GHC
+  parses it as a type, and this version reads no pattern from type
+  syntax (section 13), so nothing else can be written there: in
+  `(p :: t)`, at a sort `S1 ::: S2` and in the tests
+  at `Expr` and `Ty`, `t` is a lowercase variable or `_`
+  (`SortMismatch` otherwise). `(f :: Maybe t)` is not a pattern, and
+  at an `S2` of `Con` the variable is lowercase. To take the right
+  side apart or to test it, bind it and pass it to a macro whose
+  parameter has its sort, where every pattern can be written.
 - Other pattern forms (records, bang and lazy patterns, view patterns,
   or-patterns) are not allowed in a head (`MalformedMacroHead`).
 
@@ -802,12 +920,18 @@ data FieldMeta
 
 A library documents the tags it understands by exporting such a type.
 The type need not be mentioned in any signature: metadata is not part
-of a sort.
+of a sort. It follows all the rules of a shape (section 3), among
+them positional fields that are sorts and no type parameters. A tag
+of a type that breaks them, such as `Just`, is an error where the tag
+is written (`MalformedShape`).
 
 **Syntax.** `e :@ m1 :@ … :@ mn` is the term `e` with the metadata
 `m1`, …, `mn`. Each `mi` is a tag, alone or applied to its fields:
 `Optional`, `Key "age"`, `Default (-1)`.
 
+- Anything else on the right of `:@` is an error (`MalformedMetadata`),
+  in a head, in a body and in an argument: a variable, `_`, a literal,
+  a tuple, as in `x :@ y` or `x :@ 3`.
 - Every tag after `:@` must be a data constructor in scope where it is
   written: in a head, in a body and in the arguments of a use
   (`UnknownTag`, or `AmbiguousTag` if two constructors of that name
@@ -847,7 +971,7 @@ of a sort.
   tried if a later part of the head then fails. A `qi` is a tag
   applied to patterns, each read against the sort of its field, so it
   can bind variables: `f :@ Default d` binds `d`, an `Expr`. A `qi`
-  cannot be a bare variable or `_` (`MalformedMacroHead`).
+  cannot be a bare variable or `_` (`MalformedMetadata`).
 - *Metadata is transparent.* A pattern that does not mention `:@`
   matches a term whatever metadata it carries: the pattern `(x, y)`
   matches `(1, 2) :@ Tag`, and a list pattern matches a decorated list,
@@ -896,8 +1020,8 @@ The expansion of a use is built from the body of the selected clause:
    `spread`, is expanded as soon as its own arguments are filled in.
 
 A local binder that the body passes to another macro, as `o` in
-`\o -> expand parseField ty o f`, is passed under its fresh name, as
-an `Expr`.
+`\o -> … expand parseField T o f …` (section 9), is passed under its
+fresh name, as an `Expr`.
 
 ### Reading a term against a sort
 
@@ -916,8 +1040,8 @@ says how the written term is read.
 | `Decls` | Code: a declaration quotation. |
 | `Var`, `Con` | An identifier of that case. |
 | `Str` | A string literal. |
-| `Macro sig` | The name of a macro with exactly that signature. |
-| A sort variable | Only a variable or an `expand`, as below. |
+| `Macro sig` | The name of a macro with exactly that signature, which has no sort variables of its own (section 4). A macro with another signature is a `SortMismatch`; a name that is not a macro is `UnknownMacro`, and an ambiguous one `AmbiguousMacro`, as after `expand`. |
+| A sort variable | In the clauses of the macro whose signature has the variable: only a variable or an `expand`, as below. At a use, the variable has been determined (section 4), and the term is read against the sort it stands for. |
 
 At every sort but `Expr` and `Ty`, the term can also be a variable or
 a placeholder of exactly that sort, or an `expand` whose macro has
@@ -1123,7 +1247,9 @@ Haskell requires an uppercase word in some places: the name in
 `data T`, a constructor with record braces, a constructor in a
 pattern. A pattern variable is lowercase, so a variable for those
 places has a form of its own: in a head or a generator, an uppercase
-word at a position of sort `Con` is a variable.
+word at a position of sort `Con` is a variable. The one position
+where it cannot be written is the right side of `::`, which takes a
+lowercase variable (section 5).
 
 ```haskell
 record :: Macro (RecordDesc -> Decls)
@@ -1186,7 +1312,7 @@ A name binding has the form `Placeholder = NameExpr`.
   |---|---|
   | `"text"` | The text. |
   | `x`, a head variable or a loop variable | The identifier or the string literal it is bound to. Its sort must be `Var`, `Con` or `Str` (`SortMismatch`), and an identifier must be unqualified (`ArgumentNotAName`). |
-  | `p`, another placeholder in scope | Its value. In the `where` part, the placeholders in scope are the others of the same `where`. In a `let` of a loop, they are those of the `where` part and of the `let` qualifiers before it. Bindings cannot be cyclic. |
+  | `p`, another placeholder in scope, a string placeholder included | Its value. In the `where` part, the placeholders in scope are the others of the same `where`. In a `let` of a loop, they are those of the `where` part and of the `let` qualifiers before it. Bindings cannot be cyclic. |
   | `e1 ++ e2` | Concatenation. |
   | `capitalize e` | `e` with its first character in uppercase. |
   | `uncapitalize e` | `e` with its first character in lowercase. |
@@ -1216,9 +1342,10 @@ A name binding has the form `Placeholder = NameExpr`.
   placeholder used only inside other bindings can hold any text, such
   as `type`. The placeholder's own spelling is otherwise irrelevant; it
   never appears in the expansion.
-- A placeholder cannot have the name of a head variable, of a loop
-  variable in scope or of another placeholder of its clause
-  (`MalformedNameBinding`). A placeholder or a loop variable used
+- A placeholder cannot have the name of a head variable, or of a loop
+  variable or another placeholder in scope (`MalformedNameBinding`).
+  Two loops of one clause, neither inside the other, can bind the same
+  name, as `getters` does below. A placeholder or a loop variable used
   nowhere in its clause, neither in the body, the qualifiers of its
   loops included, nor in another binding, is a warning
   (`UnusedMacroParameter`), unless its name starts with `_`.
@@ -1249,8 +1376,9 @@ d = expand labelled userName    -- d = ("Name", userName)
 ```
 
 `show` is allowed only at the top of a binding. A string placeholder
-cannot be uppercase and cannot be used in another name expression
-(`MalformedNameBinding`). As a `Str`, it can stand in an expression
+cannot be uppercase (`MalformedNameBinding`). In another name
+expression it stands for its text, like a variable of sort `Str`.
+As a `Str`, it can stand in an expression
 and as a literal in a pattern, and nowhere an identifier is required
 (`SortMismatch`).
 
@@ -1345,9 +1473,11 @@ to a loop.
 - **The pattern must match every element.** A pattern that can fail on
   a term of sort `S` is an error where the loop is written
   (`MalformedEach`): a test on an `Expr`, a `Ty` or a `Str`, a `:@`
-  pattern, a repeated variable, a list pattern of a fixed length, or
-  one constructor of a shape that has several. A Haskell comprehension would skip the
-  elements that do not match; a loop never skips. To leave elements
+  pattern, a repeated variable, a list pattern (`[p1, …, pn]`, which
+  fails on a list of another length, or `p : ps`, which fails on an
+  empty one), or one constructor of a shape that has several. A
+  Haskell comprehension would skip the elements that do not match; a
+  loop never skips. To leave elements
   out, or to treat them differently, use a recursive macro, where the
   order of the clauses can also express what an element lacks:
 
@@ -1591,10 +1721,10 @@ occurrence of its variable in the body, and is evaluated at run time as
 often as it then occurs:
 
 ```haskell
-twice :: Macro (Expr -> Expr)
-macro twice x = x + x
+addTwice :: Macro (Expr -> Expr)
+macro addTwice x = x + x
 
-y = expand twice (expensive 1)    -- y = expensive 1 + expensive 1
+y = expand addTwice (expensive 1)    -- y = expensive 1 + expensive 1
 ```
 
 An expression macro cannot have a body that is exactly a declaration
@@ -1964,7 +2094,7 @@ Structure is the same term in both syntaxes:
 | `T a b` | At a shape, the tag `T` with two fields. At a `Ty`, the application of `T` to `a` and `b`, which the test `T x y` matches. |
 | `(a, b)`, `()` | The tuple; the unit. |
 | `[a]`, `[a, b]` | The list with those elements. |
-| `a : as`, `a : b : []` | The same list as in expression syntax: a chain whose operators are all `:` **(verified: it parses in a type)**. |
+| `a : as`, `a : b : []` | The same list as in expression syntax: a chain whose operators are all `:` **(verified: it parses in a type)**. At a `Ty`, only if its last tail is `[]` or a list in brackets (section 5). |
 | `"text"`, `3`, `'c'` | The literal. A string literal is also a `Str`. |
 | `(a :: k)` | The annotated term; matched by `(p :: t)`. |
 | `a :@ m` | `a` with metadata `m`. |
@@ -1976,7 +2106,8 @@ What an argument written as a type can be depends on the sort:
   operator expressions are: a function type
   `a -> b`, a `forall`, a type with a context, a promoted name or list
   written with a tick (`'T`, `'[a]`), any type operator other than `:`
-  and `:@`, and a chain that mixes `:` with another operator. No test
+  and `:@`, a chain that mixes `:` with another operator, and a `:`
+  chain whose last tail is not `[]` or a list in brackets. No test
   matches an opaque type.
 - **At an `Expr`**, it is an identifier or a literal that parses in a
   type, `"text"`, `'c'` or `3`, and nothing else (section 6). Type
@@ -2225,12 +2356,14 @@ is written.
   meaning of import lists, `hiding`, `qualified` and `as`, and the
   implicit import of `Prelude`. Local variables play no part
   (section 4).
-- **What a name must be.** The name after `expand` must be one value
+- **What a name must be.** The name of a macro, after `expand` or
+  passed by name for a `Macro (…)`, must be one value
   (`AmbiguousMacro`), and that value a macro (`UnknownMacro`). A tag
   must be one data constructor (`UnknownTag`, `AmbiguousTag`). A name
   in a signature must be a sort, a shape or a synonym of one
-  (`MalformedSignature`); if it is not in scope at all, GHC reports
-  it, since the signature is real.
+  (`MalformedSignature`, `MalformedShape`); if it is not in scope at
+  all, or ambiguous, GHC reports it, since the signature is real, and
+  the plugin suspends that macro (section 3).
 - **Two names are the same if they are the same entity**, wherever and
   however each was written: `Record`, `Shapes.Record` and a `Record`
   imported through a re-exporting module are one tag.
@@ -2243,7 +2376,9 @@ is written.
 - **A definition that a macro generates is not seen.** The plugin
   resolves these names before any use is expanded. If an expansion
   defines a top-level name that makes one of them ambiguous, the
-  comparison with GHC reports it.
+  comparison with GHC reports it. It also reports a signature that
+  names a type which only an expansion of the module defines
+  (section 3).
 - **In a macro body**, these names are resolved in the defining
   module, when it is compiled, and keep that meaning wherever the
   macro is used. A tag or a macro name that an argument supplies was
@@ -2283,8 +2418,9 @@ lists alone.
 - A module compiled without the plugin sees a macro as a value of type
   `Macro …`. It can re-export it, and cannot expand it.
 - A name that refers to two different macros, or to a macro and to
-  another value, is ambiguous where it follows `expand`
-  (`AmbiguousMacro`). Qualify the use, or narrow an import. GHC never
+  another value, is ambiguous where the name of a macro is required,
+  after `expand` or for a `Macro (…)` parameter
+  (`AmbiguousMacro`). Qualify the name, or narrow an import. GHC never
   sees that use, so it is the plugin that reports it.
 - Shapes, synonyms of sorts and the types that declare metadata tags
   are ordinary types, exported and imported as such.
@@ -2296,13 +2432,15 @@ After expansion nothing refers to a macro or to a tag: the uses and the
 clauses are gone. GHC would report their imports as unused, and a macro
 that is not exported as defined but not used. The plugin prevents these
 false warnings by telling GHC which names were used **(verified with
-`-Wall`, for the first three rows)**:
+`-Wall`, for the first three rows; the last two rows carry their own
+marks)**:
 
 | Case | GHC would report | What the plugin does |
 |---|---|---|
 | An imported macro that the module expands, passes by name, or expands in a macro body | `-Wunused-imports`, for the item or for the import | Marks the name of the macro as used. |
 | An imported constructor that the module uses as a tag | `-Wunused-imports` | Marks the constructor as used. |
 | A macro that the module defines, does not export, and uses | `-Wunused-top-binds` | Keeps the name of the macro alive. |
+| A constructor that the module defines, does not export, and uses as a tag, of a shape or of metadata, in a head, a body or an argument | `-Wunused-top-binds`, for the constructor and, if nothing else mentions it, for its type | Keeps the constructor and its type alive **(to confirm; section 15.2)**. |
 | An import or a private definition that only macro bodies use | `-Wunused-imports`, `-Wunused-top-binds` | Marks the imported names as used and keeps the module's own names alive **(verified)**. |
 
 Each name is marked on its own, so GHC's warnings stay exact. With
@@ -2377,13 +2515,26 @@ produced it. Arguments keep their own locations. An error GHC reports in
 generated code therefore points at the use, and an error in an argument
 points into the argument.
 
-Errors the plugin reports carry the expansion chain, innermost first:
+An error that arises during expansion is reported at a use written in
+the code of the module, and carries the expansion chain, innermost
+first. Each frame names a macro and the place where its use is
+written. The last frame is the use where the error is reported: the
+outermost use, or the use inside its arguments that fails. Every
+other frame is an
+`expand` written in a clause of the macro of the next frame, in its
+body or in an argument of another `expand` of that body. A use
+written in an argument is not in the expansion of the use it is an
+argument of, which therefore adds no frame for it
+([Termination](#termination)). A line quoted from a clause is given
+with its position. These positions are those of the definitions,
+which the macro tables store (section 14). Here `App.hs` uses a
+macro `checked` of `Lib.hs`, whose body expands `labelled`:
 
 ```
-Lib.hs:12:7: error: [Macrame] The name 'accountId' does not start with "user"
-    dropPrefix "user" field
-  in the expansion of Lib.labelled, used at Lib.hs:12:7
-  in the expansion of Lib.checked, used at Lib.hs:12:7
+App.hs:12:7: error: [Macrame] The name 'accountId' does not start with "user"
+    dropPrefix "user" field                      (Lib.hs:9:17)
+  in the expansion of Lib.labelled, used at Lib.hs:14:22
+  in the expansion of Lib.checked, used at App.hs:12:7
 ```
 
 A sort error is reported where the term of the wrong sort is written:
@@ -2416,33 +2567,36 @@ Definitions. These are reported when the defining module is compiled:
 | `MixedMacroKinds` | Clauses of one macro with bodies of different kinds. |
 | `DiscontiguousMacroClauses` | The clauses of one name do not form one block, whether a macro was split or a name was used for two macros. |
 | `MissingMacroSignature` | A macro without a signature in its module. |
-| `MalformedSignature` | A type in a signature that is not a sort (section 3); a data type used as a shape that has record syntax, type parameters, strictness marks or a context. |
-| `MalformedNameBinding` | A `where` item, or a `let` qualifier of a loop, that is not `Placeholder = NameExpr`; a cyclic binding; a placeholder or a loop variable with the name of a head variable, or of another placeholder or loop variable in scope; a string placeholder that is uppercase or used in a name expression. |
+| `MalformedSignature` | A type in a signature that is neither a sort nor a `data` or `newtype` declaration: a class, a type family, a `forall`, a function arrow anywhere but at the top of a `Macro (…)` (section 3). A data type that cannot be a shape is `MalformedShape`. |
+| `MalformedNameBinding` | A `where` item, or a `let` qualifier of a loop, that is not `Placeholder = NameExpr`; a cyclic binding; a placeholder or a loop variable with the name of a head variable, or of another placeholder or loop variable in scope; a string placeholder that is uppercase. |
 | `MalformedEach` | An `each` that is not in front of a comprehension or a prefix equation; a comprehension that stands as a line of a declaration body and whose element is not a signature `name :: Type`; an `Each` that is not the outermost word of a case alternative's pattern; a qualifier of a loop that is neither a generator nor a `let` of name bindings; a generator whose pattern can fail on an element of its list (section 7); a repeated equation or alternative with several guarded right-hand sides. |
 | `MalformedSpread` | A `spread` or `Spread` in a position that section 7 does not list, or as a direct argument of an `expand`. |
 
 Definitions and uses. These are reported where the term is written: in
-a clause, when the defining module is compiled, or in the code of a
-module, at the use:
+a clause or a signature, when the defining module is compiled, or in
+the code of a module, at the use:
 
 | Name | Condition |
 |---|---|
 | `ReservedName` | `macro` or `expand` defined, bound, imported by name, or given to a macro as its name; `macro` used as an ordinary name; in a macro clause, `each`, `spread`, `Each` or `Spread` used unqualified as an ordinary name, a variable, a placeholder, a tag or the name of a macro. |
-| `MalformedMetadata` | An operator chain that mixes `:@` with another operator, in a clause or in an argument at a use. |
+| `MalformedMetadata` | An operator chain that mixes `:@` with another operator; a right side of `:@` that is not a tag, alone or applied to its fields. In a clause or in an argument at a use. |
+| `MalformedShape` | A `data` or `newtype` declaration named in a signature, or whose constructor is used as a metadata tag, that has record syntax, type parameters, strictness marks, a context, a constructor in GADT syntax or with existential variables, an operator constructor, or a field that is not a sort (sections 3 and 5). A field of sort `Decls` is a `SortMismatch` instead. Reported at the signature or at the tag. |
 | `QuotationInMacro` | A Template Haskell quotation in a body, other than `[d\| … \|]` or `[t\| … \|]` as the whole body, or in an argument of an `expand`. |
 | `MalformedExpand` | `expand`, written where an expression or a type goes, not applied to a name. |
-| `UnknownMacro` | The name after `expand` is not the name of a macro. |
-| `AmbiguousMacro` | The name after `expand` refers to two different values at the top level of its module. |
+| `UnknownMacro` | A name written where the name of a macro is required, after `expand` or at a position of sort `Macro (…)`, is not the name of a macro: it is not in scope, or it is a value without `macro` clauses, a value of type `Macro …` included (section 3). |
+| `AmbiguousMacro` | A name written where the name of a macro is required, after `expand` or at a position of sort `Macro (…)`, refers to two different values at the top level of its module. |
 | `WrongNumberOfArguments` | A use whose number of arguments is not the macro's arity. |
-| `SortMismatch` | A term that does not have the sort required of it: an argument, a body, a part of a structure, a hole in code, the list of a generator or of a `spread`, an operand of a name expression; a pattern that the sort of its position does not allow; a use whose result sort its place does not accept; a body whose kind does not fit the result sort; the two positions of a repeated variable with different sorts; `Decls` anywhere but as the result of a signature, or as the value of a sort variable. |
+| `SortMismatch` | A term that does not have the sort required of it: an argument, a body, a part of a structure, a hole in code, the list of a generator or of a `spread`, an operand of a name expression; a macro passed by name whose signature is not the one required, or has sort variables; a pattern that the sort of its position does not allow; a use whose result sort its place does not accept; a body whose kind does not fit the result sort; the two positions of a repeated variable with different sorts; `Decls` anywhere but as the result of a signature, or as the value of a sort variable. |
 | `AmbiguousSort` | A use of a polymorphic macro in which no argument determines a sort variable. |
 | `UnknownTag` | A tag, after `:@` or at a shape, that is not a data constructor in scope where it is written. |
 | `AmbiguousTag` | A tag that refers to two different constructors where it is written. |
-| `ResolutionMismatch` | A name that the plugin resolved differs from what GHC resolves it to (section 11). |
+| `ResolutionMismatch` | A name that the plugin resolved differs from what GHC resolves it to (section 11). That includes a name, in a signature or in a declaration it leads to, that the plugin found not in scope or ambiguous and GHC resolves: an expansion of the module defines it, the resolver was wrong, or something the plugin cannot see defines it (section 3). Reported at the name, without an expansion chain, even when an expansion is the cause. |
 
-Expansion. These are the only errors that can arise while a use is
-expanded. They are reported at the outermost use, with the expansion
-chain:
+Expansion. These are the errors that are reported with an expansion
+chain, at the outermost use or at the use inside its arguments that
+fails (above). All arise while the use is expanded, except
+`MacroNameCaptured`, which needs the names GHC resolved and is
+detected after renaming (section 14):
 
 | Name | Condition |
 |---|---|
@@ -2480,8 +2634,9 @@ of the plugin otherwise:
 - A warning governed by a GHC flag follows that flag exactly: it is
   given when the flag is on, is an error under `-Werror`, and is
   silent under the flag's `-Wno-…` form **(verified for
-  `-Wincomplete-patterns` and, with the first spike, for
-  `-Wunused-imports`; section 15.2)**.
+  `-Wincomplete-patterns`; the first spike established the mechanism
+  with a test warning attached to `-Wunused-imports`, a flag that
+  governs no warning of the plugin; section 15.2)**.
 - The two warnings governed by an option have no flag of their own, so
   they are errors under `-Werror`, like any such warning of GHC.
 - Flags and options can be given for one module with an `OPTIONS_GHC`
@@ -2524,9 +2679,13 @@ of the plugin otherwise:
 - **Matching inside operator expressions**, which needs fixities, and
   inside function types and other opaque types (section 10).
 - **Arguments converted to patterns.**
+- **Patterns on the right of `::`** (section 5). The right side of
+  `(p :: t)` is bound whole, and is taken apart by another macro.
 - **Renaming of type variables** bound in a body, and of variables
   bound by a record wildcard.
 - **Operator names** built by name bindings; numbers as name parts.
+- **Operators as `Var` or `Con`** (section 3). A macro cannot define
+  or declare something under an operator that an argument supplies.
 - **Open macros**, extended with clauses from other modules.
 - **Local uses of declaration macros**, in `where`, class or instance
   bodies. GHC's parser rejects a bare expression there, so this cannot
@@ -2552,8 +2711,13 @@ of the plugin otherwise:
   code with `spread`, and a type is written inside an expression with
   the keyword `type` (section 6).
 - **Unions of sorts**, other than a shape with several constructors.
-- **Shapes with type parameters or record syntax** (section 3).
+- **Shapes with type parameters, record syntax, GADT syntax or
+  operator constructors** (section 3).
 - **Shapes and macros that a macro generates** (section 9).
+- **Aliases of macros.** A binding `alias = swap` is a value of type
+  `Macro …`, not a macro (section 3).
+- **Passing a polymorphic macro by name** (section 4). A macro given
+  for a `Macro (…)` parameter has a signature without sort variables.
 - **A computed name after `expand`** (section 4), and a macro with an
   uppercase name, or with the name of a function of its module.
 
@@ -2585,11 +2749,17 @@ import leads to is rejected on 9.10.3 and 9.12 and was accepted by
    it collects and removes the `macro` clauses, reads their signatures,
    resolves the names of section 11, checks every clause and every use
    against the sorts, adds a stub for each macro, loads the macro
-   tables it needs, and expands every use. It leaves import and export
-   lists alone. Its own
-   warnings are added to the parser's, and can belong to one of GHC's
-   warning flags **(verified for `-Wunused-imports` and
-   `-Wincomplete-patterns`: the warning is
+   tables it needs, and expands every use. A macro whose signature
+   names something not in scope or ambiguous is suspended, with the
+   macros that depend on it, and the outermost uses that involve one
+   of them are replaced by stand-ins (section 3): nothing for a line
+   of declarations, and for an expression or a type any term that
+   the renamer accepts **(to confirm; section 15.2)**. It leaves
+   import and export lists alone. Its own warnings are added to the
+   parser's, and can belong to one of GHC's
+   warning flags **(verified for `-Wincomplete-patterns`, and for
+   `-Wunused-imports` with a test warning, since no warning of the
+   plugin belongs to that flag: the warning is
    printed with the flag, is an error under `-Werror`, and disappears
    with the flag's `-Wno-…` form)**.
 3. `renamedResultAction` tells GHC which names were used (section 11).
@@ -2597,8 +2767,10 @@ import leads to is rejected on 9.10.3 and 9.12 and was accepted by
    used to the set of used names that GHC consults when it reports
    unused imports, and each macro of the module that the module used
    to the names GHC keeps alive **(verified: each warning disappears
-   for that name alone)**. It compares the names that the plugin
-   resolved at parse time with GHC's environment
+   for that name alone)**. It keeps alive in the same way each
+   constructor of the module that the module used as a tag, with its
+   type **(to confirm; section 15.2)**. It compares the names that
+   the plugin resolved at parse time with GHC's environment
    (`ResolutionMismatch`) **(verified)**. The same action resolves the
    ordinary names of the module's own macro clauses (below).
 4. `typeCheckResultAction` stores the module's macro table as a module
@@ -2628,16 +2800,17 @@ and parses it again where it is expanded. Parsed syntax cannot be
 stored directly: GHC's generic serialiser for annotations handles
 strings but fails on the types the parsed tree is made of, such as
 names and source locations **(to confirm: the spike has only ever
-stored strings; section 15.2)**. The spike stores strings only. The alternative, a hand-written serialiser for the whole syntax
-tree, would have to follow GHC's tree from version to version, and was
-rejected for that reason.
+stored strings; section 15.2)**. The alternative, a hand-written
+serialiser for the whole syntax tree, would have to follow GHC's tree
+from version to version, and was rejected for that reason.
 
 Storing text has these consequences:
 
 - The table also stores what is needed to parse the text the same way
   again: the language and extensions of the defining module, since a
   body is read with them (section 3), and the file and position of each
-  clause, so that locations in diagnostics point at the definition.
+  clause, so that the frames of an expansion chain and the lines
+  quoted from a clause point at the definition (section 12).
 - The text of a clause is cut out of the buffer that the parser read,
   using the buffer offsets that GHC records with every location
   **(verified: the text is exact, for clauses of several lines and
@@ -2664,9 +2837,11 @@ modules of the same package, and from the `.hi` file otherwise
 environment; reading the annotation field of an already loaded external
 interface makes GHC panic **(verified)**.
 
-**Recompilation.** The plugin declares itself pure, so unchanged
-modules are not recompiled **(verified)**. A module that uses macros of
-module `A` registers `A`'s interface file as a dependency; without this
+**Recompilation.** The plugin declares itself pure, so that unchanged
+modules need not be recompiled; that nothing is in fact recompiled
+when nothing changed is still to confirm (below). A module that uses
+macros of module `A` registers `A`'s interface file as a dependency;
+without this
 it is not recompiled when a macro body changes **(verified: correct
 with the dependency; to confirm: stale without it, since the spike has
 no switch that leaves it out; section 15.2)**. A module that GHCi interprets has no
@@ -2745,7 +2920,11 @@ package.
 - A signature `name :: Macro …` is left in the module. The plugin adds
   a binding `name = Macro`, with the constructor written as an original
   name of the `Macrame` module, so the defining module need not import
-  it **(verified)**. The stub carries the location of the signature,
+  it **(verified)**. `Macrame` exports the type without the
+  constructor (section 3); an original name does not go through the
+  export list, as the unexported names of section 11 show, but the
+  stub has not been tried with an unexported constructor
+  (section 15.2). The stub carries the location of the signature,
   since that is where GHC reports a macro that is defined but not
   used.
 - Haddock runs the plugin and documents each macro with its signature
@@ -2767,7 +2946,7 @@ during `parsedResultAction`.
 - The declarations must not be read from the interface itself
   (`mi_decls`). That works the first time an interface is loaded and
   makes GHC panic afterwards ("No mi_decls in PIT") **(verified)**, as
-  reading `mi_anns` does (below).
+  reading `mi_anns` does (above).
 - For the module being compiled, a signature exists only as syntax.
   Its sort was read from the syntax, each name resolved by the
   plugin's resolver, and compared after typechecking with the type GHC
@@ -2975,14 +3154,16 @@ open questions; they are listed in section 13.
 ### 15.2 To verify
 
 The mechanisms the plugin relies on have been tried in the two spikes
-(section 14), with the exceptions listed here. Eight things remain.
-The first seven need an implementation; the last can be settled with
-the first spike:
+(section 14), with the exceptions listed here. Eleven things remain.
+The first seven need an implementation; the last four can be settled
+with the spikes:
 
 1. **The expansion rules and the sort rules themselves.** Everything
    marked "(verified)" about syntax means that it parses. No macro has
-   ever been expanded, and no clause checked, by an implementation;
-   the stated expansions were derived by hand, and the examples of
+   ever been expanded, and no clause checked, by an implementation of
+   these rules: the first spike rewrites its uses with hardcoded
+   rewrites, to test the mechanisms around expansion. The stated
+   expansions were derived by hand, and the examples of
    this document were checked against the sort rules by hand.
 2. **The cost of parsing stored clauses again** on a large project
    (section 14). That it works is established; how much time it takes
@@ -3003,8 +3184,8 @@ the first spike:
    local shape and of its constructors; it did not read the sorts of
    the constructors' fields.
 6. **Attaching the plugin's warnings to GHC's flags** (section 12).
-   The mechanism is established for `-Wunused-imports` and
-   `-Wincomplete-patterns`. It has not
+   The mechanism is established for `-Wincomplete-patterns`, and for
+   `-Wunused-imports` with a test warning. It has not
    been tried for `-Wunused-matches` and `-Wunused-local-binds`, nor
    has a warning without a flag been checked under `-Werror`.
 7. **Uses, substitution and the keyword `type` in the parsed tree**
@@ -3014,19 +3195,47 @@ the first spike:
    reached; that the tree offers each of them in a usable form has not
    been checked. For a type written with the keyword `type`, only the
    parsing is established.
-8. **Five claims to confirm.** Each was stated as verified in an earlier
-   revision, but the first spike's README has no record of the test.
-   They are marked "to confirm" where they occur:
-   - the plugin is called when the parser has only recorded errors
-     (section 14, pipeline);
-   - GHC's serialiser for annotations fails on the types of the parsed
-     tree (section 14, how a clause is stored);
-   - no code runs to produce the macro table (section 14, pipeline);
-   - without the dependency on the interface file a using module is
-     stale, and with no change nothing is recompiled (section 14,
-     recompilation);
-   - data constructors in patterns and classes in constraints resolve
-     at a use in another package (section 11).
+8. **Keeping a local tag alive** (section 11). A constructor that a
+   module defines, does not export and uses only as a tag is referred
+   to by nothing after expansion, and neither is its type, if it
+   declares metadata tags and stands in no signature. Names kept
+   alive get no "defined but not used" warning. That was tried for
+   values and types. The first spike also keeps a constructor alive,
+   but one that ordinary code uses, which shows nothing about the
+   warning; nor was it tried whether a type is covered by its
+   constructor or must be kept alive itself.
+9. **A stub whose constructor is not exported** (section 14). The
+   stub `name = Macro` was tried with the constructor reachable; it
+   has to work when `Macrame` exports the type `Macro` alone.
+10. **Suspending a macro with an unreadable signature** (sections 3
+    and 14). When a signature names something that is not in scope
+    or ambiguous, itself or through a declaration of the module, the
+    plugin suspends the macro, with the macros that depend on it, and
+    replaces the outermost uses that involve them by stand-ins, so
+    that GHC reports the name. To confirm: that the module reaches
+    the renamer with a stand-in for an expression, for a type and for
+    a line of declarations; that GHC then reports the scope or
+    ambiguity error, and about those macros and uses nothing else
+    than references to what a replaced use would have defined; and
+    that, if GHC does resolve the name, the comparison with the
+    plugin's resolver reports `ResolutionMismatch` before a stand-in
+    is compiled, and can tell whether an expansion of the module
+    defines the name.
+11. **Six claims to confirm.** Each was stated as verified in an earlier
+    revision, but the first spike's README has no record of the test;
+    for the last, it records a test between two components of one
+    package only. They are marked "to confirm" where they occur, as
+    are the points of items 8 to 10:
+    - the plugin is called when the parser has only recorded errors
+      (section 14, pipeline);
+    - GHC's serialiser for annotations fails on the types of the parsed
+      tree (section 14, how a clause is stored);
+    - no code runs to produce the macro table (section 14, pipeline);
+    - without the dependency on the interface file a using module is
+      stale (section 14, recompilation);
+    - with no change nothing is recompiled (section 14, recompilation);
+    - data constructors in patterns and classes in constraints resolve
+      at a use in another package (section 11).
 
 ### 15.3 Set aside
 
