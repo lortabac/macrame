@@ -141,9 +141,12 @@ re-export and cannot expand (section 11).
 In a module compiled with the plugin:
 
 - **`macro` and `expand` are reserved.** Neither can be defined, bound
-  as a variable, named in an import list, or given to a macro as its
-  name (`ReservedName`). `macro` cannot be used as an ordinary name
-  either (`ReservedName`). `expand` written where an expression or a
+  as a variable, named in the import list of an import that is not
+  qualified, as in `import M (expand)` or `import M as N (expand)`, or
+  given to a macro as its name (`ReservedName`). A `hiding` list and
+  the list of a qualified import may name them. `macro` cannot be used
+  as an ordinary name either (`ReservedName`); `M.macro`, qualified, is
+  allowed. `expand` written where an expression or a
   type goes always starts a use, and is an error of its own if it is
   not applied to a name (`MalformedExpand`, section 4). A function called
   `expand` that another module exports can still be used under a
@@ -213,8 +216,8 @@ parser groups them into one binding and does not check arities)**.
 
 ### Clauses
 
-- The name is an unqualified lowercase identifier
-  (`MalformedMacroHead`).
+- The name is an unqualified lowercase identifier, written without
+  parentheses (`MalformedMacroHead`).
 - All clauses of a macro have the same number of patterns, its *arity*
   (`MacroArityMismatch`). The arity can be zero: `macro answer = 42`.
 - All clauses of a macro have the same kind (`MixedMacroKinds`). The
@@ -273,8 +276,9 @@ macro swap (a, b) = (b, a)
   same name in one module: GHC reports a duplicate definition.
 - **Only a name with clauses is a macro.** What makes a name a macro
   is its `macro` clauses, recorded for its module (section 14), not
-  its type. `Macrame` exports the type `Macro` without its
-  constructor, so a module cannot build such a value itself. It can
+  its type. `Macrame` exports the type `Macro` without its constructor,
+  so a module cannot build such a value without importing the internal
+  module `Macrame.Internal.Sorts`. It can
   still bind one, as in `alias = swap` or `fake = undefined`. Such a
   binding is an ordinary value and not a macro: `expand alias` is an
   error (`UnknownMacro`), and so is `alias` passed by name, for a
@@ -448,11 +452,13 @@ given a macro that returns `Decls`.
 - The body of a type macro is a type quotation. It can contain any
   type.
 
-A Template Haskell quotation is allowed only as the whole body of a
-declaration or type macro. Any other quotation in a body is an error
-(`QuotationInMacro`): `[| … |]`, `[e| … |]`, `[p| … |]`, and a
-`[d| … |]` or `[t| … |]` that is only a part of the body. So is a
-quotation in an argument of an `expand`.
+A Template Haskell quotation is allowed in a macro only as the whole
+body of a declaration or type macro. Any other quotation in a body is an
+error (`QuotationInMacro`): `[| … |]`, `[e| … |]`, `[p| … |]`, a typed
+quotation `[|| … ||]`, and a `[d| … |]` or `[t| … |]` that is only a
+part of the body. So is a quotation in an argument of an `expand`. A
+name quotation, `'f` or `''T`, is not a quotation in this sense: it is
+allowed in a body and in an argument of an `expand`.
 
 A body is read with the language extensions of the module that defines
 the macro. For example, a `forall` in a body needs `ExplicitForAll`, or
@@ -506,7 +512,8 @@ expand answer               -- arity 0
   something, parenthesise the use: `(expand pick (f, g)) x`.
 - `expand` must be applied to a name. Anything else is
   `MalformedExpand`: `expand` alone, in backticks, in an operator
-  section, or followed by something that is not a name. This covers
+  section, or followed by something that is not a name, a name in
+  parentheses such as `expand (f)` included. This covers
   every `expand` written where an expression or a type goes, such as
   `map expand xs`. `ReservedName` (section 2) is for the places where a
   name is introduced.
@@ -2571,7 +2578,7 @@ Definitions. These are reported when the defining module is compiled:
 
 | Name | Condition |
 |---|---|
-| `MalformedMacroHead` | A clause without an unqualified lowercase name, or with a pattern form section 5 does not allow. |
+| `MalformedMacroHead` | A clause without an unqualified lowercase name written without parentheses, or with a pattern form section 5 does not allow. |
 | `MalformedMacroBody` | A clause with guards or several right-hand sides. |
 | `MacroArityMismatch` | Clauses of one macro with different numbers of patterns, or a signature with another number of parameters. |
 | `MixedMacroKinds` | Clauses of one macro with bodies of different kinds. |
@@ -2588,10 +2595,10 @@ the code of a module, at the use:
 
 | Name | Condition |
 |---|---|
-| `ReservedName` | `macro` or `expand` defined, bound, imported by name, or given to a macro as its name; `macro` used as an ordinary name; in a macro clause, `each`, `spread`, `Each` or `Spread` used unqualified as an ordinary name, a variable, a placeholder, a tag or the name of a macro. |
+| `ReservedName` | `macro` or `expand` defined, bound, named in the import list of an import that is not qualified, or given to a macro as its name; `macro` used as an ordinary name; in a macro clause, `each`, `spread`, `Each` or `Spread` used unqualified as an ordinary name, a variable, a placeholder, a tag or the name of a macro. |
 | `MalformedMetadata` | An operator chain that mixes `:@` with another operator; a right side of `:@` that is not a tag, alone or applied to its fields. In a clause or in an argument at a use. |
 | `MalformedShape` | A `data` or `newtype` declaration named in a signature, or whose constructor is used as a metadata tag, that has record syntax, type parameters, strictness marks, a context, a constructor in GADT syntax or with existential variables, an operator constructor, or a field that is not a sort (sections 3 and 5). A field of sort `Decls` is a `SortMismatch` instead. Reported at the signature or at the tag. |
-| `QuotationInMacro` | A Template Haskell quotation in a body, other than `[d\| … \|]` or `[t\| … \|]` as the whole body, or in an argument of an `expand`. |
+| `QuotationInMacro` | A Template Haskell quotation in a body, other than `[d\| … \|]` or `[t\| … \|]` as the whole body, or in an argument of an `expand`. A name quotation (`'f`, `''T`) is not one. |
 | `MalformedExpand` | `expand`, written where an expression or a type goes, not applied to a name. |
 | `UnknownMacro` | A name written where the name of a macro is required, after `expand` or at a position of sort `Macro (…)`, is not the name of a macro: it is not in scope, or it is a value without `macro` clauses, a value of type `Macro …` included (section 3). |
 | `AmbiguousMacro` | A name written where the name of a macro is required, after `expand` or at a position of sort `Macro (…)`, refers to two different values at the top level of its module. |
@@ -2937,16 +2944,17 @@ Not yet tried (section 15.2):
 
 **Signatures and stubs.** Established with the second spike
 (`spike-sorts/`), for an import of the same package and of another
-package.
+package; the stub itself is verified with the implementation.
 
 - A signature `name :: Macro …` is left in the module. The plugin adds
   a binding `name = Macro`, with the constructor written as an original
-  name of the `Macrame` module, so the defining module need not import
-  it **(verified)**. `Macrame` exports the type without the
-  constructor (section 3); an original name does not go through the
-  export list, as the unexported names of section 11 show, but the
-  stub has not been tried with an unexported constructor
-  (section 15.2). The stub carries the location of the signature,
+  name of the module `Macrame.Internal.Sorts`, which defines the sorts
+  and exports the constructor, so the defining module need not import
+  it **(verified on 9.10.3, 9.12.2, 9.12.4 and 9.14.1, with the plugin
+  given by `-fplugin` and as a static plugin; for a module that
+  imports no module of `macrame` directly, with the static plugin)**. `Macrame`
+  re-exports the type `Macro` without the constructor (section 3); an
+  original name does not go through any export list. The stub carries the location of the signature,
   since that is where GHC reports a macro that is defined but not
   used.
 - Haddock runs the plugin and documents each macro with its signature
@@ -3176,9 +3184,9 @@ open questions; they are listed in section 13.
 ### 15.2 To verify
 
 The mechanisms the plugin relies on have been tried in the two spikes
-(section 14), with the exceptions listed here. Eleven things remain.
-The first seven need an implementation; the last four can be settled
-with the spikes:
+(section 14), with the exceptions listed here. Eleven items are listed,
+and item 9 is settled. Of the ten that remain, the first seven need an
+implementation; the last three can be settled with the spikes:
 
 1. **The expansion rules and the sort rules themselves.** Everything
    marked "(verified)" about syntax means that it parses. No macro has
@@ -3226,9 +3234,9 @@ with the spikes:
    but one that ordinary code uses, which shows nothing about the
    warning; nor was it tried whether a type is covered by its
    constructor or must be kept alive itself.
-9. **A stub whose constructor is not exported** (section 14). The
-   stub `name = Macro` was tried with the constructor reachable; it
-   has to work when `Macrame` exports the type `Macro` alone.
+9. **A stub whose constructor is not exported.** Settled: the stub
+   names the constructor in `Macrame.Internal.Sorts`, which exports
+   it (section 14).
 10. **Suspending a macro with an unreadable signature** (sections 3
     and 14). When a signature names something that is not in scope
     or ambiguous, itself or through a declaration of the module, the
@@ -3246,8 +3254,8 @@ with the spikes:
 11. **Five claims to confirm.** Each was stated as verified in an earlier
     revision, but the first spike's README has no record of the test;
     for the last, it records a test between two components of one
-    package only. They are marked "to confirm" where they occur, as
-    are the points of items 8 to 10:
+    package only. They are marked "to confirm" where they occur, as are
+    the points of items 8 and 10:
     - GHC's serialiser for annotations fails on the types of the parsed
       tree (section 14, how a clause is stored);
     - no code runs to produce the macro table (section 14, pipeline);

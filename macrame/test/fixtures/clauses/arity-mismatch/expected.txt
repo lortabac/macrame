@@ -1,0 +1,4 @@
+ArityMismatch.hs:9:1: error:
+    [Macrame] The clauses of 'f' have different numbers of patterns
+      ArityMismatch.hs:8:1: 1 pattern
+      ArityMismatch.hs:9:1: 2 patterns

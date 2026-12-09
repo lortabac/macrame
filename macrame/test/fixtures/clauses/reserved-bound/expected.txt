@@ -1,0 +1,38 @@
+ReservedBound.hs:9:3: error:
+    [Macrame] 'expand' is reserved and cannot be bound
+
+ReservedBound.hs:12:6: error:
+    [Macrame] 'macro' is reserved and cannot be bound
+
+ReservedBound.hs:17:5: error:
+    [Macrame] 'macro' is reserved and cannot be bound
+
+ReservedBound.hs:20:9: error:
+    [Macrame] 'expand' is reserved and cannot be bound
+
+ReservedBound.hs:22:14: error:
+    [Macrame] 'expand' is reserved and cannot be bound
+
+ReservedBound.hs:26:9: error:
+    [Macrame] 'expand' is reserved and cannot be bound
+
+ReservedBound.hs:28:11: error:
+    [Macrame] 'expand' is reserved and cannot be bound
+
+ReservedBound.hs:30:22: error:
+    [Macrame] 'expand' is reserved and cannot be bound
+
+ReservedBound.hs:35:6: error:
+    [Macrame] 'macro' is reserved and cannot be bound
+
+ReservedBound.hs:38:3: error:
+    [Macrame] 'expand' is reserved and cannot be bound
+
+ReservedBound.hs:41:4: error:
+    [Macrame] 'expand' is reserved and cannot be bound
+
+ReservedBound.hs:44:4: error:
+    [Macrame] 'macro' is reserved and cannot be bound
+
+ReservedBound.hs:47:9: error:
+    [Macrame] 'expand' is reserved and cannot be bound

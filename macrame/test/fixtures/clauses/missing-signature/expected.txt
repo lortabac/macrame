@@ -1,0 +1,2 @@
+MissingSignature.hs:3:1: error:
+    [Macrame] The macro 'lonely' has no signature

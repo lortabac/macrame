@@ -1,0 +1,14 @@
+ReservedOrdinaryName.hs:3:33: error:
+    [Macrame] 'macro' is reserved and cannot be used as an ordinary name
+
+ReservedOrdinaryName.hs:6:5: error:
+    [Macrame] 'macro' is reserved and cannot be used as an ordinary name
+
+ReservedOrdinaryName.hs:8:6: error:
+    [Macrame] 'macro' is reserved and cannot be used as an ordinary name
+
+ReservedOrdinaryName.hs:14:8: error:
+    [Macrame] 'macro' is reserved and cannot be used as an ordinary name
+
+ReservedOrdinaryName.hs:17:6: error:
+    [Macrame] 'macro' is reserved and cannot be used as an ordinary name

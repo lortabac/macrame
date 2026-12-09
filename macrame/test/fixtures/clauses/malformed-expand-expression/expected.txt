@@ -1,0 +1,26 @@
+MalformedExpandExpression.hs:6:5: error:
+    [Macrame] 'expand' must be applied to the name of a macro
+
+MalformedExpandExpression.hs:8:12: error:
+    [Macrame] 'expand' must be applied to the name of a macro
+
+MalformedExpandExpression.hs:10:7: error:
+    [Macrame] 'expand' must be applied to the name of a macro
+
+MalformedExpandExpression.hs:12:6: error:
+    [Macrame] 'expand' must be applied to the name of a macro
+
+MalformedExpandExpression.hs:14:5: error:
+    [Macrame] 'expand' must be applied to the name of a macro
+
+MalformedExpandExpression.hs:16:5: error:
+    [Macrame] 'expand' must be applied to the name of a macro
+
+MalformedExpandExpression.hs:18:5: error:
+    [Macrame] 'expand' must be applied to the name of a macro
+
+MalformedExpandExpression.hs:22:8: error:
+    [Macrame] 'expand' must be applied to the name of a macro
+
+MalformedExpandExpression.hs:24:1: error:
+    [Macrame] 'expand' must be applied to the name of a macro

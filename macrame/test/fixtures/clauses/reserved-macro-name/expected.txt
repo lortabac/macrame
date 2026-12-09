@@ -1,0 +1,8 @@
+ReservedMacroName.hs:3:7: error:
+    [Macrame] 'expand' is reserved and cannot be the name of a macro
+
+ReservedMacroName.hs:5:7: error:
+    [Macrame] 'macro' is reserved and cannot be the name of a macro
+
+ReservedMacroName.hs:8:12: error:
+    [Macrame] 'macro' is reserved and cannot be the name of a macro

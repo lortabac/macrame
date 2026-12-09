@@ -21,12 +21,16 @@ library
   hs-source-dirs:  src
   exposed-modules:
     Macrame
+    Macrame.Internal.Clause
     Macrame.Internal.Compat
     Macrame.Internal.Diagnostic
     Macrame.Internal.Options
     Macrame.Internal.Plugin
     Macrame.Internal.Report
+    Macrame.Internal.Scan
     Macrame.Internal.Sorts
+    Macrame.Internal.Stub
+    Macrame.Internal.Walk
 
   build-depends:   ghc >=9.10 && <9.15
 

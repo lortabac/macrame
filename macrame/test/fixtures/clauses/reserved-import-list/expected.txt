@@ -1,0 +1,11 @@
+ReservedImportList.hs:3:19: error:
+    [Macrame] 'expand' is reserved and cannot be named in an import list
+
+ReservedImportList.hs:4:20: error:
+    [Macrame] 'macro' is reserved and cannot be named in an import list
+
+ReservedImportList.hs:5:24: error:
+    [Macrame] 'expand' is reserved and cannot be named in an import list
+
+ReservedImportList.hs:6:27: error:
+    [Macrame] 'expand' is reserved and cannot be named in an import list

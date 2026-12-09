@@ -1,0 +1,1 @@
+NoThQuotes.hs:6:19: error: [GHC-58481] parse error on input ‘|]’

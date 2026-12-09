@@ -1,0 +1,8 @@
+MalformedBody.hs:8:1: error:
+    [Macrame] A clause of 'one' has guards; macro clauses cannot have guards
+
+MalformedBody.hs:11:1: error:
+    [Macrame] A clause of 'several' has guards; macro clauses cannot have guards
+
+MalformedBody.hs:16:1: error:
+    [Macrame] A clause of 'decls' has guards; macro clauses cannot have guards

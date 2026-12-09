@@ -1,0 +1,20 @@
+QuotationNotWholeBody.hs:17:14: error:
+    [Macrame] A quotation can only be the whole body of a macro, as [d| ... |] or [t| ... |]
+
+QuotationNotWholeBody.hs:18:14: error:
+    [Macrame] A quotation can only be the whole body of a macro, as [d| ... |] or [t| ... |]
+
+QuotationNotWholeBody.hs:19:14: error:
+    [Macrame] A quotation can only be the whole body of a macro, as [d| ... |] or [t| ... |]
+
+QuotationNotWholeBody.hs:20:14: error:
+    [Macrame] A quotation can only be the whole body of a macro, as [d| ... |] or [t| ... |]
+
+QuotationNotWholeBody.hs:21:15: error:
+    [Macrame] A quotation can only be the whole body of a macro, as [d| ... |] or [t| ... |]
+
+QuotationNotWholeBody.hs:22:13: error:
+    [Macrame] A quotation can only be the whole body of a macro, as [d| ... |] or [t| ... |]
+
+QuotationNotWholeBody.hs:25:14: error:
+    [Macrame] A quotation can only be the whole body of a macro, as [d| ... |] or [t| ... |]

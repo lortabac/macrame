@@ -1,0 +1,17 @@
+Discontiguous.hs:11:1: error:
+    [Macrame] The clauses of 'split' are not in one block
+      Discontiguous.hs:6:1: first clause
+      Discontiguous.hs:11:1: this clause, after other declarations
+
+Discontiguous.hs:17:1: error:
+    [Macrame] The clauses of 'a' are not in one block
+      Discontiguous.hs:15:1: first clause
+      Discontiguous.hs:17:1: this clause, after other declarations
+
+Discontiguous.hs:25:1: error:
+    [Macrame] The clauses of 'arity' are not in one block
+      Discontiguous.hs:20:1: first clause
+      Discontiguous.hs:25:1: this clause, after other declarations
+
+Discontiguous.hs:28:1: error:
+    [Macrame] A macro clause needs an unqualified lowercase name after 'macro'
