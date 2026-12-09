@@ -22,7 +22,10 @@ library
   exposed-modules:
     Macrame
     Macrame.Internal.Compat
+    Macrame.Internal.Diagnostic
+    Macrame.Internal.Options
     Macrame.Internal.Plugin
+    Macrame.Internal.Report
     Macrame.Internal.Sorts
 
   build-depends:   ghc >=9.10 && <9.15
@@ -36,6 +39,7 @@ test-suite spec
     Spec.Diff
     Spec.Fixture
     Spec.Golden
+    Spec.Samples
     Spec.Session
     Spec.Unit
 

@@ -1,0 +1,4 @@
+RecordedParseError.hs:6:7: error: [GHC-62330]
+    Illegal underscores in integer literals
+    Suggested fix:
+      Perhaps you intended to use the ‘NumericUnderscores’ extension

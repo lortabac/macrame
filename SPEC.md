@@ -2502,7 +2502,9 @@ The depth limit and the two size limits are defaults. Each can be
 changed with an option of
 the plugin, for a component or for one module: `max-depth`,
 `max-expansions` and `max-nodes`, as in
-`-fplugin-opt=Macrame:max-depth=5000`.
+`-fplugin-opt=Macrame:max-depth=5000`. A value is a positive decimal
+number, at most 9223372036854775807; anything else is an error
+(`BadPluginOption`).
 
 After one of these errors, or an expansion error in a nested use, the
 rest of that use's expansion is abandoned, so the error is reported
@@ -2531,11 +2533,18 @@ which the macro tables store (section 14). Here `App.hs` uses a
 macro `checked` of `Lib.hs`, whose body expands `labelled`:
 
 ```
-App.hs:12:7: error: [Macrame] The name 'accountId' does not start with "user"
-    dropPrefix "user" field                      (Lib.hs:9:17)
-  in the expansion of Lib.labelled, used at Lib.hs:14:22
-  in the expansion of Lib.checked, used at App.hs:12:7
+App.hs:12:7: error:
+    [Macrame] The name 'accountId' does not start with "user"
+        dropPrefix "user" field  (Lib.hs:9:17)
+      in the expansion of Lib.labelled, used at Lib.hs:14:22
+      in the expansion of Lib.checked, used at App.hs:12:7
 ```
+
+Messages follow GHC's layout. After the header `file:line:col: error:`,
+a short message of one line stays on the header line; any other starts
+on the next line, indented by four. A chain of more than ten
+frames shows its five innermost and its five outermost frames, with a
+line `... <n> more expansions ...` between them.
 
 A sort error is reported where the term of the wrong sort is written:
 in a clause, when its module is compiled, or in the arguments of a
@@ -2543,9 +2552,10 @@ use, at the use. It gives the sort that was required and what was
 found, and for an argument the macro and the parameter:
 
 ```
-B.hs:14:20: error: [Macrame] The first argument of 'allOf' must be a list written out
-    expected: [Expr]
-    found:    xs, an expression
+B.hs:14:20: error:
+    [Macrame] Wrong sort in the first argument of 'allOf'
+        expected: [Expr]
+        found:    xs, an expression
 ```
 
 A sort error never carries an expansion chain, since none is reported
@@ -2641,6 +2651,14 @@ of the plugin otherwise:
   they are errors under `-Werror`, like any such warning of GHC.
 - Flags and options can be given for one module with an `OPTIONS_GHC`
   pragma, so a single file can opt out.
+
+Plugin options. These are reported for each module compiled with the
+plugin, at line 1, column 1 of the module, unless the parser has
+recorded errors:
+
+| Name | Condition |
+|---|---|
+| `BadPluginOption` | An option of the plugin that is unknown; `max-depth`, `max-expansions` or `max-nodes` without a value, or with a value that is not a positive decimal number of at most 9223372036854775807; `dump-expansions` or a `no-warn-…` option given a value. Each bad option is reported; of several valid values for one option, the last counts. |
 
 
 ## 13. Not in this version
@@ -2743,8 +2761,10 @@ import leads to is rejected on 9.10.3 and 9.12 and was accepted by
    **(verified)** but was decided against (section 2).
 2. `parsedResultAction` receives the parsed module. If the parser has
    recorded errors, the plugin does nothing and lets GHC report them:
-   it is called even then **(to confirm: the spike has no record of
-   this case; section 15.2)**. If the parser fails
+   it is called even then **(verified on 9.10.3, 9.12.2, 9.12.4 and
+   9.14.1, with an integer literal written with underscores and
+   `NumericUnderscores` off)**. An error in the plugin's options is not
+   reported either. If the parser fails
    outright, the plugin is not called at all **(verified)**. Otherwise
    it collects and removes the `macro` clauses, reads their signatures,
    resolves the names of section 11, checks every clause and every use
@@ -2756,7 +2776,9 @@ import leads to is rejected on 9.10.3 and 9.12 and was accepted by
    of declarations, and for an expression or a type any term that
    the renamer accepts **(to confirm; section 15.2)**. It leaves
    import and export lists alone. Its own warnings are added to the
-   parser's, and can belong to one of GHC's
+   parser's. When the plugin reports an error, it moves every warning,
+   the parser's included, next to its errors: GHC drops the warnings of
+   a parse that ends in errors. Its warnings can belong to one of GHC's
    warning flags **(verified for `-Wincomplete-patterns`, and for
    `-Wunused-imports` with a test warning, since no warning of the
    plugin belongs to that flag: the warning is
@@ -3221,13 +3243,11 @@ with the spikes:
     plugin's resolver reports `ResolutionMismatch` before a stand-in
     is compiled, and can tell whether an expansion of the module
     defines the name.
-11. **Six claims to confirm.** Each was stated as verified in an earlier
+11. **Five claims to confirm.** Each was stated as verified in an earlier
     revision, but the first spike's README has no record of the test;
     for the last, it records a test between two components of one
     package only. They are marked "to confirm" where they occur, as
     are the points of items 8 to 10:
-    - the plugin is called when the parser has only recorded errors
-      (section 14, pipeline);
     - GHC's serialiser for annotations fails on the types of the parsed
       tree (section 14, how a clause is stored);
     - no code runs to produce the macro table (section 14, pipeline);

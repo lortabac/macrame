@@ -12,6 +12,7 @@ module Spec.Session
     -- * Operations
     findToolchain,
     compile,
+    compileWith,
     sessionTimeout,
 
     -- * Messages
@@ -262,7 +263,23 @@ compile ::
   -- | Target files, relative to the fixture directory.
   [FilePath] ->
   IO (Either SessionError Captured)
-compile tc dir buildDir flags targets
+compile = compileWith plugin
+
+-- | Like 'compile', with another plugin injected instead. Tests use it
+-- to run plugins that report made-up diagnostics.
+compileWith ::
+  Plugin ->
+  Toolchain ->
+  -- | Fixture directory.
+  FilePath ->
+  -- | Build directory.
+  FilePath ->
+  -- | Extra GHC flags.
+  [String] ->
+  -- | Target files, relative to the fixture directory.
+  [FilePath] ->
+  IO (Either SessionError Captured)
+compileWith injected tc dir buildDir flags targets
   | null targets = pure (Left NoModules)
   | loadsPlugin flags = pure (Left LoadsPlugin)
   | otherwise = do
@@ -322,10 +339,10 @@ compile tc dir buildDir flags targets
                       moduleNameString m == "Macrame"
                     ]
                   counted =
-                    plugin
+                    injected
                       { parsedResultAction = \o ms r -> do
                           liftIO (modifyIORef' calls (+ 1) >> writeIORef seen o)
-                          parsedResultAction plugin o ms r
+                          parsedResultAction injected o ms r
                       }
               modifySession $ \env ->
                 let ps = (hsc_plugins env) {staticPlugins = [mkStaticPlugin counted args]}

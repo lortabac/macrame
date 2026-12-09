@@ -1,0 +1,514 @@
+-- | Made-up diagnostics, one for each constructor and reason, and test
+-- plugins that report them. The rendering/all golden shows them all.
+module Spec.Samples
+  ( -- * Diagnostics
+    samples,
+    nameOf,
+
+    -- * Plugins
+    samplesPlugin,
+    warningPlugin,
+  )
+where
+
+import Data.List.NonEmpty (NonEmpty (..))
+import GHC.Data.FastString (fsLit)
+import GHC.Driver.Config.Diagnostic (initDiagOpts)
+import GHC.Driver.Plugins (Plugin (..), defaultPlugin)
+import GHC.Types.Name.Occurrence (mkDataOcc, mkTcOcc, mkVarOcc)
+import GHC.Types.Name.Reader (RdrName, mkRdrQual, mkRdrUnqual)
+import GHC.Types.SrcLoc (SrcSpan, mkSrcLoc, mkSrcSpan, noSrcSpan)
+import GHC.Unit.Module (mkModuleName)
+import GHC.Unit.Module.ModSummary (ModSummary (..))
+import GHC.Utils.Outputable (text)
+import Macrame.Internal.Diagnostic
+import Macrame.Internal.Options
+  ( BadNumber (..),
+    LimitOption (..),
+    MissingValue (..),
+    OptionError (..),
+    SwitchOption (..),
+    UnexpectedValue (..),
+    UnknownOption (..),
+    defaultOptions,
+  )
+import Macrame.Internal.Report (addToParsed)
+
+-- | A plugin that reports all 'samples' for every module.
+samplesPlugin :: Plugin
+samplesPlugin = reporting samples
+
+-- | A plugin that reports one warning and nothing else.
+warningPlugin :: Plugin
+warningPlugin =
+  reporting
+    [ UnusedMacroParameter
+        MkUnusedMacroParameter {at = pos 1, name = var "x", kind = HeadVariable}
+    ]
+
+reporting :: [Diagnostic] -> Plugin
+reporting ds =
+  defaultPlugin
+    { parsedResultAction = \_ ms r ->
+        pure (addToParsed (initDiagOpts ms.ms_hspp_opts) defaultOptions ds r)
+    }
+
+-- | Sample /i/ is at @Empty.hs:i:1@, so GHC prints them in this order.
+-- Other positions are in other files, to tell them apart.
+samples :: [Diagnostic]
+samples = zipWith ($) builders (map pos [1 ..])
+
+-- | The name of a diagnostic's constructor.
+nameOf :: Diagnostic -> String
+nameOf d = case d of
+  MalformedMacroHead _ -> "MalformedMacroHead"
+  MalformedMacroBody _ -> "MalformedMacroBody"
+  MacroArityMismatch _ -> "MacroArityMismatch"
+  MixedMacroKinds _ -> "MixedMacroKinds"
+  DiscontiguousMacroClauses _ -> "DiscontiguousMacroClauses"
+  MissingMacroSignature _ -> "MissingMacroSignature"
+  MalformedSignature _ -> "MalformedSignature"
+  MalformedNameBinding _ -> "MalformedNameBinding"
+  MalformedEach _ -> "MalformedEach"
+  MalformedSpread _ -> "MalformedSpread"
+  ReservedName _ -> "ReservedName"
+  MalformedMetadata _ -> "MalformedMetadata"
+  MalformedShape _ -> "MalformedShape"
+  QuotationInMacro _ -> "QuotationInMacro"
+  MalformedExpand _ -> "MalformedExpand"
+  UnknownMacro _ -> "UnknownMacro"
+  AmbiguousMacro _ -> "AmbiguousMacro"
+  WrongNumberOfArguments _ -> "WrongNumberOfArguments"
+  SortMismatch _ -> "SortMismatch"
+  AmbiguousSort _ -> "AmbiguousSort"
+  UnknownTag _ -> "UnknownTag"
+  AmbiguousTag _ -> "AmbiguousTag"
+  ResolutionMismatch _ -> "ResolutionMismatch"
+  NoMatchingMacroClause _ -> "NoMatchingMacroClause"
+  ArgumentNotAName _ -> "ArgumentNotAName"
+  NamePrefixMismatch _ -> "NamePrefixMismatch"
+  MalformedMacroName _ -> "MalformedMacroName"
+  AmbiguousName _ -> "AmbiguousName"
+  MacroNameCaptured _ -> "MacroNameCaptured"
+  MacroCycle _ -> "MacroCycle"
+  MacroExpansionTooDeep _ -> "MacroExpansionTooDeep"
+  MacroExpansionTooLarge _ -> "MacroExpansionTooLarge"
+  IncompleteMacroClauses _ -> "IncompleteMacroClauses"
+  UnusedMacroParameter _ -> "UnusedMacroParameter"
+  UnusedMacroLocal _ -> "UnusedMacroLocal"
+  GeneratedNameMismatch _ -> "GeneratedNameMismatch"
+  MetadataOperatorInScope _ -> "MetadataOperatorInScope"
+  BadPluginOption _ -> "BadPluginOption"
+
+-- | Each builder takes the position where the diagnostic is reported.
+builders :: [SrcSpan -> Diagnostic]
+builders =
+  -- Definitions
+  [ \h -> MalformedMacroHead MkMalformedMacroHead {at = h, problem = NoMacroName},
+    \h ->
+      MalformedMacroHead
+        MkMalformedMacroHead {at = h, problem = PatternNotAllowed (shown "!x")},
+    \h -> MalformedMacroBody MkMalformedMacroBody {at = h, macro = var "swap"},
+    \h ->
+      MacroArityMismatch
+        MkMacroArityMismatch
+          { macro = var "swap",
+            problem =
+              ClausesDiffer
+                MkClausesDiffer
+                  { first = ClauseArity {at = loc "A.hs" 4 1, patterns = 1},
+                    other = ClauseArity {at = h, patterns = 3}
+                  }
+          },
+    \h ->
+      MacroArityMismatch
+        MkMacroArityMismatch
+          { macro = var "swap",
+            problem =
+              SignatureDiffers
+                MkSignatureDiffers
+                  { signature = loc "A.hs" 3 1,
+                    parameters = 1,
+                    clause = ClauseArity {at = h, patterns = 3}
+                  }
+          },
+    \h ->
+      MixedMacroKinds
+        MkMixedMacroKinds
+          { macro = var "deriveShow",
+            first = ClauseKind {at = loc "A.hs" 7 1, kind = DeclarationsBody},
+            other = ClauseKind {at = h, kind = ExpressionBody}
+          },
+    \h ->
+      MixedMacroKinds
+        MkMixedMacroKinds
+          { macro = var "listOf",
+            first = ClauseKind {at = loc "A.hs" 7 1, kind = ExpressionBody},
+            other = ClauseKind {at = h, kind = TypeBody}
+          },
+    \h ->
+      DiscontiguousMacroClauses
+        MkDiscontiguousMacroClauses
+          { macro = var "swap",
+            first = loc "A.hs" 4 1,
+            apart = h
+          },
+    \h -> MissingMacroSignature MkMissingMacroSignature {at = h, macro = var "swap"},
+    \h ->
+      MalformedSignature
+        MkMalformedSignature {at = h, macro = var "swap", problem = NotASort (tc "Show")},
+    \h ->
+      MalformedSignature
+        MkMalformedSignature {at = h, macro = var "swap", problem = HasForall},
+    \h ->
+      MalformedSignature
+        MkMalformedSignature {at = h, macro = var "swap", problem = MisplacedArrow},
+    \h -> MalformedNameBinding MkMalformedNameBinding {problem = NotANameBinding h},
+    \h ->
+      MalformedNameBinding
+        MkMalformedNameBinding
+          { problem = Cycle MkCycle {at = h, names = con "Get" :| [con "Set"]}
+          },
+    \h ->
+      MalformedNameBinding
+        MkMalformedNameBinding
+          { problem = Cycle MkCycle {at = h, names = con "Get" :| []}
+          },
+    \h ->
+      MalformedNameBinding
+        MkMalformedNameBinding
+          { problem =
+              BoundTwice
+                MkBoundTwice {name = con "Name", first = loc "A.hs" 3 12, second = h}
+          },
+    \h ->
+      MalformedNameBinding
+        MkMalformedNameBinding
+          { problem = UppercaseString MkUppercaseString {at = h, name = con "X"}
+          },
+    \h -> malformedEach h EachNotInFront,
+    \h -> malformedEach h LoopLineNotSignature,
+    \h -> malformedEach h EachNotOutermost,
+    \h -> malformedEach h BadLoopQualifier,
+    \h -> malformedEach h (FallibleGenerator (shown "Just x")),
+    \h -> malformedEach h GuardedRepetition,
+    \h ->
+      MalformedSpread
+        MkMalformedSpread {at = h, form = LowerSpread, problem = SpreadMisplaced},
+    \h ->
+      MalformedSpread
+        MkMalformedSpread {at = h, form = UpperSpread, problem = SpreadInExpand},
+    -- Definitions and uses
+    \h -> reserved h (KeywordMisused MacroWord Defined),
+    \h -> reserved h (KeywordMisused ExpandWord Bound),
+    \h -> reserved h (KeywordMisused MacroWord Imported),
+    \h -> reserved h (KeywordMisused ExpandWord NamedMacro),
+    \h -> reserved h MacroAsOrdinaryName,
+    \h -> reserved h (LoopWordMisused Each LoopBound),
+    \h -> reserved h (LoopWordMisused Spread LoopAsName),
+    \h -> reserved h (LoopWordMisused EachCon LoopAsTag),
+    \h -> reserved h (LoopWordMisused SpreadCon LoopNamedMacro),
+    \h ->
+      MalformedMetadata MkMalformedMetadata {at = h, problem = MixedOperator (var "+")},
+    \h -> MalformedMetadata MkMalformedMetadata {at = h, problem = NotATag},
+    \h -> shape h RecordSyntax,
+    \h -> shape h TypeParameters,
+    \h -> shape h StrictnessMarks,
+    \h -> shape h HasContext,
+    \h -> shape h GadtConstructor,
+    \h -> shape h ExistentialConstructor,
+    \h -> shape h OperatorConstructor,
+    \h -> shape h (FieldNotASort (shown "Maybe Int")),
+    \h -> QuotationInMacro MkQuotationInMacro {at = h, problem = QuotationNotWholeBody},
+    \h -> QuotationInMacro MkQuotationInMacro {at = h, problem = QuotationInExpand},
+    \h -> MalformedExpand MkMalformedExpand {at = h},
+    \h ->
+      UnknownMacro
+        MkUnknownMacro {at = h, name = var "foo", reason = NotInScope AfterExpand},
+    \h ->
+      UnknownMacro
+        MkUnknownMacro
+          { at = h,
+            name = var "foo",
+            reason = NotInScope (AtParameter Argument {macro = var "map", position = 1})
+          },
+    \h ->
+      UnknownMacro
+        MkUnknownMacro
+          { at = h,
+            name = var "foo",
+            reason = NotInScope (AtParameter Argument {macro = var "map", position = 12})
+          },
+    \h -> UnknownMacro MkUnknownMacro {at = h, name = var "length", reason = NotAMacro},
+    \h ->
+      AmbiguousMacro
+        MkAmbiguousMacro
+          { at = h,
+            name = var "swap",
+            candidates = Alternatives (glob "A" "swap") (glob "B" "swap" :| [])
+          },
+    \h ->
+      WrongNumberOfArguments
+        MkWrongNumberOfArguments {at = h, macro = var "swap", arity = 1, given = 3},
+    \h ->
+      WrongNumberOfArguments
+        MkWrongNumberOfArguments {at = h, macro = var "pair", arity = 2, given = 1},
+    \h -> mismatch h (InArgument Argument {macro = var "allOf", position = 1}),
+    \h -> mismatch h (InClauseBody (var "allOf")),
+    \h -> mismatch h InTerm,
+    \h -> mismatch h (ForName (var "x")),
+    \h -> mismatch h InGeneratorList,
+    \h -> mismatch h InSpreadList,
+    \h -> mismatch h InNameExpressionOperand,
+    \h -> mismatch h InPattern,
+    \h -> mismatch h (InResult (var "allOf")),
+    \h -> mismatch h (PassedByName (var "f")),
+    \h ->
+      SortMismatch
+        MkSortMismatch
+          { problem =
+              PassedMacroHasSortVariables
+                MkPassedMacroHasSortVariables {at = h, name = var "f"}
+          },
+    \h -> SortMismatch MkSortMismatch {problem = DeclsNotAResult h},
+    \h ->
+      SortMismatch
+        MkSortMismatch
+          { problem =
+              TwoSorts
+                MkTwoSorts
+                  { name = var "x",
+                    first = SortAt {at = loc "A.hs" 3 5, sort = shown "Expr"},
+                    second = SortAt {at = h, sort = shown "[Expr]"}
+                  }
+          },
+    \h -> AmbiguousSort MkAmbiguousSort {at = h, macro = var "pair", variable = var "a"},
+    \h -> UnknownTag MkUnknownTag {at = h, tag = con "Foo"},
+    \h ->
+      AmbiguousTag
+        MkAmbiguousTag
+          { at = h,
+            tag = con "Foo",
+            candidates =
+              Alternatives (globCon "A" "Foo") (globCon "B" "Foo" :| [globCon "C" "Foo"])
+          },
+    \h -> resolution h (ResolvedTo (glob "A" "x")),
+    \h -> resolution h FoundNotInScope,
+    \h -> resolution h FoundAmbiguous,
+    -- Expansion
+    \h ->
+      NoMatchingMacroClause
+        MkNoMatchingMacroClause {expansion = plain h, macro = glob "Lib" "swap"},
+    \h ->
+      ArgumentNotAName
+        MkArgumentNotAName
+          { expansion = plain h,
+            name = mkRdrQual (mkModuleName "M") (mkVarOcc "x")
+          },
+    \h ->
+      NamePrefixMismatch
+        MkNamePrefixMismatch
+          { expansion =
+              Expansion
+                { line =
+                    Just
+                      ClauseLine
+                        { text = "dropPrefix \"user\" field",
+                          at = loc "Lib.hs" 9 17
+                        },
+                  inner =
+                    [Frame {macro = glob "Lib" "labelled", at = loc "Lib.hs" 14 22}],
+                  use = Frame {macro = glob "Lib" "checked", at = h}
+                },
+            name = "accountId",
+            prefix = "user"
+          },
+    \h -> macroName h (con "P") "x-y" NotAValidName,
+    \h -> macroName h (var "p") "Foo" (WrongCase Lowercase),
+    \h -> macroName h (var "p") "foo" (WrongCase Uppercase),
+    \h -> macroName h (var "p") "where" ReservedWord,
+    \h ->
+      AmbiguousName
+        MkAmbiguousName
+          { expansion = plain h,
+            name = var "x",
+            inModule = mkModuleName "Lib",
+            candidates = Alternatives (glob "A" "x") (glob "B" "x" :| [])
+          },
+    \h ->
+      MacroNameCaptured
+        MkMacroNameCaptured
+          { expansion = plain h,
+            name = var "x",
+            binder = loc "A.hs" 5 9
+          },
+    \h -> MacroCycle MkMacroCycle {expansion = plain h, macro = glob "Lib" "loop"},
+    \h ->
+      MacroExpansionTooDeep
+        MkMacroExpansionTooDeep
+          { expansion =
+              Expansion
+                { line = Nothing,
+                  inner =
+                    [ Frame {macro = glob "Lib" "count", at = loc "Lib.hs" i 3}
+                    | i <- [11, 10 .. 1]
+                    ],
+                  use = Frame {macro = glob "Lib" "count", at = h}
+                },
+            limit = 1000
+          },
+    \h ->
+      MacroExpansionTooLarge
+        MkMacroExpansionTooLarge
+          { expansion = build h,
+            macro = glob "Lib" "build",
+            limit = TooManyExpansions 100000
+          },
+    \h ->
+      MacroExpansionTooLarge
+        MkMacroExpansionTooLarge
+          { expansion = build h,
+            macro = glob "Lib" "build",
+            limit = TooManyNodes 1000000
+          },
+    -- Warnings
+    \h ->
+      IncompleteMacroClauses
+        MkIncompleteMacroClauses
+          { at = h,
+            macro = var "swap",
+            missing = [shown "[]", shown "(_ : _ : _)"]
+          },
+    \h -> unusedParameter h HeadVariable,
+    \h -> unusedParameter h Placeholder,
+    \h -> unusedParameter h LoopVariable,
+    \h ->
+      UnusedMacroLocal
+        MkUnusedMacroLocal
+          { at = h,
+            name = var "y",
+            macro = var "swap",
+            binder = PatternBinder
+          },
+    \h ->
+      UnusedMacroLocal
+        MkUnusedMacroLocal
+          { at = h,
+            name = var "y",
+            macro = var "swap",
+            binder = LetBinder
+          },
+    \h ->
+      GeneratedNameMismatch
+        MkGeneratedNameMismatch
+          { at = h,
+            name = var "x",
+            resolvedTo = glob "A" "x",
+            generatedAt = loc "A.hs" 7 3,
+            inModule = mkModuleName "App"
+          },
+    \h ->
+      MetadataOperatorInScope
+        MkMetadataOperatorInScope {at = h, source = DefinedIn (mkModuleName "App")},
+    \h ->
+      MetadataOperatorInScope
+        MkMetadataOperatorInScope
+          { at = h,
+            source = ImportedFrom (mkModuleName "Data.Tagged")
+          },
+    -- Options
+    \h -> option h (UnknownOption MkUnknownOption {option = "foo"}),
+    \h -> option h (MissingValue MkMissingValue {limit = MaxNodes}),
+    \h ->
+      option h . UnexpectedValue $
+        MkUnexpectedValue {switch = DumpExpansions, value = "yes"},
+    \h -> option h (NotAPositiveNumber BadNumber {limit = MaxDepth, value = "abc"}),
+    \h ->
+      option h . TooLarge $
+        BadNumber {limit = MaxExpansions, value = "99999999999999999999"},
+    -- More cases for the helpers: lists, ordinals, a span with no file.
+    \h ->
+      MalformedNameBinding
+        MkMalformedNameBinding
+          { problem =
+              Cycle MkCycle {at = h, names = con "Get" :| [con "Set", con "Put"]}
+          },
+    \h -> ordinalAt h 21,
+    \h -> ordinalAt h 22,
+    \h -> ordinalAt h 23,
+    \h -> ordinalAt h 111,
+    \h ->
+      MacroNameCaptured
+        MkMacroNameCaptured {expansion = plain h, name = var "x", binder = noSrcSpan}
+  ]
+  where
+    malformedEach h p = MalformedEach MkMalformedEach {at = h, problem = p}
+    reserved h u = ReservedName MkReservedName {at = h, use = u}
+    shape h p = MalformedShape MkMalformedShape {at = h, shape = tc "Person", problem = p}
+    mismatch h p =
+      SortMismatch
+        MkSortMismatch
+          { problem =
+              Mismatch
+                MkMismatch
+                  { at = h,
+                    place = p,
+                    expected = shown "[Expr]",
+                    found = shown "xs, an expression"
+                  }
+          }
+    resolution h p =
+      ResolutionMismatch
+        MkResolutionMismatch
+          { at = h,
+            name = var "x",
+            plugin = p,
+            ghc = glob "B" "x",
+            inModule = mkModuleName "App"
+          }
+    plain = useOf "swap"
+    build = useOf "build"
+    useOf m h =
+      Expansion {line = Nothing, inner = [], use = Frame {macro = glob "Lib" m, at = h}}
+    macroName h p v problem =
+      MalformedMacroName
+        MkMalformedMacroName
+          { expansion = plain h,
+            placeholder = p,
+            value = v,
+            problem = problem
+          }
+    unusedParameter h k =
+      UnusedMacroParameter MkUnusedMacroParameter {at = h, name = var "x", kind = k}
+    option h e = BadPluginOption MkBadPluginOption {at = h, problem = e}
+    ordinalAt h n =
+      UnknownMacro
+        MkUnknownMacro
+          { at = h,
+            name = var "foo",
+            reason = NotInScope (AtParameter Argument {macro = var "map", position = n})
+          }
+
+pos :: Int -> SrcSpan
+pos i = loc "Empty.hs" i 1
+
+loc :: String -> Int -> Int -> SrcSpan
+loc f l c = mkSrcSpan (mkSrcLoc (fsLit f) l c) (mkSrcLoc (fsLit f) l c)
+
+var :: String -> RdrName
+var = mkRdrUnqual . mkVarOcc
+
+con :: String -> RdrName
+con = mkRdrUnqual . mkDataOcc
+
+tc :: String -> RdrName
+tc = mkRdrUnqual . mkTcOcc
+
+glob :: String -> String -> Global
+glob m n = Global {home = mkModuleName m, name = mkVarOcc n}
+
+globCon :: String -> String -> Global
+globCon m n = Global {home = mkModuleName m, name = mkDataOcc n}
+
+shown :: String -> Shown
+shown = Shown . text

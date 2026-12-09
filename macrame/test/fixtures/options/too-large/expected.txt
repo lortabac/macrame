@@ -1,0 +1,2 @@
+TooLarge.hs:1:1: error:
+    [Macrame] The value "99999999999999999999" of option max-expansions is too large; the largest is 9223372036854775807

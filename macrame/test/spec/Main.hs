@@ -4,13 +4,16 @@ module Main (main) where
 import Control.Exception (throwIO, try)
 import Control.Monad (forM, when)
 import Data.List (isPrefixOf)
+import GHC.Driver.Plugins (Plugin)
+import Macrame (plugin)
 import Spec.Diff (render)
-import Spec.Fixture (Fixture (..), discover)
+import Spec.Fixture (Fixture (..), discover, loadFixture)
 import Spec.Golden (Outcome (..), check)
+import Spec.Samples (samplesPlugin)
 import Spec.Session
   ( SessionError (..),
     Toolchain (..),
-    compile,
+    compileWith,
     findToolchain,
     showSessionError,
     showToolchainError,
@@ -21,6 +24,7 @@ import System.Directory
     doesPathExist,
     getTemporaryDirectory,
     listDirectory,
+    makeAbsolute,
     removeDirectory,
     removeDirectoryRecursive,
   )
@@ -69,7 +73,14 @@ runAll opts = do
     case r of
       Passed -> putStrLn ("ok unit: " ++ t.name) >> pure True
       FailedWith e -> putStrLn ("FAIL unit: " ++ t.name ++ ": " ++ e) >> pure False
-  fixtures <- filter (selected opts) <$> discover tc.ghcMajor root
+  discovered <- discover tc.ghcMajor root
+  rendering <- renderingFixture tc root
+  let fixtures =
+        filter
+          (\r -> selected opts r.fixture)
+          ( [Run {fixture = f, injected = plugin} | f <- discovered]
+              ++ [Run {fixture = rendering, injected = samplesPlugin}]
+          )
   fixtureResults <- forM fixtures (runFixture opts tc runDir)
   removeIfEmpty (runDir </> "unit")
   removeIfEmpty runDir
@@ -90,13 +101,40 @@ runAll opts = do
 selected :: Options -> Fixture -> Bool
 selected opts f = null opts.prefixes || any (`isPrefixOf` f.name) opts.prefixes
 
--- | Compile and check one fixture. True if it passed.
-runFixture :: Options -> Toolchain -> FilePath -> Fixture -> IO Bool
-runFixture opts tc runDir f = do
-  let buildDir = runDir </> map slash f.name
+{- Note [Rendering fixture]
+
+The fixture rendering/all is not a directory under test/fixtures. It
+compiles smoke/empty's module with a test plugin that reports every
+sample diagnostic of "Spec.Samples", and compares with
+test/rendering/expected.txt. So every message of the plugin is shown in
+one golden, before any real fixture can trigger it.
+-}
+
+-- | See Note [Rendering fixture].
+renderingFixture :: Toolchain -> FilePath -> IO Fixture
+renderingFixture tc root = do
+  empty <- loadFixture tc.ghcMajor root "smoke/empty"
+  golden <- makeAbsolute "test/rendering/expected.txt"
+  pure
+    Fixture
+      { name = "rendering/all",
+        dir = empty.dir,
+        modules = empty.modules,
+        flags = empty.flags,
+        golden = golden
+      }
+
+-- | A fixture and the plugin to compile it with.
+data Run = Run {fixture :: Fixture, injected :: Plugin}
+
+-- | Compile a fixture with its plugin and check it. True if it passed.
+runFixture :: Options -> Toolchain -> FilePath -> Run -> IO Bool
+runFixture opts tc runDir run = do
+  let f = run.fixture
+      buildDir = runDir </> map slash f.name
       slash c = if c == '/' then '-' else c
   createDirectory buildDir
-  r <- compile tc f.dir buildDir f.flags f.modules
+  r <- compileWith run.injected tc f.dir buildDir f.flags f.modules
   outcome <- either (pure . Failed) (check opts.accept f) r
   let failWith msg = do
         putStrLn ("FAIL " ++ f.name ++ msg)
