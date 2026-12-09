@@ -170,7 +170,7 @@ message d = case d of
     line $
       text "A clause of"
         <+> q p.macro
-        <> text " has guards; a macro clause has one right-hand side without guards"
+        <> text " has guards; macro clauses cannot have guards"
   MacroArityMismatch p -> case p.problem of
     ClausesDiffer c ->
       lines'

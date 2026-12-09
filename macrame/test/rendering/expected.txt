@@ -5,7 +5,7 @@ Empty.hs:2:1: error:
     [Macrame] A macro clause cannot have the pattern '!x'
 
 Empty.hs:3:1: error:
-    [Macrame] A clause of 'swap' has guards; a macro clause has one right-hand side without guards
+    [Macrame] A clause of 'swap' has guards; macro clauses cannot have guards
 
 Empty.hs:4:1: error:
     [Macrame] The clauses of 'swap' have different numbers of patterns
