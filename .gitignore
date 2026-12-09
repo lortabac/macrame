@@ -1,2 +1,5 @@
 spike/
 spike-sorts/
+dist-newstyle/
+.cabal-home/
+.ghc.environment.*
