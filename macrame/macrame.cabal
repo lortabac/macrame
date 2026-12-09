@@ -1,0 +1,56 @@
+cabal-version: 3.0
+name:          macrame
+version:       0.1.0.0
+synopsis:      Macros for Haskell, as a GHC plugin
+license:       NONE
+build-type:    Simple
+tested-with:   GHC ==9.10.3 || ==9.12.2 || ==9.12.4 || ==9.14.1
+
+common shared
+  default-language:   GHC2021
+  default-extensions:
+    DuplicateRecordFields
+    NoFieldSelectors
+    OverloadedRecordDot
+
+  ghc-options:        -Wall
+  build-depends:      base >=4.20 && <4.23
+
+library
+  import:          shared
+  hs-source-dirs:  src
+  exposed-modules:
+    Macrame
+    Macrame.Internal.Compat
+    Macrame.Internal.Plugin
+    Macrame.Internal.Sorts
+
+  build-depends:   ghc >=9.10 && <9.15
+
+test-suite spec
+  import:         shared
+  type:           exitcode-stdio-1.0
+  hs-source-dirs: test/spec
+  main-is:        Main.hs
+  other-modules:
+    Spec.Diff
+    Spec.Fixture
+    Spec.Golden
+    Spec.Session
+    Spec.Unit
+
+  build-depends:
+    , containers
+    , directory
+    , filepath
+    , ghc
+    , macrame
+    , process
+
+test-suite examples
+  import:         shared
+  type:           exitcode-stdio-1.0
+  hs-source-dirs: test/examples
+  main-is:        Main.hs
+  ghc-options:    -fplugin=Macrame
+  build-depends:  macrame

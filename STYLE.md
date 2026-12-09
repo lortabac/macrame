@@ -4,8 +4,6 @@ Haskell conventions for all the `macrame` packages. The rules are defaults with 
 reason, not laws. Breaking one is fine when there's a reason, but write the
 reason down (a comment or a `Note`).
 
-What the library does: `SPEC.md`.
-
 ## Make invalid states unrepresentable
 
 Shape data types so they encode the business logic and its invariants as
@@ -84,6 +82,10 @@ Describe the code as it is now. How it got there doesn't matter. Short
 history notes are OK, sparingly, to stop people from trying again something
 that already failed or was rejected.
 
+Code and comments must make sense on their own. Don't point to `SPEC.md`
+or its sections: it may go away. If a comment needs a fact from the spec,
+write the fact itself, in a few words.
+
 ## Module hygiene
 
 Every module has an explicit export list. Group exports and internal helpers
@@ -111,11 +113,11 @@ Avoid features with a big compile-time cost unless the payoff is clear.
 `ormolu` is the formatter, with default settings. Run it before committing:
 
 ```
-ormolu -i $(git ls-files --cached --others --exclude-standard '*.hs' ':!fixtures/')
+ormolu -i $(git ls-files --cached --others --exclude-standard '*.hs' ':!*/fixtures/*')
 ```
 
-`fixtures/` is left out: its `.hs` files are test input and must stay as
-they are.
+`macrame/test/fixtures/` is left out: its `.hs` files are test input and
+must stay as they are.
 
 Keep lines to about 90 characters or less. `ormolu` doesn't enforce a limit,
 so this is on the author: break long expressions, signatures and comments
