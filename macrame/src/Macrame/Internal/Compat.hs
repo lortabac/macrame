@@ -37,8 +37,8 @@ import GHC.Unit.Env qualified as Graph
 
 {- Note [Why Compat]
 
-The GHC API changes between the supported versions (spec § 14
-"Supported compilers"). All the CPP for that lives here, so the rest of
+The GHC API changes between the supported versions (9.10 to 9.14).
+All the CPP for that lives here, so the rest of
 the code is the same on every version. Some exports are not used yet;
 they are here so every GHC compiles them.
 -}
@@ -55,8 +55,8 @@ depends on the version, so no code may rely on it:
 - 9.12+: spInitialised is set on the copy of the environment being
   initialised, so the hook may run once per module.
 
-Real users (-fplugin=Macrame) get it once. Spec § 14 step 1 wants
-nothing there anyway.
+Real users (-fplugin=Macrame) get it once. The plugin does nothing
+before parsing anyway.
 -}
 
 -- | A static plugin with its options. See Note [Static plugins].

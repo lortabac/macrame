@@ -1,6 +1,6 @@
 {-# LANGUAGE StandaloneKindSignatures #-}
 
--- | The sorts that macro signatures are written with (spec § Sorts).
+-- | The sorts that macro signatures are written with.
 -- They only exist at the type level: no value of them is ever built.
 module Macrame.Internal.Sorts
   ( -- * Sorts
@@ -25,11 +25,12 @@ import Data.Kind (Type)
 
 The package uses GHC2021, which turns on PolyKinds. Without a kind
 signature, Macro would get the kind forall k. k -> Type, and the stub
-type the plugin builds would carry hidden kind arguments. Then the sort
-read from the syntax of a signature would no longer be equal to the
-type of the stub (spec § 14 "Reading sorts"), and Haddock would show
-kind variables. So every sort that takes arguments has a standalone
-kind signature with plain Type.
+type the plugin builds would carry hidden kind arguments. The plugin
+gets the signature of an imported macro from the type of its stub.
+That type must equal the sort written in the signature. With hidden
+kind arguments it doesn't, and Haddock would show kind variables too.
+So every sort that takes arguments has a standalone kind signature
+with plain Type.
 -}
 
 -- | The name of a macro with the signature @sig@.
@@ -37,8 +38,8 @@ kind signature with plain Type.
 -- See Note [Monokinded sorts].
 type Macro :: Type -> Type
 data Macro sig
-  = -- | Only for the stub the plugin adds for each macro (spec § 14
-    -- "Signatures and stubs"). User code never sees it.
+  = -- | Only for the stub @name = Macro@ the plugin adds for each
+    -- macro. User code never sees it.
     Macro
 
 -- | An expression.

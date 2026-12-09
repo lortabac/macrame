@@ -1,4 +1,6 @@
--- | The plugin record. Each hook is one step of spec § 14 "Pipeline".
+-- | The plugin record. Each hook handles one stage of compiling a
+-- module, in the order GHC calls them: driver, parsed, renamed,
+-- typechecked.
 module Macrame.Internal.Plugin
   ( -- * Plugin
     plugin,
@@ -32,21 +34,21 @@ plugin =
       pluginRecompile = flagRecompile
     }
 
--- | Spec § 14 step 1: nothing happens before parsing. Keep it that way:
+-- | Nothing happens before parsing. Keep it that way:
 -- see Note [Static plugins] in "Macrame.Internal.Compat", GHC does not
 -- run this hook reliably for a static plugin.
 driver :: [CommandLineOption] -> HscEnv -> IO HscEnv
 driver _ env = pure env
 
--- | Spec § 14 step 2: collect, check and expand macros.
+-- | Collect, check and expand macros.
 parsed :: [CommandLineOption] -> ModSummary -> ParsedResult -> Hsc ParsedResult
 parsed _ _ result = pure result
 
--- | Spec § 14 step 3: tell GHC which names were used.
+-- | Tell GHC which names were used.
 renamed ::
   [CommandLineOption] -> TcGblEnv -> HsGroup GhcRn -> TcM (TcGblEnv, HsGroup GhcRn)
 renamed _ env group = pure (env, group)
 
--- | Spec § 14 step 4: store the module's macro table.
+-- | Store the module's macro table.
 typechecked :: [CommandLineOption] -> ModSummary -> TcGblEnv -> TcM TcGblEnv
 typechecked _ _ env = pure env

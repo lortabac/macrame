@@ -4,8 +4,6 @@ Haskell conventions for all the `macrame` packages. The rules are defaults with 
 reason, not laws. Breaking one is fine when there's a reason, but write the
 reason down (a comment or a `Note`).
 
-What the library does: `SPEC.md`.
-
 ## Make invalid states unrepresentable
 
 Shape data types so they encode the business logic and its invariants as
@@ -83,6 +81,10 @@ This keeps long explanations in one place, so copies don't drift apart.
 Describe the code as it is now. How it got there doesn't matter. Short
 history notes are OK, sparingly, to stop people from trying again something
 that already failed or was rejected.
+
+Code and comments must make sense on their own. Don't point to `SPEC.md`
+or its sections: it may go away. If a comment needs a fact from the spec,
+write the fact itself, in a few words.
 
 ## Module hygiene
 
