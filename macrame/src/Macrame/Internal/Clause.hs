@@ -86,14 +86,16 @@ The first pattern is the macro's name, the rest are its patterns. The
 parser joins adjacent equations of 'macro' into one FunBind (a clause
 block), but not always: an equation with no patterns starts its own.
 
-A sequence is a run of clause blocks with only doc comments between
+A sequence is a series of clause blocks with only doc comments between
 them. It starts and ends with a clause block. Inside a sequence, a run
-is a stretch of clauses with the same name. Clauses with a bad head
-belong to no run and don't break one.
+is a stretch of clauses with the same name, one after another. Clauses
+with a bad head belong to no run and don't break one.
 
-A macro's clauses must be one run. Each run after the first gives a
-DiscontiguousMacroClauses, and the other checks of that macro (arity,
-kinds) are skipped: they would only repeat the same mistake.
+A macro's clauses must be one run: all next to each other, with no
+other declaration or other macro's clause between them. Each run after
+the first gives a DiscontiguousMacroClauses, and the other checks of
+that macro (arity, kinds) are skipped: they would only repeat the same
+mistake.
 
 The clause blocks are removed. With -haddock, the doc comments that
 belong to clauses go too: a "-- |" right before a sequence or between
