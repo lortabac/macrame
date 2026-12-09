@@ -1,0 +1,23 @@
+ReservedDefined.hs:5:1: error:
+    [Macrame] 'expand' is reserved and cannot be defined
+
+ReservedDefined.hs:6:1: error:
+    [Macrame] 'expand' is reserved and cannot be defined
+
+ReservedDefined.hs:8:1: error:
+    [Macrame] 'macro' is reserved and cannot be defined
+
+ReservedDefined.hs:10:13: error:
+    [Macrame] 'macro' is reserved and cannot be defined
+
+ReservedDefined.hs:10:27: error:
+    [Macrame] 'expand' is reserved and cannot be defined
+
+ReservedDefined.hs:13:3: error:
+    [Macrame] 'expand' is reserved and cannot be defined
+
+ReservedDefined.hs:15:28: error:
+    [Macrame] 'expand' is reserved and cannot be defined
+
+ReservedDefined.hs:18:12: error:
+    [Macrame] 'macro' is reserved and cannot be defined

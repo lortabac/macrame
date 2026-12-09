@@ -1,0 +1,2 @@
+UnusedMacro.hs:8:1: warning: [GHC-40910] [-Wunused-top-binds]
+    Defined but not used: ‘helper’

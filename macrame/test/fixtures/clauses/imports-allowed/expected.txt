@@ -1,0 +1,2 @@
+ImportsAllowed.hs:6:34: error: [GHC-61689]
+    Module ‘Data.List’ does not export ‘expand’.

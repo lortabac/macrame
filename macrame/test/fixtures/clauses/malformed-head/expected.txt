@@ -1,0 +1,20 @@
+MalformedHead.hs:3:1: error:
+    [Macrame] A macro clause needs an unqualified lowercase name after 'macro'
+
+MalformedHead.hs:8:1: error:
+    [Macrame] A macro clause needs an unqualified lowercase name after 'macro'
+
+MalformedHead.hs:13:1: error:
+    [Macrame] A macro clause needs an unqualified lowercase name after 'macro'
+
+MalformedHead.hs:18:1: error:
+    [Macrame] A macro clause needs an unqualified lowercase name after 'macro'
+
+MalformedHead.hs:23:1: error:
+    [Macrame] A macro clause needs an unqualified lowercase name after 'macro'
+
+MalformedHead.hs:28:1: error:
+    [Macrame] A macro clause needs an unqualified lowercase name after 'macro'
+
+MalformedHead.hs:33:1: error:
+    [Macrame] A macro clause needs an unqualified lowercase name after 'macro'

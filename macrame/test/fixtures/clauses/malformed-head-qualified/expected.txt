@@ -1,0 +1,2 @@
+MalformedHeadQualified.hs:3:1: error:
+    [Macrame] A macro clause needs an unqualified lowercase name after 'macro'

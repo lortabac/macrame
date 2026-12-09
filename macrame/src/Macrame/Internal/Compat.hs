@@ -9,13 +9,26 @@ module Macrame.Internal.Compat
 
     -- * Syntax
     matchPats,
+    rhsList,
+    mkStubBind,
+    quasiQuoter,
 
     -- * Home units
     lookupHomeModule,
   )
 where
 
-import GHC.Hs (GhcPs, LPat, Match (..))
+import GHC.Hs
+  ( GRHSs (..),
+    GhcPs,
+    HsBind,
+    HsUntypedSplice (..),
+    LGRHS,
+    LHsExpr,
+    LPat,
+    Match (..),
+  )
+import GHC.Hs.Utils (mkFunBind, mkPrefixFunRhs, mkSimpleMatch)
 import GHC.Plugins
   ( CommandLineOption,
     HscEnv,
@@ -25,9 +38,31 @@ import GHC.Plugins
     StaticPlugin (..),
     hsc_HUG,
   )
+#if MIN_VERSION_ghc(9,14,0)
+import Data.List.NonEmpty qualified as NonEmpty
+#endif
 #if MIN_VERSION_ghc(9,12,0)
+import GHC.Parser.Annotation (noAnn, noLocA)
 import GHC.Plugins (unLoc)
 #endif
+#if !MIN_VERSION_ghc(9,14,0)
+import GHC.Parser.Annotation (locA, noAnnSrcSpan)
+import GHC.Types.Name.Occurrence (occNameString)
+import GHC.Types.Name.Reader (rdrNameOcc)
+import GHC.Types.SrcLoc
+  ( GenLocated (..),
+    SrcSpan (..),
+    mkSrcLoc,
+    mkSrcSpan,
+    srcSpanFile,
+    srcSpanStartCol,
+    srcSpanStartLine,
+  )
+import GHC.Unit.Module (moduleNameString)
+#endif
+import GHC.Parser.Annotation (LocatedN)
+import GHC.Types.Basic (Origin (..))
+import GHC.Types.Name.Reader (RdrName (..))
 import GHC.Unit.Home.ModInfo (HomeModInfo)
 #if MIN_VERSION_ghc(9,14,0)
 import GHC.Unit.Home.Graph qualified as Graph
@@ -74,6 +109,52 @@ matchPats :: Match GhcPs body -> [LPat GhcPs]
 matchPats m = unLoc (m_pats m)
 #else
 matchPats = m_pats
+#endif
+
+-- | The right-hand sides of a clause. A NonEmpty from 9.14.
+rhsList :: GRHSs GhcPs body -> [LGRHS GhcPs body]
+#if MIN_VERSION_ghc(9,14,0)
+rhsList g = NonEmpty.toList (grhssGRHSs g)
+#else
+rhsList = grhssGRHSs
+#endif
+
+-- | @name = body@, a binding with no patterns, as if the user wrote it.
+mkStubBind :: LocatedN RdrName -> LHsExpr GhcPs -> HsBind GhcPs
+#if MIN_VERSION_ghc(9,12,0)
+mkStubBind n body =
+  mkFunBind FromSource n [mkSimpleMatch (mkPrefixFunRhs n noAnn) (noLocA []) body]
+#else
+mkStubBind n body =
+  mkFunBind FromSource n [mkSimpleMatch (mkPrefixFunRhs n) [] body]
+#endif
+
+-- | The quoter of a quasi-quote @[q| ... |]@, with its location.
+--
+-- Before 9.14 the parser keeps no location for the quoter, only for
+-- the quoted text, which starts right after @[q|@. The quoter's span is
+-- worked out from there: @[q|@ is always written with no spaces.
+quasiQuoter :: HsUntypedSplice GhcPs -> Maybe (LocatedN RdrName)
+#if MIN_VERSION_ghc(9,14,0)
+quasiQuoter s = case s of
+  HsQuasiQuote _ q _ -> Just q
+  _ -> Nothing
+#else
+quasiQuoter s = case s of
+  HsQuasiQuote _ q (L l _) -> case locA l of
+    RealSrcSpan r _ ->
+      let f = srcSpanFile r
+          line = srcSpanStartLine r
+          end = srcSpanStartCol r - 1
+          start = end - length (written q)
+          quoter = mkSrcSpan (mkSrcLoc f line start) (mkSrcLoc f line end)
+       in Just (L (noAnnSrcSpan quoter) q)
+    UnhelpfulSpan _ -> Nothing
+  _ -> Nothing
+  where
+    written q = case q of
+      Qual m o -> moduleNameString m ++ "." ++ occNameString o
+      _ -> occNameString (rdrNameOcc q)
 #endif
 
 -- | A module of the home units, if it was compiled in this session.

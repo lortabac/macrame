@@ -10,7 +10,7 @@ where
 import Data.List.NonEmpty qualified as NonEmpty
 import GHC.Data.FastString (fsLit)
 import GHC.Driver.Config.Diagnostic (initDiagOpts)
-import GHC.Hs (GhcRn, HsGroup, HsParsedModule (..))
+import GHC.Hs (GhcRn, HsGroup, HsModule (..), HsParsedModule (..))
 import GHC.Plugins
   ( CommandLineOption,
     Hsc,
@@ -26,16 +26,26 @@ import GHC.Plugins
 import GHC.Tc.Types (TcGblEnv, TcM)
 import GHC.Types.Error (isEmptyMessages)
 import GHC.Types.SrcLoc
-  ( SrcSpan (..),
+  ( GenLocated (..),
+    SrcSpan (..),
     getLoc,
     mkSrcLoc,
     mkSrcSpan,
     noSrcSpan,
     srcSpanFile,
   )
-import Macrame.Internal.Diagnostic (BadPluginOption (..), Diagnostic (..))
-import Macrame.Internal.Options (defaultOptions, parseOptions)
+import GHC.Utils.Error (DiagOpts)
+import Macrame.Internal.Clause (Collection (..), Group (..), Status (..), collect)
+import Macrame.Internal.Diagnostic
+  ( BadPluginOption (..),
+    Diagnostic (..),
+    Level (..),
+    level,
+  )
+import Macrame.Internal.Options (Options, defaultOptions, parseOptions)
 import Macrame.Internal.Report (addToParsed)
+import Macrame.Internal.Scan (Owned (..), scan)
+import Macrame.Internal.Walk (walk)
 
 -- | The plugin. Users load it with @-fplugin=Macrame@.
 --
@@ -78,9 +88,29 @@ parsed opts ms result
             defaultOptions
             [BadPluginOption (MkBadPluginOption start e) | e <- NonEmpty.toList es]
             result
-      Right _ -> pure result
+      Right o -> pure (macros (initDiagOpts ms.ms_hspp_opts) o result)
   where
     start = moduleStart ms result
+
+-- | Collect the macro clauses and check the module. On any error, the
+-- module stays as it is and GHC stops after parsing. Otherwise the
+-- clauses are swapped for stubs.
+macros :: DiagOpts -> Options -> ParsedResult -> ParsedResult
+macros diagOpts opts result
+  | any isError ds = addToParsed diagOpts opts ds result
+  | otherwise = addToParsed diagOpts opts ds result {parsedResultModule = changed}
+  where
+    hpm = result.parsedResultModule
+    L l m = hpm.hpm_module
+    collection = collect m.hsmodDecls
+    ds =
+      concat [NonEmpty.toList ps | Group {status = Broken ps} <- collection.groups]
+        ++ collection.stray
+        ++ map (.diagnostic) (scan (walk m))
+    changed = hpm {hpm_module = L l m {hsmodDecls = collection.decls}}
+    isError d = case level d of
+      Error -> True
+      Warning _ -> False
 
 -- | Line 1, column 1 of the module's file, where problems with the
 -- whole module are reported. The file name is the one the user wrote,

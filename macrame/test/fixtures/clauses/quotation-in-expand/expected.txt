@@ -1,0 +1,5 @@
+QuotationInExpand.hs:8:27: error:
+    [Macrame] A quotation cannot be an argument of 'expand'
+
+QuotationInExpand.hs:11:19: error:
+    [Macrame] A quotation cannot be an argument of 'expand'

@@ -1,0 +1,9 @@
+MixedKinds.hs:9:1: error:
+    [Macrame] The clauses of 'f' have different kinds of body
+      MixedKinds.hs:8:1: an expression
+      MixedKinds.hs:9:1: declarations
+
+MixedKinds.hs:13:1: error:
+    [Macrame] The clauses of 'g' have different kinds of body
+      MixedKinds.hs:12:1: a type
+      MixedKinds.hs:13:1: an expression

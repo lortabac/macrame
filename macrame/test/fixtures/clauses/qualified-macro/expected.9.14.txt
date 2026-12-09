@@ -1,0 +1,7 @@
+QualifiedMacro.hs:8:5: error: [GHC-76037]
+    • Not in scope: ‘M.macro’
+    • Note: The module ‘Data.List’ does not export ‘macro’.
+
+QualifiedMacro.hs:11:5: error: [GHC-76037]
+    • Not in scope: ‘M.expand’
+    • Note: The module ‘Data.List’ does not export ‘expand’.
