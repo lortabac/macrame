@@ -16,7 +16,9 @@ module Macrame.Internal.Signature
     emptyKnown,
     Anchor (..),
     gather,
+    lookupEntity,
     readShape,
+    shapesFrom,
 
     -- * Modules
     Macros (..),
@@ -1041,7 +1043,12 @@ codeText source b = cut (unwords (words raw))
 
 -- | The shapes that some sorts reach, read.
 reachedShapes :: Known -> [MacroSort] -> Map Entity ShapeDecl
-reachedShapes known = go Map.empty . concatMap macroShapes
+reachedShapes known = shapesFrom known . concatMap macroSortShapes
+
+-- | Some shapes, and the shapes their fields reach, read. A shape that
+-- can't be read is left out.
+shapesFrom :: Known -> [Entity] -> Map Entity ShapeDecl
+shapesFrom known = go Map.empty
   where
     go acc es = case es of
       [] -> acc
@@ -1050,18 +1057,24 @@ reachedShapes known = go Map.empty . concatMap macroShapes
         | otherwise -> case readShape known Nothing e of
             Readable d -> go (Map.insert e d acc) (rest ++ concatMap fieldShapes d.tags)
             _ -> go acc rest
-    fieldShapes t = concatMap shapesIn t.fields
-    macroShapes ms =
-      concatMap shapesIn ms.parameters ++ case ms.result of
-        Returns s -> shapesIn s
-        ReturnsDecls -> []
-    shapesIn s = case s of
-      Shape e -> [e]
-      List x -> shapesIn x
-      Tuple a b cs -> concatMap shapesIn (a : b : cs)
-      Annotated a b -> shapesIn a ++ shapesIn b
-      Macro ms -> macroShapes ms
-      _ -> []
+    fieldShapes t = concatMap sortShapes t.fields
+
+-- | The shapes a sort names directly.
+sortShapes :: Sort -> [Entity]
+sortShapes s = case s of
+  Shape e -> [e]
+  List x -> sortShapes x
+  Tuple a b cs -> concatMap sortShapes (a : b : cs)
+  Annotated a b -> sortShapes a ++ sortShapes b
+  Macro ms -> macroSortShapes ms
+  _ -> []
+
+-- | The shapes a macro sort names directly.
+macroSortShapes :: MacroSort -> [Entity]
+macroSortShapes ms =
+  concatMap sortShapes ms.parameters ++ case ms.result of
+    Returns s -> sortShapes s
+    ReturnsDecls -> []
 
 -- | The names to compare with GHC: those written as unqualified or
 -- qualified names in the signatures and in the local declarations

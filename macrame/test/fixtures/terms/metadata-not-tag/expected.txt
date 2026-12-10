@@ -1,0 +1,26 @@
+MetadataNotTag.hs:15:27: error:
+    [Macrame] The right side of ':@' must be a tag, alone or applied to its fields
+
+MetadataNotTag.hs:17:26: error:
+    [Macrame] The right side of ':@' must be a tag, alone or applied to its fields
+
+MetadataNotTag.hs:19:24: error:
+    [Macrame] The right side of ':@' must be a tag, alone or applied to its fields
+
+MetadataNotTag.hs:21:32: error:
+    [Macrame] The right side of ':@' must be a tag, alone or applied to its fields
+
+MetadataNotTag.hs:23:27: error:
+    [Macrame] The right side of ':@' must be a tag, alone or applied to its fields
+
+MetadataNotTag.hs:25:24: error:
+    [Macrame] The right side of ':@' must be a tag, alone or applied to its fields
+
+MetadataNotTag.hs:27:23: error:
+    [Macrame] The right side of ':@' must be a tag, alone or applied to its fields
+
+MetadataNotTag.hs:29:32: error:
+    [Macrame] The right side of ':@' must be a tag, alone or applied to its fields
+
+MetadataNotTag.hs:32:30: error:
+    [Macrame] The right side of ':@' must be a tag, alone or applied to its fields

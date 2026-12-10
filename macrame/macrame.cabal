@@ -28,6 +28,7 @@ library
     Macrame.Internal.Options
     Macrame.Internal.Pending
     Macrame.Internal.Plugin
+    Macrame.Internal.Reader
     Macrame.Internal.Report
     Macrame.Internal.Resolve
     Macrame.Internal.Scan
@@ -36,7 +37,11 @@ library
     Macrame.Internal.Sort
     Macrame.Internal.Sorts
     Macrame.Internal.Stub
+    Macrame.Internal.Tags
+    Macrame.Internal.Term
+    Macrame.Internal.Uses
     Macrame.Internal.Walk
+    Macrame.Internal.Writer
 
   build-depends:
     , containers
@@ -56,6 +61,8 @@ test-suite spec
     Spec.Plugins
     Spec.Samples
     Spec.Session
+    Spec.Term
+    Spec.Test
     Spec.Unit
 
   build-depends:

@@ -30,6 +30,10 @@ module Macrame.Internal.Scope
     staged,
     definitions,
 
+    -- * Local constructors
+    ConstructorOrigin (..),
+    constructorOrigins,
+
     -- * Lookups
     Resolution (..),
     resolve,
@@ -347,13 +351,10 @@ defined d = case d of
     _ -> []
   TyClD _ t ->
     let bs = hsLTyClDeclBinders (noLocA t)
-        typeData = case t of
-          DataDecl {tcdDataDefn = HsDataDefn {dd_cons = cs}} -> isTypeDataDefnCons cs
-          _ -> False
      in occ (fst bs.tyDeclMainBinder)
           : map (occ . fst) bs.tyDeclATs
           ++ map occ bs.tyDeclOpSigs
-          ++ consAndFields typeData bs.tyDeclConsWithFields
+          ++ consAndFields (isTypeData t) bs.tyDeclConsWithFields
   InstD _ i -> case i of
     DataFamInstD _ f -> consAndFields False (hsDataFamInstBinders f)
     ClsInstD _ c ->
@@ -364,6 +365,45 @@ defined d = case d of
   where
     occ :: GenLocated l RdrName -> OccName
     occ = rdrNameOcc . unLoc
+
+-- | What declares a data constructor of the module.
+data ConstructorOrigin
+  = -- | A data or newtype declaration, of this type.
+    FromData OccName
+  | -- | A pattern synonym, not a data constructor.
+    FromPatternSynonym
+  | -- | A data family instance.
+    FromFamilyInstance
+
+-- | The data constructors and pattern synonyms that some declarations
+-- define, and what declares each. Found as 'definitions' finds them.
+-- The constructors of a type data declaration are types, so they are
+-- left out.
+constructorOrigins :: [LHsDecl GhcPs] -> Map OccName ConstructorOrigin
+constructorOrigins = Map.fromList . concatMap (origins . unLoc)
+  where
+    origins d = case d of
+      ValD _ (PatSynBind _ PSB {psb_id = n}) -> [(occ n, FromPatternSynonym)]
+      TyClD _ t ->
+        let bs = hsLTyClDeclBinders (noLocA t)
+            parent = FromData (occ (fst bs.tyDeclMainBinder))
+         in [(c, parent) | not (isTypeData t), c <- constructors bs.tyDeclConsWithFields]
+      InstD _ i -> case i of
+        DataFamInstD _ f -> instances (hsDataFamInstBinders f)
+        ClsInstD _ c ->
+          concatMap (instances . hsDataFamInstBinders . unLoc) c.cid_datafam_insts
+        _ -> []
+      _ -> []
+    instances cf = [(c, FromFamilyInstance) | c <- constructors cf]
+    constructors cf = [rdrNameOcc (unLoc c) | (c, _) <- cf.consWithFieldIndices]
+    occ :: GenLocated l RdrName -> OccName
+    occ = rdrNameOcc . unLoc
+
+-- | Whether a declaration is a type data declaration.
+isTypeData :: TyClDecl GhcPs -> Bool
+isTypeData t = case t of
+  DataDecl {tcdDataDefn = HsDataDefn {dd_cons = cs}} -> isTypeDataDefnCons cs
+  _ -> False
 
 -- | Constructors and fields. Every field's parent is the first
 -- constructor. Constructors of a type data declaration are types.

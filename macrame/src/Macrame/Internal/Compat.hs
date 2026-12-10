@@ -13,6 +13,7 @@ module Macrame.Internal.Compat
     mkStubBind,
     quasiQuoter,
     itemHead,
+    stringLiteral,
 
     -- * Types
     ConFields (..),
@@ -28,12 +29,14 @@ module Macrame.Internal.Compat
 where
 
 import GHC.Core.DataCon (HsSrcBang (..))
+import GHC.Data.FastString (FastString)
 import GHC.Hs
   ( GRHSs (..),
     GhcPs,
     HsBind,
     HsConDeclH98Details,
     HsConDetails (..),
+    HsLit (..),
     HsTyVarBndr (..),
     HsType (..),
     HsUntypedSplice (..),
@@ -54,6 +57,7 @@ import GHC.Plugins
     StaticPlugin (..),
     hsc_HUG,
   )
+import GHC.Types.SourceText (SourceText)
 import GHC.Types.SrcLoc (GenLocated (..), unLoc)
 #if MIN_VERSION_ghc(9,14,0)
 import Data.List.NonEmpty qualified as NonEmpty
@@ -200,6 +204,20 @@ itemHead w = case w of
 #endif
 #if MIN_VERSION_ghc(9,14,0)
   IEData _ n -> Just n
+#endif
+
+-- | A string literal: its source text and its value. From 9.12 a
+-- multiline string is one too.
+stringLiteral :: HsLit GhcPs -> Maybe (SourceText, FastString)
+#if MIN_VERSION_ghc(9,12,0)
+stringLiteral l = case l of
+  HsString st s -> Just (st, s)
+  HsMultilineString st s -> Just (st, s)
+  _ -> Nothing
+#else
+stringLiteral l = case l of
+  HsString st s -> Just (st, s)
+  _ -> Nothing
 #endif
 
 -- | A module of the home units, if it was compiled in this session.

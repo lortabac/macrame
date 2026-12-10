@@ -68,6 +68,7 @@ import Macrame.Internal.Signature
     SuspendedMacro (..),
     readModule,
   )
+import Macrame.Internal.Uses (ReadUses (..), isOutermostUse, readUses)
 import Macrame.Internal.Walk (Owner (..), walk)
 
 -- | The plugin. Users load it with @-fplugin=Macrame@.
@@ -128,14 +129,17 @@ parsed opts ms result
 -- "Macrame.Internal.Signature".
 macros :: ModSummary -> Options -> ParsedResult -> Hsc ParsedResult
 macros ms opts result = do
-  -- Reading signatures needs the imports. They are loaded only when
-  -- some macro has a signature, or under resolve-all.
+  -- Reading signatures and the tags in uses needs the imports. They are
+  -- loaded only when some macro has a signature, when the module uses
+  -- a macro, or under resolve-all.
+  env <- getHscEnv
   reading <-
-    if opts.resolveAll || any signed collection.groups
-      then do
-        env <- getHscEnv
-        Just <$> liftIO (readModule env ms m collection split)
+    if opts.resolveAll || any signed collection.groups || any isOutermostUse events
+      then Just <$> liftIO (readModule env ms m collection split)
       else pure Nothing
+  used <- case reading of
+    Just r -> Just <$> liftIO (readUses env ms r split collection.decls events)
+    Nothing -> pure Nothing
   let held = [s.name | Just r <- [reading], s <- r.macros.suspended]
       kept g = g `notElem` held
       ds =
@@ -147,11 +151,13 @@ macros ms opts result = do
           ++ collection.stray
           ++ [o.diagnostic | o <- scan events, ownedBy kept o.owner]
           ++ maybe [] (.diagnostics) reading
+          ++ maybe [] (.diagnostics) used
       resolved = case reading of
         Nothing -> []
         Just r ->
           uniqueNames
             ( r.resolved
+                ++ maybe [] (.resolved) used
                 ++ if opts.resolveAll
                   then resolveAll r.scopes split.splices collection.groups events
                   else []

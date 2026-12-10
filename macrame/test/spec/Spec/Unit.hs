@@ -149,24 +149,14 @@ import Spec.Diff (DiffLine (..), diff)
 import Spec.Fixture (Fixture (..), loadFixture)
 import Spec.Golden (Outcome (..), judge)
 import Spec.Parse (parseModuleText)
-import Spec.Plugins (Agree (..), Agreement (..), agreePlugin, noAgree)
+import Spec.Plugins (Agree (..), Agreement (..), agreePlugin, noAgree, termsPlugin)
 import Spec.Samples (nameOf, samples, warningPlugin)
 import Spec.Session (Captured (..), Toolchain (..), compileWith, showSessionError)
+import Spec.Term (termTests)
+import Spec.Test (Test (..), Verdict (..))
 import System.Directory (removePathForcibly)
 import System.FilePath ((</>))
 import System.Timeout (timeout)
-
--- | The result of a test.
-data Verdict
-  = Passed
-  | -- | What went wrong.
-    FailedWith String
-
--- | A named check.
-data Test = Test
-  { name :: String,
-    run :: IO Verdict
-  }
 
 -- | All unit tests.
 tests ::
@@ -235,8 +225,21 @@ tests tc root buildRoot =
     ++ recordedTests tc
     ++ judgeTests
     ++ performanceTests tc
-    ++ [agreement]
+    ++ termTests tc
+    ++ [agreement, termsRead]
   where
+    termsRead = Test "terms: the plugin reads uses" $ do
+      ref <- newIORef []
+      v <- withFixture (termsPlugin ref) "terms/read" "terms-read" [] $ \_ c ->
+        case filter ("[Macrame]" `isInfixOf`) c.diagnostics of
+          [] -> Passed
+          ds -> FailedWith (unlines ds)
+      got <- readIORef ref
+      pure $ case v of
+        Passed
+          | got == expectedTerms -> Passed
+          | otherwise -> FailedWith ("got\n" ++ unlines got)
+        failed -> failed
     agreement = Test "agreement: sorts from syntax equal sorts from interfaces" $ do
       ref <- newIORef noAgree
       v <- withFixture (agreePlugin ref) "sorts/agree" "agree" [] $ \_ c ->
@@ -1426,3 +1429,25 @@ agreed as
         "Constr",
         "RecordDesc"
       ]
+
+-- | What the plugin reads in terms/read: the uses of module Read, then
+-- the shapes of their tags, sorted. Module Tags has no use.
+expectedTerms :: [String]
+expectedTerms =
+  [ "use: expand f (x :@ Local)",
+    "use: expand f (x :@ Opt)",
+    "use: expand f (x :@ T.Opt)",
+    "use: expand f (x :@ Key \"a\" :@ Default (-1))",
+    "use: expand f [y :@ Local, z]",
+    "use: expand f (y :@ Opt, z :@ Named 1)",
+    "use: expand f (y :@ Opt :: Int)",
+    "use: expand f {e: \\ w -> Hole%0 | Hole%0 = w :@ Opt}",
+    "use: expand f {e: Hole%0 + 1 | Hole%0 = v :@ Opt}",
+    "use: expand g (Int :@ Opt)",
+    "use: expand f (expand f (x :@ Opt))",
+    "use: expand f (type (Maybe Int))",
+    "use: expand f [x, y]",
+    "shape: Local Local Named Expr",
+    "shape: Meta Key Str Default Expr",
+    "shape: Opt Opt"
+  ]
