@@ -1,0 +1,23 @@
+MalformedShapeFieldImported.hs:25:18: error:
+    [Macrame] 'WithDouble' cannot be a shape: it has a field of type Double, which is not a sort
+
+MalformedShapeFieldImported.hs:28:18: error:
+    [Macrame] 'WithString' cannot be a shape: it has a field of type String, which is not a sort
+
+MalformedShapeFieldImported.hs:31:18: error:
+    [Macrame] 'WithMaybe' cannot be a shape: it has a field of type Maybe Int, which is not a sort
+
+MalformedShapeFieldImported.hs:34:16: error:
+    [Macrame] 'Mid' cannot be a shape: it has a field of type Int, which is not a sort
+
+MalformedShapeFieldImported.hs:34:23: error:
+    [Macrame] 'Twice' cannot be a shape: it has a field of type Int, which is not a sort
+
+MalformedShapeFieldImported.hs:37:15: error:
+    [Macrame] 'Mid' cannot be a shape: it has a field of type Int, which is not a sort
+
+MalformedShapeFieldImported.hs:40:18: error:
+    [Macrame] 'Person' cannot be a shape: it uses record syntax
+
+MalformedShapeFieldImported.hs:43:17: error:
+    [Macrame] 'Boxed' cannot be a shape: it has a field of type Int, which is not a sort

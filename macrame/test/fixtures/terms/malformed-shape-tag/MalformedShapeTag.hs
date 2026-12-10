@@ -7,7 +7,7 @@ import Macrame (Expr, Macro, Ty)
 
 data Record = Record {field :: Expr}
 
-data Meta = Key (Expr -> Expr)
+data Meta = Key Int
 
 data Strict = Strict !Expr
 
@@ -33,3 +33,7 @@ nested = expand f (x :@ K)
 
 inType :: expand g (Int :@ Record)
 inType = 1
+
+data Fun = Fun (Expr -> Expr)
+
+fun = expand f (x :@ Fun)
