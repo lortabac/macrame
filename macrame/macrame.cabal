@@ -38,6 +38,7 @@ library
   build-depends:
     , containers
     , ghc         >=9.10 && <9.15
+    , ghc-boot
 
 test-suite spec
   import:         shared

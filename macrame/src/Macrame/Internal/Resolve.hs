@@ -35,9 +35,8 @@ import Data.Set qualified as Set
 import Data.Typeable (cast)
 import GHC.Data.FastString (FastString)
 import GHC.Data.Maybe (MaybeErr (..))
-import GHC.Driver.DynFlags (DynFlags, xopt)
+import GHC.Driver.DynFlags (xopt)
 import GHC.Driver.Env (HscEnv (..))
-import GHC.Driver.Session (FlagSpec (..), xFlags)
 import GHC.Hs
   ( GhcPs,
     GhcRn,
@@ -52,6 +51,7 @@ import GHC.Hs
     LHsDecl,
   )
 import GHC.Iface.Load (WhereFrom (..), loadInterface)
+import GHC.LanguageExtensions qualified as LangExt
 import GHC.Parser.Annotation (LocatedN, getLocA, locA)
 import GHC.Rename.Names (renameRawPkgQual)
 import GHC.Tc.Utils.Monad (initIfaceLoad)
@@ -205,7 +205,7 @@ loadImports env ms m = traverse (one . unLoc) imports
   where
     imports =
       withImplicitPrelude
-        (implicitPrelude ms.ms_hspp_opts)
+        (xopt LangExt.ImplicitPrelude ms.ms_hspp_opts)
         (moduleName ms.ms_mod)
         m.hsmodImports
     one d = do
@@ -222,13 +222,6 @@ loadImports env ms m = traverse (one . unLoc) imports
             Failed _ -> Nothing
         _ -> pure Nothing
       pure (importSpec d ex)
-
--- | Whether GHC adds the implicit import of Prelude. The ghc package
--- doesn't export the type of extensions, so the extension is found by
--- name in GHC's own table.
-implicitPrelude :: DynFlags -> Bool
-implicitPrelude dflags =
-  or [xopt f.flagSpecFlag dflags | f <- xFlags, f.flagSpecName == "ImplicitPrelude"]
 
 avail :: AvailInfo -> Maybe Avail
 avail a = case a of

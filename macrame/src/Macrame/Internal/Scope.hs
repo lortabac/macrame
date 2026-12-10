@@ -122,10 +122,16 @@ a type data declaration live in the type namespace, as in GHC.
 
 Limit: an import list item or a hiding item @name@ takes every field
 of that spelling. GHC skips a field with no selector there
-(NoFieldSelectors), but interfaces don't say which fields have one. So
-@import M (name)@, where M has a function and a selector-less field
-both called name, gives two entities here and one in GHC: a
-disagreement message.
+(NoFieldSelectors), but export lists don't say which fields have one.
+So, if M has a selector-less field name:
+
+- @import M (name)@, where M also has a function name, gives two
+  entities here and one in GHC: a disagreement message;
+- @import M hiding (name)@ hides the field here but not in GHC: an
+  unseen definition message.
+
+The interface of the module that defines the field does say it, but
+the plugin doesn't read it.
 
 Limit: for @F(x)@, where F is both a parent (a data family) and a child
 (an associated type of class K), the plugin looks for x among the
