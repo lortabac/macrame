@@ -1,0 +1,95 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+# A new push to a PR cancels its older run. Each master push runs on its own.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: GHC ${{ matrix.ghc }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        ghc: ['9.10.3', '9.12.2', '9.12.4', '9.14.1']
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: haskell-actions/setup@v2
+        id: setup
+        with:
+          ghc-version: ${{ matrix.ghc }}
+          cabal-version: '3.16.1.0'
+          cabal-update: true
+
+      # The spec runner needs GHC's libdir. Don't rely on PATH for it.
+      - name: Set GHC libdir
+        run: |
+          lib=$('${{ steps.setup.outputs.ghc-exe }}' --print-libdir)
+          test -d "$lib"
+          echo "MACRAME_GHC_LIBDIR=$lib" >> "$GITHUB_ENV"
+
+      # Only boot packages for now, so the store is nearly empty.
+      # The cache is there for when we add Hackage deps.
+      - name: Set cache key prefix
+        run: echo "CACHE_PREFIX=${{ runner.os }}-$ImageOS-ghc-${{ steps.setup.outputs.ghc-version }}-cabal-${{ steps.setup.outputs.cabal-version }}" >> "$GITHUB_ENV"
+
+      - name: Plan
+        run: cabal build all --dry-run
+
+      - name: Restore cabal store
+        uses: actions/cache/restore@v6
+        id: cache
+        with:
+          path: ${{ steps.setup.outputs.cabal-store }}
+          key: ${{ env.CACHE_PREFIX }}-plan-${{ hashFiles('dist-newstyle/cache/plan.json') }}
+          restore-keys: ${{ env.CACHE_PREFIX }}-
+
+      - name: Build dependencies
+        run: cabal build all --only-dependencies
+
+      - name: Save cabal store
+        uses: actions/cache/save@v6
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          path: ${{ steps.setup.outputs.cabal-store }}
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+
+      - name: Build
+        run: cabal build all
+
+      - name: Test
+        timeout-minutes: 20
+        run: cabal test all --test-show-details=direct
+
+  format:
+    name: ormolu
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      # Same version as STYLE.md.
+      - name: Install ormolu
+        run: |
+          curl -fsSL --retry 3 -o ormolu.zip https://github.com/tweag/ormolu/releases/download/0.8.0.2/ormolu-x86_64-linux.zip
+          unzip -o ormolu.zip -d "$HOME/.local/bin"
+          chmod +x "$HOME/.local/bin/ormolu"
+          rm ormolu.zip
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      # Same file list as STYLE.md, in check mode.
+      - name: Check formatting
+        run: |
+          ormolu --version
+          ormolu --mode check $(git ls-files --cached --others --exclude-standard '*.hs' ':!*/fixtures/*')
