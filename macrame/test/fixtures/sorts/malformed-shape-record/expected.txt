@@ -1,0 +1,2 @@
+MalformedShapeRecord.hs:7:18: error:
+    [Macrame] 'Person' cannot be a shape: it uses record syntax

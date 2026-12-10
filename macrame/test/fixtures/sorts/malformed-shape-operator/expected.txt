@@ -1,0 +1,2 @@
+MalformedShapeOperator.hs:7:13: error:
+    [Macrame] 'P' cannot be a shape: it has an operator constructor

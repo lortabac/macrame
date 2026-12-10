@@ -1,0 +1,5 @@
+SharedBadShape.hs:7:17: error:
+    [Macrame] 'Person' cannot be a shape: it uses record syntax
+
+SharedBadShape.hs:10:26: error:
+    [Macrame] 'Person' cannot be a shape: it uses record syntax

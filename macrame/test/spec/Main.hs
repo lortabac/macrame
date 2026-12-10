@@ -130,6 +130,7 @@ renderingFixture tc root = do
 pluginFor :: String -> Plugin
 pluginFor name = case name of
   "resolve/mismatch" -> definingPlugin
+  "sorts/suspended-unseen" -> definingPlugin
   "resolve/leftover" -> leftoverPlugin
   _ -> plugin
 

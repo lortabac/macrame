@@ -1,0 +1,5 @@
+SignatureFamily.hs:11:18: error:
+    [Macrame] The signature of 'family' uses 'F', which is neither a sort nor a data or newtype declaration
+
+SignatureFamily.hs:14:22: error:
+    [Macrame] The signature of 'dataFamily' uses 'D', which is neither a sort nor a data or newtype declaration

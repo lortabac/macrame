@@ -1,0 +1,11 @@
+SignatureOtherType.hs:8:17: error:
+    [Macrame] The signature of 'swap' uses the type Expr :: Type, which is not a sort
+
+SignatureOtherType.hs:11:19: error:
+    [Macrame] The signature of 'literal' uses the type "text", which is not a sort
+
+SignatureOtherType.hs:14:24: error:
+    [Macrame] The signature of 'promotedList' uses the type '[Expr], which is not a sort
+
+SignatureOtherType.hs:17:19: error:
+    [Macrame] The signature of 'applied' uses the type a Expr, which is not a sort

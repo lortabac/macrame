@@ -1,0 +1,5 @@
+SignatureClass.hs:7:18: error:
+    [Macrame] The signature of 'direct' uses 'Show', which is neither a sort nor a data or newtype declaration
+
+SignatureClass.hs:10:19: error:
+    [Macrame] The signature of 'synonym' uses 'S', which is neither a sort nor a data or newtype declaration

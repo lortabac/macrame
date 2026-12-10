@@ -1,0 +1,3 @@
+SuspendedUnseen.hs:7:13: error:
+    [Macrame] Macros cannot use 'Gen': a Template Haskell splice or an expansion defines it
+        Macros only see the names that the source of module 'SuspendedUnseen' defines or imports.

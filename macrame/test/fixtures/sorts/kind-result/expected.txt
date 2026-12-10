@@ -1,0 +1,24 @@
+KindResult.hs:8:22: error:
+    [Macrame] Wrong sort in the body of a clause of 'declarations'
+        expected: Expr
+        found:    [d| ... |], declarations
+
+KindResult.hs:11:18: error:
+    [Macrame] Wrong sort in the body of a clause of 'type''
+        expected: Expr
+        found:    [t| ... |], a type
+
+KindResult.hs:14:18: error:
+    [Macrame] Wrong sort in the body of a clause of 'pair'
+        expected: Decls
+        found:    (a, b), an expression
+
+KindResult.hs:17:14: error:
+    [Macrame] Wrong sort in the body of a clause of 'long'
+        expected: Decls
+        found:    someFunction withAnArgument andAnotherAr..., an expression
+
+KindResult.hs:21:21: error:
+    [Macrame] Wrong sort in the body of a clause of 'variable'
+        expected: a
+        found:    [t| ... |], a type

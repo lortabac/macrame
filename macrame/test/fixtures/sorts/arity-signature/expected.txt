@@ -1,0 +1,9 @@
+AritySignature.hs:6:1: error:
+    [Macrame] A clause of 'one' has 2 patterns, but its signature has 1 parameter
+      AritySignature.hs:5:1: signature
+      AritySignature.hs:6:1: clause
+
+AritySignature.hs:9:1: error:
+    [Macrame] A clause of 'zero' has 1 pattern, but its signature has 0 parameters
+      AritySignature.hs:8:1: signature
+      AritySignature.hs:9:1: clause

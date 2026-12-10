@@ -1,0 +1,9 @@
+SuspendedAmbiguous.hs:7:13: error: [GHC-87543]
+    Ambiguous occurrence ‘T’.
+    It could refer to
+       either ‘One.T’,
+              imported from ‘One’ at SuspendedAmbiguous.hs:4:1-10
+              (and originally defined at One.hs:3:1-10),
+           or ‘Two.T’,
+              imported from ‘Two’ at SuspendedAmbiguous.hs:5:1-10
+              (and originally defined at Two.hs:3:1-10).

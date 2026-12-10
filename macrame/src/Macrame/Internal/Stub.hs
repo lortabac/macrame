@@ -6,6 +6,7 @@ module Macrame.Internal.Stub
   ( -- * Stubs
     stub,
     macroConstructor,
+    sortsModule,
   )
 where
 
@@ -16,7 +17,7 @@ import GHC.Parser.Annotation (LocatedN, noAnnSrcSpan)
 import GHC.Types.Name.Occurrence (mkDataOcc)
 import GHC.Types.Name.Reader (RdrName (..))
 import GHC.Types.SrcLoc (GenLocated (..), SrcSpan)
-import GHC.Unit.Module (mkModule, mkModuleName, stringToUnit)
+import GHC.Unit.Module (Module, mkModule, mkModuleName, stringToUnit)
 import Macrame.Internal.Compat (mkStubBind)
 import Macrame.Internal.Sorts qualified as Sorts
 
@@ -47,10 +48,13 @@ macrame library the plugin was built with.
 -- | The data constructor 'Sorts.Macro', as an original name. See
 -- Note [Stubs].
 macroConstructor :: RdrName
-macroConstructor =
-  Orig
-    (mkModule (stringToUnit (tyConPackage tc)) (mkModuleName (tyConModule tc)))
-    (mkDataOcc "Macro")
+macroConstructor = Orig sortsModule (mkDataOcc "Macro")
+
+-- | The module that defines the sorts, "Macrame.Internal.Sorts", in
+-- the macrame library the plugin was built with.
+sortsModule :: Module
+sortsModule =
+  mkModule (stringToUnit (tyConPackage tc)) (mkModuleName (tyConModule tc))
   where
     tc = typeRepTyCon (typeRep (Proxy @Sorts.Macro))
 

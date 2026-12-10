@@ -1,0 +1,13 @@
+SuspendedName.hs:7:18: error: [GHC-76037]
+    Not in scope: type constructor or class ‘Feild’
+
+SuspendedName.hs:9:10: error: [GHC-76037]
+    Not in scope: type constructor or class ‘Exprt’
+    Suggested fix: Perhaps use ‘Expr’ (imported from Macrame)
+
+SuspendedName.hs:11:12: error: [GHC-76037]
+    Not in scope: type constructor or class ‘Exprr’
+    Suggested fix: Perhaps use ‘Expr’ (imported from Macrame)
+
+SuspendedName.hs:21:15: error: [GHC-76037]
+    Not in scope: type constructor or class ‘Bad’

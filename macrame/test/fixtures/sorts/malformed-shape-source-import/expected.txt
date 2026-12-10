@@ -1,0 +1,2 @@
+B.hs:6:12: error:
+    [Macrame] 'Desc' cannot be a shape: it comes through a {-# SOURCE #-} import, which does not give its constructors

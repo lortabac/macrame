@@ -23,6 +23,7 @@ library
     Macrame
     Macrame.Internal.Clause
     Macrame.Internal.Compat
+    Macrame.Internal.Declared
     Macrame.Internal.Diagnostic
     Macrame.Internal.Options
     Macrame.Internal.Pending
@@ -31,6 +32,8 @@ library
     Macrame.Internal.Resolve
     Macrame.Internal.Scan
     Macrame.Internal.Scope
+    Macrame.Internal.Signature
+    Macrame.Internal.Sort
     Macrame.Internal.Sorts
     Macrame.Internal.Stub
     Macrame.Internal.Walk
@@ -70,6 +73,7 @@ test-suite examples
   main-is:        Main.hs
   other-modules:
     Examples.FirstSplice
+    Examples.Sorts
     Examples.Splices
 
   ghc-options:    -fplugin=Macrame

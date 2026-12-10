@@ -14,18 +14,33 @@ module Macrame.Internal.Compat
     quasiQuoter,
     itemHead,
 
+    -- * Types
+    ConFields (..),
+    ConField (..),
+    h98Fields,
+    plainArrow,
+    bangMarked,
+    binderName,
+
     -- * Home units
     lookupHomeModule,
   )
 where
 
+import GHC.Core.DataCon (HsSrcBang (..))
 import GHC.Hs
   ( GRHSs (..),
     GhcPs,
     HsBind,
+    HsConDeclH98Details,
+    HsConDetails (..),
+    HsTyVarBndr (..),
+    HsType (..),
     HsUntypedSplice (..),
     LGRHS,
     LHsExpr,
+    LHsTyVarBndr,
+    LHsType,
     LPat,
     Match (..),
   )
@@ -39,20 +54,34 @@ import GHC.Plugins
     StaticPlugin (..),
     hsc_HUG,
   )
+import GHC.Types.SrcLoc (GenLocated (..), unLoc)
 #if MIN_VERSION_ghc(9,14,0)
 import Data.List.NonEmpty qualified as NonEmpty
 #endif
 #if MIN_VERSION_ghc(9,12,0)
 import GHC.Parser.Annotation (noAnn, noLocA)
-import GHC.Plugins (unLoc)
+import GHC.Hs (HsBndrVar (..))
+#endif
+#if MIN_VERSION_ghc(9,14,0)
+import GHC.Hs (HsConDeclField (..), HsMultAnnOf (..))
+import Language.Haskell.Syntax.Basic (SrcStrictness (..))
+#else
+import GHC.Hs (HsScaled (..))
+#endif
+#if MIN_VERSION_ghc(9,12,0) && !MIN_VERSION_ghc(9,14,0)
+import GHC.Hs (HsArrowOf (..))
+import Language.Haskell.Syntax.Basic (HsBang (..), SrcStrictness (..))
+#endif
+#if !MIN_VERSION_ghc(9,12,0)
+import GHC.Hs (HsArrow (..))
+import Language.Haskell.Syntax.Basic (SrcStrictness (..))
 #endif
 #if !MIN_VERSION_ghc(9,14,0)
 import GHC.Parser.Annotation (locA, noAnnSrcSpan)
 import GHC.Types.Name.Occurrence (occNameString)
 import GHC.Types.Name.Reader (rdrNameOcc)
 import GHC.Types.SrcLoc
-  ( GenLocated (..),
-    SrcSpan (..),
+  ( SrcSpan (..),
     mkSrcLoc,
     mkSrcSpan,
     srcSpanFile,
@@ -180,4 +209,89 @@ lookupHomeModule :: HscEnv -> Module -> IO (Maybe HomeModInfo)
 lookupHomeModule env m = Graph.lookupHugByModule m (hsc_HUG env)
 #else
 lookupHomeModule env m = pure (Graph.lookupHugByModule m (hsc_HUG env))
+#endif
+
+-- | The fields of a constructor in Haskell 98 syntax.
+data ConFields
+  = Positional [ConField]
+  | Infix ConField ConField
+  | -- | Record syntax with at least one field.
+    RecordFields
+
+-- | A field of a constructor: its type, and whether it has a
+-- strictness mark (@!@ or @~@). An UNPACK pragma alone is no mark.
+data ConField = ConField {marked :: Bool, ty :: LHsType GhcPs}
+
+-- | The fields of a constructor in Haskell 98 syntax. Before 9.14 a
+-- strictness mark is a node around the field's type. An empty record
+-- @C {}@ counts as positional: Core can't tell it apart.
+h98Fields :: HsConDeclH98Details GhcPs -> ConFields
+#if MIN_VERSION_ghc(9,14,0)
+h98Fields d = case d of
+  PrefixCon fs -> Positional (map field fs)
+  InfixCon a b -> Infix (field a) (field b)
+  RecCon (L _ []) -> Positional []
+  RecCon _ -> RecordFields
+  where
+    field f = ConField {marked = strict f.cdf_bang, ty = f.cdf_type}
+#else
+h98Fields d = case d of
+  PrefixCon _ fs -> Positional (map (field . scaled) fs)
+  InfixCon a b -> Infix (field (scaled a)) (field (scaled b))
+  RecCon (L _ []) -> Positional []
+  RecCon _ -> RecordFields
+  where
+    scaled (HsScaled _ t) = t
+    field t = case unLoc t of
+      HsBangTy _ b inner -> ConField {marked = typeBang b, ty = inner}
+      HsDocTy _ inner _ -> field inner
+      _ -> ConField {marked = False, ty = t}
+#endif
+
+#if MIN_VERSION_ghc(9,12,0) && !MIN_VERSION_ghc(9,14,0)
+typeBang :: HsBang -> Bool
+typeBang (HsBang _ s) = strict s
+#elif !MIN_VERSION_ghc(9,14,0)
+typeBang :: HsSrcBang -> Bool
+typeBang = bangMarked
+#endif
+
+-- | The two sides of a plain arrow @a -> b@. Nothing for any other
+-- type, a linear arrow included.
+plainArrow :: HsType GhcPs -> Maybe (LHsType GhcPs, LHsType GhcPs)
+#if MIN_VERSION_ghc(9,14,0)
+plainArrow t = case t of
+  HsFunTy _ (HsUnannotated _) a b -> Just (a, b)
+  _ -> Nothing
+#else
+plainArrow t = case t of
+  HsFunTy _ (HsUnrestrictedArrow _) a b -> Just (a, b)
+  _ -> Nothing
+#endif
+
+-- | Whether a bang has a strictness mark. An UNPACK pragma alone has
+-- none.
+bangMarked :: HsSrcBang -> Bool
+#if MIN_VERSION_ghc(9,12,0) && !MIN_VERSION_ghc(9,14,0)
+bangMarked (HsSrcBang _ (HsBang _ s)) = strict s
+#else
+bangMarked (HsSrcBang _ _ s) = strict s
+#endif
+
+strict :: SrcStrictness -> Bool
+strict s = case s of
+  NoSrcStrict -> False
+  _ -> True
+
+-- | The name a type variable binder binds. Nothing for a wildcard
+-- binder @_@, which exists from 9.12.
+binderName :: LHsTyVarBndr flag GhcPs -> Maybe RdrName
+#if MIN_VERSION_ghc(9,12,0)
+binderName b = case unLoc b of
+  HsTvb {tvb_var = HsBndrVar _ n} -> Just (unLoc n)
+  HsTvb {tvb_var = HsBndrWildCard _} -> Nothing
+#else
+binderName b = case unLoc b of
+  UserTyVar _ _ n -> Just (unLoc n)
+  KindedTyVar _ _ n _ -> Just (unLoc n)
 #endif
