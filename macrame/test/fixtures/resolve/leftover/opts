@@ -1,0 +1,1 @@
+-fplugin-opt=Macrame:resolve-all -Wno-missing-signatures

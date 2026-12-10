@@ -292,9 +292,14 @@ builders =
             candidates =
               Alternatives (globCon "A" "Foo") (globCon "B" "Foo" :| [globCon "C" "Foo"])
           },
-    \h -> resolution h (ResolvedTo (glob "A" "x")),
-    \h -> resolution h FoundNotInScope,
-    \h -> resolution h FoundAmbiguous,
+    \h -> disagreement h (One (glob "A" "x")) (GhcFound (One (glob "B" "x"))),
+    \h -> disagreement h (One (glob "A" "x")) GhcNotInScope,
+    \h -> disagreement h (One (glob "A" "x")) (GhcFound (Several (xs "B" "C"))),
+    \h -> disagreement h (Several (xs "A" "B")) (GhcFound (One (glob "B" "x"))),
+    \h -> disagreement h (Several (xs "A" "B")) GhcNotInScope,
+    \h -> disagreement h (Several (xs "A" "B")) (GhcFound (Several (xs "A" "C"))),
+    \h -> resolution h UnseenDefinition,
+    \h -> resolution h (UnseenCandidates (xs "A" "B")),
     -- Expansion
     \h ->
       NoMatchingMacroClause
@@ -462,10 +467,11 @@ builders =
         MkResolutionMismatch
           { at = h,
             name = var "x",
-            plugin = p,
-            ghc = glob "B" "x",
-            inModule = mkModuleName "App"
+            inModule = mkModuleName "App",
+            problem = p
           }
+    disagreement h p g = resolution h (Disagreement MkDisagreement {plugin = p, ghc = g})
+    xs a b = Alternatives (glob a "x") (glob b "x" :| [])
     plain = useOf "swap"
     build = useOf "build"
     useOf m h =

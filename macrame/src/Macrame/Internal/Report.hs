@@ -8,14 +8,20 @@ module Macrame.Internal.Report
     -- * Reporting
     wanted,
     addToParsed,
+    addToRenamed,
   )
 where
 
+import Control.Monad (when)
 import Data.List (sortBy)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import GHC.Driver.Plugins (ParsedResult (..), PsMessages (..))
 import GHC.Parser.Errors.Types (PsMessage (..))
+import GHC.Tc.Errors.Ppr ()
+import GHC.Tc.Errors.Types (TcRnMessage (..))
+import GHC.Tc.Types (TcM)
+import GHC.Tc.Utils.Monad (addMessages, failIfErrsM)
 import GHC.Types.Error
   ( DiagnosticMessage,
     DiagnosticReason (..),
@@ -28,6 +34,7 @@ import GHC.Types.Error
     noHints,
     unionMessages,
   )
+import GHC.Types.Name.Reader (RdrName)
 import GHC.Types.SrcLoc
   ( SrcSpan (..),
     leftmost_smallest,
@@ -48,6 +55,7 @@ import GHC.Utils.Outputable
     hsep,
     int,
     nest,
+    parens,
     ppr,
     punctuate,
     text,
@@ -89,6 +97,14 @@ The severity comes from the DiagnosticReason, through GHC's DiagOpts:
   them and -Werror turns them into errors, as for GHC's own warnings;
 - warnings with no GHC flag: WarningWithoutFlag. The plugin drops them
   itself when their option turns them off (see 'wanted').
+
+Some problems are only found after renaming, in renamedResultAction or
+typeCheckResultAction. Those go to the TcM messages, as
+TcRnUnknownMessage envelopes, with the same severities. If one of them
+is an error, the hook fails, so GHC stops after renaming, as it stops
+after parsing for an error found there. A warning alone never stops
+it, even one that -Werror turns into an error: GHC deals with that
+itself.
 -}
 
 {- Note [Warnings next to errors]
@@ -145,9 +161,20 @@ addToParsed diagOpts opts ds r =
         diagOpts
         (location d)
         (PsUnknownMessage (mkSimpleUnknownDiagnostic (ghcDiagnostic d)))
-    isError d = case level d of
-      Error -> True
-      Warning _ -> False
+
+-- | Report diagnostics found after renaming. See
+-- Note [How diagnostics reach GHC].
+addToRenamed :: DiagOpts -> Options -> [Diagnostic] -> TcM ()
+addToRenamed diagOpts opts ds = do
+  addMessages (foldr (addMessage . envelope) emptyMessages kept)
+  when (any isError kept) failIfErrsM
+  where
+    kept = filter (wanted opts) ds
+    envelope d =
+      mkPlainMsgEnvelope
+        diagOpts
+        (location d)
+        (TcRnUnknownMessage (mkSimpleUnknownDiagnostic (ghcDiagnostic d)))
 
 -- | A diagnostic as GHC's diagnostic message.
 ghcDiagnostic :: Diagnostic -> DiagnosticMessage
@@ -344,17 +371,32 @@ message d = case d of
         <+> q p.tag
         <+> text "is ambiguous: it could be"
         <+> alternatives p.candidates
-  ResolutionMismatch p -> case p.plugin of
-    ResolvedTo g ->
-      line $
-        text "The plugin resolved"
-          <+> q p.name
-          <+> text "to"
-          <+> global g
-          <> text ", but GHC resolves it to"
-          <+> global p.ghc
-    FoundNotInScope -> unresolved p "not in scope"
-    FoundAmbiguous -> unresolved p "ambiguous"
+  ResolutionMismatch p -> case p.problem of
+    Disagreement a ->
+      lines'
+        ( text "The plugin"
+            <+> pluginAnswer p.name a.plugin
+            <> text ", but GHC"
+            <+> ghcAnswer a.ghc
+        )
+        [nest 4 (text "This is a bug in Macrame; please report it.")]
+    UnseenDefinition ->
+      lines'
+        ( text "Macros cannot use"
+            <+> q p.name
+            <> text ": a Template Haskell splice or an expansion defines it"
+        )
+        [ nest 4 $
+            text "Macros only see the names that the source of module"
+              <+> q p.inModule
+              <+> text "defines or imports."
+        ]
+    UnseenCandidates c ->
+      lines'
+        (q p.name <+> text "is ambiguous: it could be" <+> alternatives c)
+        [ nest 4 $
+            text "Some of these come from a Template Haskell splice or an expansion."
+        ]
   NoMatchingMacroClause p ->
     expanded p.expansion $
       text "No clause of" <+> quoted (ppr p.macro.name) <+> text "matches its arguments"
@@ -467,20 +509,6 @@ message d = case d of
   where
     line s = lines' s []
     expanded e first = lines' first (clauseLine e ++ chainLines e)
-    unresolved :: ResolutionMismatch -> String -> SDoc
-    unresolved p what =
-      lines'
-        ( text "The plugin found"
-            <+> q p.name
-            <+> text what
-            <> text ", but GHC resolves it to"
-            <+> global p.ghc
-        )
-        [ nest 4 $
-            text "An expansion in module"
-              <+> q p.inModule
-              <+> text "may define it, or code the plugin cannot see."
-        ]
 
 -- | A message: the first line, then the lines below it.
 lines' :: SDoc -> [SDoc] -> SDoc
@@ -526,6 +554,19 @@ optionError e = case e of
       <+> text (show (maxBound :: Int))
 
 -- Pieces of sentences
+
+-- | What the plugin made of a name, after "The plugin".
+pluginAnswer :: RdrName -> Answer -> SDoc
+pluginAnswer n a = case a of
+  One g -> text "resolved" <+> q n <+> text "to" <+> global g
+  Several c -> text "found" <+> q n <+> text "ambiguous" <+> parens (alternatives c)
+
+-- | What GHC made of a name, after "GHC".
+ghcAnswer :: GhcAnswer -> SDoc
+ghcAnswer a = case a of
+  GhcFound (One g) -> text "resolves it to" <+> global g
+  GhcFound (Several c) -> text "finds it ambiguous" <+> parens (alternatives c)
+  GhcNotInScope -> text "finds it not in scope"
 
 bodyKind :: BodyKind -> SDoc
 bodyKind k = text $ case k of
