@@ -1,0 +1,5 @@
+MalformedShapeExistential.hs:11:16: error:
+    [Macrame] 'Desc' cannot be a shape: it has a constructor with existential variables
+
+MalformedShapeExistential.hs:14:15: error:
+    [Macrame] 'Ctx' cannot be a shape: it has a constructor with existential variables

@@ -1,0 +1,14 @@
+DeclsNotResult.hs:9:21: error:
+    [Macrame] 'Decls' can only be the result of a signature
+
+DeclsNotResult.hs:12:17: error:
+    [Macrame] 'Decls' can only be the result of a signature
+
+DeclsNotResult.hs:15:24: error:
+    [Macrame] 'Decls' can only be the result of a signature
+
+DeclsNotResult.hs:18:17: error:
+    [Macrame] 'Decls' can only be the result of a signature
+
+DeclsNotResult.hs:21:19: error:
+    [Macrame] 'Decls' can only be the result of a signature

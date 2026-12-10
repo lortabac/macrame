@@ -1,0 +1,5 @@
+SignatureForall.hs:7:10: error:
+    [Macrame] The signature of 'outer' cannot have a 'forall'
+
+SignatureForall.hs:10:19: error:
+    [Macrame] The signature of 'nested' cannot have a 'forall'

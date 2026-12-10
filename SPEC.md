@@ -260,9 +260,11 @@ macro swap (a, b) = (b, a)
 
 - **A signature is an ordinary Haskell signature**, and the sorts are
   ordinary types exported by `Macrame`. GHC checks the signature for
-  scope and kinds: a misspelled sort is "not in scope". Haddock
-  documents the macro with its signature and its comment
-  **(verified)**.
+  scope and kinds: a misspelled sort is "not in scope". A signature
+  with wrong kinds, as `Macro Expr Expr`, or with a cycle of type
+  synonyms, is left to GHC as a name not in scope is (below): its
+  macro is suspended. Haddock documents the macro with its signature
+  and its comment **(verified)**.
 - The signature of a macro with parameters is
   `Macro (S1 -> … -> Sn -> R)`, with one sort per pattern
   (`MacroArityMismatch`). A macro of arity 0 has the signature
@@ -348,7 +350,9 @@ the type is. A type constructor that names a `data` or `newtype`
 declaration is taken as a shape, so one that breaks the rules of a
 shape (below), such as `Int` or `Maybe Expr`, is `MalformedShape`.
 Anything else is `MalformedSignature`: a class, a type family, a
-`forall`, a function arrow anywhere but at the top of a `Macro (…)`.
+`forall`, a context, a function arrow anywhere but at the top of a
+`Macro (…)`, and a signature that is not a `Macro …`, as `m :: Expr`
+or `m :: Int`.
 
 `Expr`, `Ty`, `Var`, `Con` and `Str` are the *leaves*: what generated
 code is made of. The other sorts are structure, which macros take apart
@@ -391,21 +395,24 @@ macro user = Record User [userName :: Text, userAge :: Int]
 - A `newtype` is a shape with one tag of one field.
 - A shape is an ordinary data declaration. It is imported, exported
   and documented like any type, and can be declared in a module
-  compiled without the plugin **(verified)**.
+  compiled without the plugin **(verified)**. A module cannot use a
+  shape that it sees only through a `{-# SOURCE #-}` import whose boot
+  file does not declare its constructors (`MalformedShape`).
 - A tag is a data constructor, and a tag that is not declared cannot
   be used. A data type with several constructors is the only form of
   union.
 - A shape is written with positional fields only. Record syntax, type
   parameters, strictness marks and contexts are not allowed in a data
   type that is used as a shape, nor are constructors in GADT syntax or
-  with existential variables, and every field must be a sort. (A
-  field of sort `Decls` is a `SortMismatch`, as `Decls` is anywhere
-  but in a result.) A tag is a constructor named by an identifier, in
-  prefix form: a constructor that is an operator, as in
+  with existential variables, and every field must be a sort. (A field
+  of sort `Decls` is a `SortMismatch`, as `Decls` is anywhere but in a
+  result.) A tag is a constructor named by an identifier, even one
+  declared infix, as in ``data P = Var `Pair` Var``; in a term it is
+  written in prefix form. A constructor that is an operator, as in
   `data P = Var :+ Var`, is not allowed, since an operator expression
   could never be read as a node (section 5). Any of these is
-  `MalformedShape`. The error is reported where the type is used, in
-  a signature, since the type can be declared in a module compiled
+  `MalformedShape`. The error is reported where the type is used, in a
+  signature, since the type can be declared in a module compiled
   without the plugin. The same rules hold for a data type that
   declares metadata tags (section 5).
 - A term of a shape never reaches generated code: it exists to be
@@ -2591,7 +2598,7 @@ Definitions. These are reported when the defining module is compiled:
 | `MixedMacroKinds` | Clauses of one macro with bodies of different kinds. |
 | `DiscontiguousMacroClauses` | The clauses of one name do not form one block, whether a macro was split or a name was used for two macros. |
 | `MissingMacroSignature` | A macro without a signature in its module. |
-| `MalformedSignature` | A type in a signature that is neither a sort nor a `data` or `newtype` declaration: a class, a type family, a `forall`, a function arrow anywhere but at the top of a `Macro (…)` (section 3). A data type that cannot be a shape is `MalformedShape`. |
+| `MalformedSignature` | A type in a signature that is neither a sort nor a `data` or `newtype` declaration: a class, a type family, a `forall`, a context, a function arrow anywhere but at the top of a `Macro (…)` (section 3); or a signature that is not a `Macro …`. A data type that cannot be a shape is `MalformedShape`. |
 | `MalformedNameBinding` | A `where` item, or a `let` qualifier of a loop, that is not `Placeholder = NameExpr`; a cyclic binding; a placeholder or a loop variable with the name of a head variable, or of another placeholder or loop variable in scope; a string placeholder that is uppercase. |
 | `MalformedEach` | An `each` that is not in front of a comprehension or a prefix equation; a comprehension that stands as a line of a declaration body and whose element is not a signature `name :: Type`; an `Each` that is not the outermost word of a case alternative's pattern; a qualifier of a loop that is neither a generator nor a `let` of name bindings; a generator whose pattern can fail on an element of its list (section 7); a repeated equation or alternative with several guarded right-hand sides. |
 | `MalformedSpread` | A `spread` or `Spread` in a position that section 7 does not list, or as a direct argument of an `expand`. |
@@ -2604,7 +2611,7 @@ the code of a module, at the use:
 |---|---|
 | `ReservedName` | `macro` or `expand` defined, bound, named in the import list of an import that is not qualified, or given to a macro as its name; `macro` used as an ordinary name; in a macro clause, `each`, `spread`, `Each` or `Spread` used unqualified as an ordinary name, a variable, a placeholder, a tag or the name of a macro. |
 | `MalformedMetadata` | An operator chain that mixes `:@` with another operator; a right side of `:@` that is not a tag, alone or applied to its fields. In a clause or in an argument at a use. |
-| `MalformedShape` | A `data` or `newtype` declaration named in a signature, or whose constructor is used as a metadata tag, that has record syntax, type parameters, strictness marks, a context, a constructor in GADT syntax or with existential variables, an operator constructor, or a field that is not a sort (sections 3 and 5). A field of sort `Decls` is a `SortMismatch` instead. Reported at the signature or at the tag. |
+| `MalformedShape` | A `data` or `newtype` declaration named in a signature, or whose constructor is used as a metadata tag, that has record syntax, type parameters, strictness marks, a context, a constructor in GADT syntax or with existential variables, an operator constructor, or a field that is not a sort, or that the module sees only through a `{-# SOURCE #-}` import whose boot file does not declare its constructors (sections 3 and 5). A field of sort `Decls` is a `SortMismatch` instead. Reported at the signature or at the tag. |
 | `QuotationInMacro` | A Template Haskell quotation in a body, other than `[d\| … \|]` or `[t\| … \|]` as the whole body, or in an argument of an `expand`. A name quotation (`'f`, `''T`) is not one. |
 | `MalformedExpand` | `expand`, written where an expression or a type goes, not applied to a name. |
 | `UnknownMacro` | A name written where the name of a macro is required, after `expand` or at a position of sort `Macro (…)`, is not the name of a macro: it is not in scope, or it is a value without `macro` clauses, a value of type `Macro …` included (section 3). |
@@ -3202,9 +3209,10 @@ open questions; they are listed in section 13.
 ### 15.2 To verify
 
 The mechanisms the plugin relies on have been tried in the two spikes
-(section 14), with the exceptions listed here. Eleven items are listed,
-and item 9 is settled. Of the ten that remain, the first seven need an
-implementation; the last three can be settled with the spikes:
+(section 14), with the exceptions listed here. Eleven items are
+listed, and items 5 and 9 are settled. Of the nine that remain, the
+first six need an implementation; the last three can be settled with
+the spikes:
 
 1. **The expansion rules and the sort rules themselves.** Everything
    marked "(verified)" about syntax means that it parses. No macro has
@@ -3230,9 +3238,10 @@ implementation; the last three can be settled with the spikes:
    import list. The comparison with GHC turns a gap in any of these
    into an error, not into a wrong expansion.
 5. **Reading a shape from the syntax of the module being compiled.**
-   The second spike read signatures from syntax, and the names of a
-   local shape and of its constructors; it did not read the sorts of
-   the constructors' fields.
+   Settled by the implementation: the fields of a local shape are read
+   as sorts, and a test checks that the sorts and shapes read from the
+   syntax of signatures equal those read from the types GHC gives the
+   stubs and the shapes, for every form of sort.
 6. **Attaching the plugin's warnings to GHC's flags** (section 12).
    The mechanism is established for `-Wincomplete-patterns`, and for
    `-Wunused-imports` with a test warning. It has not

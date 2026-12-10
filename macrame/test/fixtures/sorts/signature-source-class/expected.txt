@@ -1,0 +1,2 @@
+B.hs:6:13: error:
+    [Macrame] The signature of 'm' uses 'C', which is neither a sort nor a data or newtype declaration

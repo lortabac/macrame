@@ -160,8 +160,8 @@ data Diagnostic
   | -- | A macro without a signature in its module.
     MissingMacroSignature MissingMacroSignature
   | -- | A signature with a type that is neither a sort nor a @data@ or
-    -- @newtype@, with a @forall@, or with an arrow outside the top of a
-    -- @Macro (...)@.
+    -- @newtype@, with a @forall@ or a context, with an arrow outside the
+    -- top of a @Macro (...)@, or that is not a @Macro ...@.
     MalformedSignature MalformedSignature
   | -- | A bad name binding: not @Placeholder = name expression@, cyclic,
     -- a name bound twice, or an uppercase string placeholder.
@@ -341,6 +341,13 @@ data SignatureProblem
   | HasForall
   | -- | An arrow outside the top of a @Macro (...)@.
     MisplacedArrow
+  | -- | A context, as in @Eq a => Macro (a -> a)@.
+    SignatureHasContext
+  | -- | A signature that is not @Macro ...@.
+    NotMacroForm
+  | -- | A type (shown) that no sort can be, like a type literal or a
+    -- promoted constructor.
+    NotASortType Shown
 
 newtype MalformedNameBinding = MkMalformedNameBinding {problem :: BindingProblem}
 
@@ -465,6 +472,9 @@ data ShapeProblem
   | OperatorConstructor
   | -- | A field whose type (shown) is not a sort.
     FieldNotASort Shown
+  | -- | Only an abstract type is in scope, through a @{-# SOURCE #-}@
+    -- import.
+    ThroughSourceImport
 
 data QuotationInMacro = MkQuotationInMacro {at :: SrcSpan, problem :: QuotationProblem}
 

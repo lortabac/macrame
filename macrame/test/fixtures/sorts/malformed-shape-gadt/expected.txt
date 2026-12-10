@@ -1,0 +1,2 @@
+MalformedShapeGadt.hs:10:16: error:
+    [Macrame] 'Desc' cannot be a shape: it has a constructor in GADT syntax

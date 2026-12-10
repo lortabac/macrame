@@ -4,6 +4,7 @@ module Macrame.Internal.Report
   ( -- * Messages
     message,
     ghcDiagnostic,
+    bodyFound,
 
     -- * Reporting
     wanted,
@@ -247,6 +248,18 @@ message d = case d of
       text "In the signature of"
         <+> q p.macro
         <> text ", '->' can only separate the parameters of a 'Macro (...)'"
+    SignatureHasContext ->
+      text "The signature of" <+> q p.macro <+> text "cannot have a context"
+    NotMacroForm ->
+      text "The signature of"
+        <+> q p.macro
+        <+> text "must have the form 'Macro (...)'"
+    NotASortType t ->
+      text "The signature of"
+        <+> q p.macro
+        <+> text "uses the type"
+        <+> shown t
+        <> text ", which is not a sort"
   MalformedNameBinding p -> case p.problem of
     NotANameBinding _ ->
       line (text "A name binding must have the form 'Placeholder = name expression'")
@@ -568,6 +581,15 @@ ghcAnswer a = case a of
   GhcFound (Several c) -> text "finds it ambiguous" <+> parens (alternatives c)
   GhcNotInScope -> text "finds it not in scope"
 
+-- | The @found:@ part of a body of the wrong kind: the body, then its
+-- kind. The text of an expression body is given; the others show as
+-- their quotation.
+bodyFound :: BodyKind -> String -> Shown
+bodyFound k t = Shown $ case k of
+  DeclarationsBody -> text "[d| ... |]," <+> bodyKind k
+  TypeBody -> text "[t| ... |]," <+> bodyKind k
+  ExpressionBody -> text t <> comma <+> bodyKind k
+
 bodyKind :: BodyKind -> SDoc
 bodyKind k = text $ case k of
   ExpressionBody -> "an expression"
@@ -616,6 +638,10 @@ shapeProblem s = case s of
   OperatorConstructor -> text "has an operator constructor"
   FieldNotASort t ->
     text "has a field of type" <+> shown t <> text ", which is not a sort"
+  ThroughSourceImport ->
+    text
+      "comes through a {-# SOURCE #-} import, which does not give its \
+      \constructors"
 
 place :: Place -> SDoc
 place p = case p of

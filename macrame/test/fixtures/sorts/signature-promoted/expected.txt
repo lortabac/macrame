@@ -1,0 +1,2 @@
+SignaturePromoted.hs:9:16: error:
+    [Macrame] The signature of 'user' uses the type Record, which is not a sort

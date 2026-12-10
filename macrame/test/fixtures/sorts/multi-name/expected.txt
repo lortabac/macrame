@@ -1,0 +1,5 @@
+MultiName.hs:5:15: error:
+    [Macrame] The signature of 'a' uses 'Show', which is neither a sort nor a data or newtype declaration
+
+MultiName.hs:5:15: error:
+    [Macrame] The signature of 'b' uses 'Show', which is neither a sort nor a data or newtype declaration

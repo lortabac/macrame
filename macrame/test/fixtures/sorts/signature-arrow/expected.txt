@@ -1,0 +1,8 @@
+SignatureArrow.hs:5:22: error:
+    [Macrame] In the signature of 'parameter', '->' can only separate the parameters of a 'Macro (...)'
+
+SignatureArrow.hs:8:17: error:
+    [Macrame] In the signature of 'list', '->' can only separate the parameters of a 'Macro (...)'
+
+SignatureArrow.hs:11:8: error:
+    [Macrame] In the signature of 'top', '->' can only separate the parameters of a 'Macro (...)'

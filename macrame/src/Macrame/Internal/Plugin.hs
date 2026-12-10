@@ -11,7 +11,7 @@ import Control.Monad.IO.Class (liftIO)
 import Data.Either (fromRight)
 import Data.List (partition)
 import Data.List.NonEmpty qualified as NonEmpty
-import Data.Maybe (mapMaybe)
+import Data.Maybe (isJust, mapMaybe)
 import GHC.Data.FastString (fsLit)
 import GHC.Driver.Config.Diagnostic (initDiagOpts)
 import GHC.Driver.Main (getHscEnv)
@@ -57,13 +57,18 @@ import Macrame.Internal.Resolve
     Split (..),
     compareWith,
     groupSegment,
-    loadImports,
     resolveAll,
     segments,
+    uniqueNames,
   )
 import Macrame.Internal.Scan (Owned (..), scan)
-import Macrame.Internal.Scope (staged)
-import Macrame.Internal.Walk (walk)
+import Macrame.Internal.Signature
+  ( Macros (..),
+    Reading (..),
+    SuspendedMacro (..),
+    readModule,
+  )
+import Macrame.Internal.Walk (Owner (..), walk)
 
 -- | The plugin. Users load it with @-fplugin=Macrame@.
 --
@@ -114,24 +119,48 @@ parsed opts ms result
     start = moduleStart ms result
     forgetting r = liftIO (forget (keyOf ms)) >> pure r
 
--- | Collect the macro clauses and check the module. On any error, the
--- module stays as it is and GHC stops after parsing. Otherwise the
--- clauses are swapped for stubs, and the names the plugin resolved are
--- kept for the renamer hook.
+-- | Collect the macro clauses, read the signatures and check the
+-- module. On any error, the module stays as it is and GHC stops after
+-- parsing. Otherwise the clauses are swapped for stubs, and the names
+-- the plugin resolved are kept for the renamer hook.
+--
+-- A suspended macro reports nothing: see Note [Suspension] in
+-- "Macrame.Internal.Signature".
 macros :: ModSummary -> Options -> ParsedResult -> Hsc ParsedResult
-macros ms opts result
-  | any isError ds = do
+macros ms opts result = do
+  -- Reading signatures needs the imports. They are loaded only when
+  -- some macro has a signature, or under resolve-all.
+  reading <-
+    if opts.resolveAll || any signed collection.groups
+      then do
+        env <- getHscEnv
+        Just <$> liftIO (readModule env ms m collection split)
+      else pure Nothing
+  let held = [s.name | Just r <- [reading], s <- r.macros.suspended]
+      kept g = g `notElem` held
+      ds =
+        concat
+          [ NonEmpty.toList ps
+          | Group {name, status = Broken ps} <- collection.groups,
+            kept name
+          ]
+          ++ collection.stray
+          ++ [o.diagnostic | o <- scan events, ownedBy kept o.owner]
+          ++ maybe [] (.diagnostics) reading
+      resolved = case reading of
+        Nothing -> []
+        Just r ->
+          uniqueNames
+            ( r.resolved
+                ++ if opts.resolveAll
+                  then resolveAll r.scopes split.splices collection.groups events
+                  else []
+            )
+  if any isError ds
+    then do
       liftIO (forget key)
       pure (addToParsed diagOpts opts ds result)
-  | otherwise = do
-      resolved <-
-        if opts.resolveAll
-          then do
-            env <- getHscEnv
-            imports <- liftIO (loadImports env ms m)
-            let scopes = staged ms.ms_mod split.parts imports
-            pure (resolveAll scopes split.splices collection.groups events)
-          else pure []
+    else do
       liftIO $
         if null resolved
           then forget key
@@ -149,11 +178,11 @@ macros ms opts result
     events = walk m
     split = segments collection.decls
     file = srcSpanFileName_maybe (moduleStart ms result)
-    ds =
-      concat [NonEmpty.toList ps | Group {status = Broken ps} <- collection.groups]
-        ++ collection.stray
-        ++ map (.diagnostic) (scan events)
     changed = hpm {hpm_module = L l m {hsmodDecls = collection.decls}}
+    signed g = isJust g.signature
+    ownedBy kept o = case o of
+      InClausesOf g -> kept g
+      _ -> True
 
 -- | The key of a module's pending state.
 keyOf :: ModSummary -> Key

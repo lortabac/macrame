@@ -32,7 +32,7 @@ import Macrame.Internal.Options
     UnknownOption (..),
     defaultOptions,
   )
-import Macrame.Internal.Report (addToParsed)
+import Macrame.Internal.Report (addToParsed, bodyFound)
 
 -- | A plugin that reports all 'samples' for every module.
 samplesPlugin :: Plugin
@@ -163,6 +163,19 @@ builders =
     \h ->
       MalformedSignature
         MkMalformedSignature {at = h, macro = var "swap", problem = MisplacedArrow},
+    \h ->
+      MalformedSignature
+        MkMalformedSignature {at = h, macro = var "swap", problem = SignatureHasContext},
+    \h ->
+      MalformedSignature
+        MkMalformedSignature {at = h, macro = var "answer", problem = NotMacroForm},
+    \h ->
+      MalformedSignature
+        MkMalformedSignature
+          { at = h,
+            macro = var "swap",
+            problem = NotASortType (shown "Expr :: Type")
+          },
     \h -> MalformedNameBinding MkMalformedNameBinding {problem = NotANameBinding h},
     \h ->
       MalformedNameBinding
@@ -219,6 +232,9 @@ builders =
     \h -> shape h ExistentialConstructor,
     \h -> shape h OperatorConstructor,
     \h -> shape h (FieldNotASort (shown "Maybe Int")),
+    \h ->
+      MalformedShape
+        MkMalformedShape {at = h, shape = tc "Desc", problem = ThroughSourceImport},
     \h -> QuotationInMacro MkQuotationInMacro {at = h, problem = QuotationNotWholeBody},
     \h -> QuotationInMacro MkQuotationInMacro {at = h, problem = QuotationInExpand},
     \h -> MalformedExpand MkMalformedExpand {at = h},
@@ -255,6 +271,9 @@ builders =
         MkWrongNumberOfArguments {at = h, macro = var "pair", arity = 2, given = 1},
     \h -> mismatch h (InArgument Argument {macro = var "allOf", position = 1}),
     \h -> mismatch h (InClauseBody (var "allOf")),
+    \h -> bodyMismatch h "Expr" DeclarationsBody "",
+    \h -> bodyMismatch h "Expr" TypeBody "",
+    \h -> bodyMismatch h "Decls" ExpressionBody "(a, b)",
     \h -> mismatch h InTerm,
     \h -> mismatch h (ForName (var "x")),
     \h -> mismatch h InGeneratorList,
@@ -460,6 +479,18 @@ builders =
                     place = p,
                     expected = shown "[Expr]",
                     found = shown "xs, an expression"
+                  }
+          }
+    bodyMismatch h r k t =
+      SortMismatch
+        MkSortMismatch
+          { problem =
+              Mismatch
+                MkMismatch
+                  { at = h,
+                    place = InClauseBody (var "swap"),
+                    expected = shown r,
+                    found = bodyFound k t
                   }
           }
     resolution h p =

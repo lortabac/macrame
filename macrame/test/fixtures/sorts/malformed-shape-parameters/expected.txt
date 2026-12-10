@@ -1,0 +1,5 @@
+MalformedShapeParameters.hs:7:18: error:
+    [Macrame] 'Maybe' cannot be a shape: it has type parameters
+
+MalformedShapeParameters.hs:10:17: error:
+    [Macrame] 'P' cannot be a shape: it has type parameters

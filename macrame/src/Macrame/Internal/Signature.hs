@@ -1,0 +1,1101 @@
+{-# LANGUAGE MultiWayIf #-}
+
+-- | Reading the sorts of macro signatures, the synonyms they use and
+-- the shapes they name, and checking the clauses against them.
+--
+-- See Note [Reading sorts], Note [Synonym unfolding] and
+-- Note [Suspension].
+module Macrame.Internal.Signature
+  ( -- * Verdicts
+    Verdict (..),
+    Blocker (..),
+    BlockReason (..),
+
+    -- * Reading
+    Known (..),
+    emptyKnown,
+    Anchor (..),
+    gather,
+    readShape,
+
+    -- * Modules
+    Macros (..),
+    ReadyMacro (..),
+    SuspendedMacro (..),
+    Reading (..),
+    readModule,
+    recorded,
+
+    -- * Imported macros
+    Imported (..),
+    importedMacroSort,
+
+    -- * Internal
+
+    -- | For the unit tests, which read signatures without GHC.
+    gatherWith,
+    localDeclared,
+    markCycles,
+    sources,
+    verdictOf,
+  )
+where
+
+import Data.Foldable (toList)
+import Data.Graph (SCC (..), stronglyConnComp)
+import Data.List.NonEmpty (NonEmpty (..))
+import Data.List.NonEmpty qualified as NonEmpty
+import Data.Map.Strict (Map)
+import Data.Map.Strict qualified as Map
+import Data.Maybe (fromMaybe, isJust)
+import Data.Set (Set)
+import Data.Set qualified as Set
+import GHC.Core.TyCo.Rep (Type (..))
+import GHC.Core.TyCon (TyCon)
+import GHC.Data.FastString (LexicalFastString (..))
+import GHC.Data.Maybe (MaybeErr (..))
+import GHC.Data.StringBuffer (len, lexemeToString)
+import GHC.Driver.Env (HscEnv (..))
+import GHC.Hs
+  ( GhcPs,
+    HsDecl (..),
+    HsModule,
+    LHsDecl,
+    StandaloneKindSig (..),
+    tyClDeclLName,
+  )
+import GHC.Iface.Env (lookupNameCache)
+import GHC.Parser.Annotation (LocatedN, getLocA)
+import GHC.Tc.Utils.Env (lookupGlobal_maybe)
+import GHC.Types.Id (idType)
+import GHC.Types.Name.Occurrence
+  ( OccName,
+    isDataOcc,
+    isTcOcc,
+    mkTyVarOccFS,
+    occNameString,
+  )
+import GHC.Types.Name.Reader (RdrName (..), rdrNameOcc)
+import GHC.Types.SrcLoc
+  ( GenLocated (..),
+    SrcSpan (..),
+    isSubspanOf,
+    noSrcSpan,
+    unLoc,
+  )
+import GHC.Types.TyThing (TyThing (..))
+import GHC.Types.Var (VarBndr (..), isInvisibleForAllTyFlag)
+import GHC.Unit.Module (Module)
+import GHC.Unit.Module.ModSummary (ModSummary (..))
+import GHC.Utils.Outputable (empty, showPprUnsafe)
+import Macrame.Internal.Clause
+  ( Body (..),
+    Collection (..),
+    Definition (..),
+    Equation (..),
+    Group (..),
+    Signature (..),
+    Status (..),
+    sourceText,
+  )
+import Macrame.Internal.Declared
+  ( Builtin (..),
+    Constructor (..),
+    CoreRead (..),
+    DataDecl (..),
+    Declared (..),
+    Form (..),
+    Head (..),
+    Lookup (..),
+    Parameters (..),
+    SynonymDecl (..),
+    Written (..),
+    builtin,
+    declaredFromSyntax,
+    fromCoreType,
+    fromSigType,
+    tyConDeclared,
+    tyConEntity,
+  )
+import Macrame.Internal.Diagnostic
+  ( ArityProblem (..),
+    BodyKind (..),
+    ClauseArity (..),
+    Diagnostic (..),
+    MacroArityMismatch (..),
+    MalformedShape (..),
+    MalformedSignature (..),
+    Mismatch (..),
+    Place (..),
+    ShapeProblem (..),
+    Shown (..),
+    SignatureDiffers (..),
+    SignatureProblem (..),
+    SortMismatch (..),
+    SortProblem (..),
+  )
+import Macrame.Internal.Report (bodyFound)
+import Macrame.Internal.Resolve
+  ( Fallback (..),
+    Resolved (..),
+    Split (..),
+    loadImports,
+    resolveAt,
+    segmentOf,
+    uniqueNames,
+  )
+import Macrame.Internal.Scope (Entity (..), Resolution (..), Scope, staged)
+import Macrame.Internal.Sort
+  ( Leaf (..),
+    MacroSort (..),
+    Result (..),
+    ShapeDecl (..),
+    Sort (..),
+    SortVariable (..),
+    Tag (..),
+    arity,
+    pprResult,
+  )
+import Macrame.Internal.Stub (sortsModule)
+
+{- Note [Reading sorts]
+
+A macro's sort is read from its signature, at parse time:
+
+- in its own module, from syntax. The plugin's resolver resolves the
+  names. Local synonyms and data types come from syntax, imported ones
+  from interfaces.
+- in a module that imports it, from the type of its stub. All names
+  are GHC's, and everything comes from interfaces.
+
+Both go through Written (see Note [Written types] in
+"Macrame.Internal.Declared"), so one reader serves both. A test checks
+that both sides agree.
+
+gather (IO) first looks up what each name the signatures reach
+declares, into Known. Then reading is pure.
+
+The sort names (Expr, Macro, :::, ...) are known by their entity in the
+module of the sorts, with no lookup. Field and Constr are an ordinary
+synonym and data type of that module.
+
+Errors point at the anchor: the innermost part of the signature that
+leads to the problem. Inside a synonym or a shape, the anchor stays at
+the part of the signature that named it. So with type S = Show, the
+message names S.
+
+Shapes:
+
+- A field that is not a sort makes its shape bad (FieldNotASort).
+- A data type in a field is read as a shape, and reported under its
+  own name.
+- Each shape is read once per signature. A shape met again, or while it
+  is being read, counts as fine there: if it is bad, the first reading
+  reports it. So recursive shapes end, each bad shape is reported once,
+  and the time is linear in the number of shapes.
+-}
+
+{- Note [Synonym unfolding]
+
+A synonym is unfolded only when its head is read as a sort: at the top
+of the signature, at a part of a Macro (...), or at a sort. Its
+arguments replace its parameters, by position, and are not unfolded
+then. A wildcard parameter drops its argument.
+
+- A parameter applied to arguments takes them: with type Apply f = f
+  Expr, Apply [] is [Expr], and Apply Pair is Pair Expr, as under
+  LiberalTypeSynonyms.
+- Arguments beyond the parameters go to the head of the right side:
+  with type M = Macro, M Expr is Macro Expr.
+- Wrong kinds: fewer arguments than parameters, or arguments given to
+  a list, a tuple, (), an arrow, a forall or a context, whether a
+  parameter or the right side is one (Apply ()). Arguments given to a
+  form no sort can have (a kind signature, say) keep it such a form:
+  it may be well kinded, and it is an error anyway.
+
+Local synonyms in a cycle are found first, on the right sides as
+written, kind signatures included. They are never unfolded. The others
+form a DAG, so nested uses like Id (Id Expr) read fine.
+
+Some loops show only after substitution. Each is wrong kinds, as GHC
+rejects such a type:
+
+- with type Ap f = f f, Ap Ap unfolds to itself. One unfolding at a
+  head stops when it meets a type it met before, or after maxChain
+  steps;
+- with type Ap f = [f f], Ap Ap grows: [Ap Ap], [[Ap Ap]], ... So a
+  sort may nest at most maxDepth deep.
+
+maxUnfolds bounds the total, only to bound the time. A legal signature
+needs far fewer: a synonym of pairs nested 14 deep takes 16383.
+-}
+
+{- Note [Suspension]
+
+Some problems in a signature are GHC's to report: a name not in scope,
+an ambiguous name, wrong kinds, a cycle of synonyms. The plugin meets
+them first, at parse time. Then it suspends the macro:
+
+- it reports nothing about it;
+- it drops its clauses unchecked;
+- it keeps its signature and stub, so GHC reports the problem with its
+  usual text.
+
+A type name the plugin finds only as a data constructor is a promoted
+constructor, not a suspension: see Note [Fallback spellings] in
+"Macrame.Internal.Resolve".
+
+Names not in scope or ambiguous are looked for before reading, in:
+
+- the whole signature;
+- every local synonym and data type it leads to;
+- arguments that unfolding drops;
+- the parts of forms no sort can have: kind signatures, contexts,
+  foralls.
+
+Wrong kinds and cycles are met while reading. If reading meets both a reason
+to suspend and an error, suspension wins: the bad name may cause the
+error.
+
+A suspended macro's diagnostics are dropped: those of its group, and
+those the walk found in its clauses. If GHC resolves the name after
+all, the check of names after renaming reports it.
+-}
+
+-- Verdicts
+
+-- | The result of reading. The Applicative collects every blocker or
+-- every diagnostic. Blockers win over diagnostics.
+data Verdict a
+  = Readable a
+  | Blocked (NonEmpty Blocker)
+  | Unreadable (NonEmpty Diagnostic)
+
+instance Functor Verdict where
+  fmap f v = case v of
+    Readable a -> Readable (f a)
+    Blocked b -> Blocked b
+    Unreadable d -> Unreadable d
+
+instance Applicative Verdict where
+  pure = Readable
+  vf <*> va = case (vf, va) of
+    (Readable f, _) -> fmap f va
+    (Blocked a, Blocked b) -> Blocked (a <> b)
+    (Blocked a, _) -> Blocked a
+    (Unreadable _, Blocked b) -> Blocked b
+    (Unreadable a, Unreadable b) -> Unreadable (a <> b)
+    (Unreadable a, Readable _) -> Unreadable a
+
+-- | Why a macro is suspended. See Note [Suspension].
+data Blocker = Blocker
+  { -- | Nothing in a Core type.
+    at :: Maybe SrcSpan,
+    reason :: BlockReason
+  }
+
+-- | What GHC will report instead of the plugin.
+data BlockReason
+  = NameNotInScope RdrName
+  | NameAmbiguous RdrName (NonEmpty Entity)
+  | WrongKinds
+  | SynonymCycle RdrName
+  | -- | The declaration could not be loaded.
+    Unloadable RdrName
+
+-- Known declarations
+
+-- | What the reader knows. See Note [Reading sorts].
+data Known = Known
+  { -- | The module of the sorts.
+    sorts :: Module,
+    -- | The module being compiled.
+    here :: Module,
+    -- | What each type name met declares.
+    declared :: Map Entity Declared,
+    -- | The local synonyms in a cycle. See Note [Synonym unfolding].
+    cyclic :: Set Entity
+  }
+
+-- | Nothing known yet, compiling this module.
+emptyKnown :: Module -> Known
+emptyKnown here =
+  Known {sorts = sortsModule, here, declared = Map.empty, cyclic = Set.empty}
+
+-- | The sort names, by their name in the module of the sorts.
+data SortName = LeafName Leaf | DeclsName | MacroName | AnnotatedName
+
+sortName :: OccName -> Maybe SortName
+sortName o
+  | not (isTcOcc o) = Nothing
+  | otherwise = case occNameString o of
+      "Expr" -> Just (LeafName ExprSort)
+      "Ty" -> Just (LeafName TySort)
+      "Var" -> Just (LeafName VarSort)
+      "Con" -> Just (LeafName ConSort)
+      "Str" -> Just (LeafName StrSort)
+      "Decls" -> Just DeclsName
+      "Macro" -> Just MacroName
+      ":::" -> Just AnnotatedName
+      _ -> Nothing
+
+-- | Whether an entity needs no lookup: a sort name or a built-in type.
+needsNoLookup :: Known -> Entity -> Bool
+needsNoLookup known e = isSort || isJust (builtin e)
+  where
+    isSort = e.home == known.sorts && isJust (sortName e.occ)
+
+-- | Look up what the entities declare, and what their declarations
+-- lead to, from the interfaces. See Note [Reading sorts].
+gather :: HscEnv -> Known -> [Entity] -> IO Known
+gather env = gatherWith (lookupEntity env) (const Nothing)
+
+-- | 'gather', with the lookup of an imported entity given, and local
+-- declarations from syntax.
+gatherWith ::
+  (Monad m) =>
+  (Entity -> m Lookup) ->
+  (Entity -> Maybe Declared) ->
+  Known ->
+  [Entity] ->
+  m Known
+gatherWith lookupImported local = go
+  where
+    go known todo = case todo of
+      [] -> pure known
+      e : rest
+        | Map.member e known.declared || needsNoLookup known e -> go known rest
+        | Just d <- local e -> go (insert e d known) (rest ++ foundIn d)
+        | otherwise -> do
+            l <- lookupImported e
+            let seeded = seed (insert e l.declares known) l.met
+            go seeded.known (rest ++ seeded.local)
+    insert e d known = known {declared = Map.insert e d known.declared}
+    foundIn d = [e | r <- concatMap sources (writtenIn d), Found e <- [r.found]]
+
+-- | What an imported entity declares.
+lookupEntity :: HscEnv -> Entity -> IO Lookup
+lookupEntity env e = do
+  name <- lookupNameCache env.hsc_NC e.home e.occ
+  r <- lookupGlobal_maybe env name
+  pure $ case r of
+    Succeeded (ATyCon tc) -> tyConDeclared tc
+    Succeeded _ -> Lookup {declares = NotAType, met = []}
+    Failed _ -> Lookup {declares = Unavailable, met = []}
+
+-- | What 'seed' gives.
+data Seeded = Seeded
+  { known :: Known,
+    -- | Entities of the module being compiled that Core met. Their
+    -- declarations come from syntax, never from Core: Core may only
+    -- know them through a boot file.
+    local :: [Entity]
+  }
+
+-- | Add what some type constructors from Core declare, and what they
+-- lead to.
+seed :: Known -> [TyCon] -> Seeded
+seed known tcs = case tcs of
+  [] -> Seeded {known, local = []}
+  tc : rest
+    | Map.member e known.declared || needsNoLookup known e -> seed known rest
+    | e.home == known.here ->
+        let s = seed known rest in s {local = e : s.local}
+    | otherwise ->
+        let l = tyConDeclared tc
+         in seed known {declared = Map.insert e l.declares known.declared} (l.met ++ rest)
+    where
+      e = tyConEntity tc
+
+-- | The types written in a declaration.
+writtenIn :: Declared -> [Written]
+writtenIn d = case d of
+  Synonym s -> [s.rhs]
+  DataType t ->
+    [k | KindOf k <- [t.parameters]] ++ concatMap (.fields) t.constructors
+  _ -> []
+
+-- | The names written in this module, inside a type, also inside forms
+-- no sort can have.
+sources :: Written -> [Resolved]
+sources w = case w.form of
+  Apply h args -> [r | Source r <- [h]] ++ concatMap sources args
+  ListOf x -> sources x
+  UnitOf -> []
+  TupleOf a b cs -> concatMap sources (a : b : cs)
+  Arrow a b -> sources a ++ sources b
+  Forall xs -> concatMap sources xs
+  Context xs -> concatMap sources xs
+  Unsupported xs -> concatMap sources xs
+
+-- | The local synonyms in a cycle. See Note [Synonym unfolding].
+markCycles :: Module -> Map Entity Declared -> Set Entity
+markCycles here m =
+  Set.fromList
+    (concat [es | CyclicSCC es <- stronglyConnComp [(e, e, edges s) | (e, s) <- local]])
+  where
+    local = [(e, s) | (e, Synonym s) <- Map.toList m, e.home == here]
+    isLocalSynonym e = case Map.lookup e m of
+      Just (Synonym _) -> e.home == here
+      _ -> False
+    edges s = [e | r <- sources s.rhs, Found e <- [r.found], isLocalSynonym e]
+
+-- | The names not in scope or ambiguous, in a signature and in the
+-- local declarations it leads to. See Note [Suspension].
+scopeBlockers :: Known -> Written -> [Blocker]
+scopeBlockers known w = go Set.empty (sources w)
+  where
+    go seen rs = case rs of
+      [] -> []
+      r : rest -> case r.found of
+        Found e
+          | e.home == known.here,
+            Set.notMember e seen,
+            Just d <- Map.lookup e known.declared ->
+              go (Set.insert e seen) (rest ++ concatMap sources (writtenIn d))
+          | otherwise -> go seen rest
+        Ambiguous e es ->
+          blockerAt r (NameAmbiguous r.name (e :| toList es)) : go seen rest
+        NotInScope -> case r.fallback of
+          Just Fallback {found = Found _} -> go seen rest
+          Just Fallback {name, found = Ambiguous e es} ->
+            blockerAt r (NameAmbiguous name (e :| toList es)) : go seen rest
+          _ -> blockerAt r (NameNotInScope r.name) : go seen rest
+    blockerAt r = Blocker (Just r.at)
+
+-- Reading, with progress
+
+-- | What reading one signature carries along. See Note [Reading sorts]
+-- and Note [Synonym unfolding].
+data Progress = Progress
+  { -- | The shapes already read, or being read.
+    shapesRead :: Set Entity,
+    -- | How many more synonyms may be unfolded.
+    fuel :: Int
+  }
+
+-- | How many synonyms one signature may unfold in all. Only a time
+-- bound. See Note [Synonym unfolding].
+maxUnfolds :: Int
+maxUnfolds = 1000000
+
+-- | How many synonyms one unfolding at a head may take. See
+-- Note [Synonym unfolding].
+maxChain :: Int
+maxChain = 1000
+
+-- | How deep a sort may nest. See Note [Synonym unfolding].
+maxDepth :: Int
+maxDepth = 1000
+
+-- | Reading that carries a 'Progress'. Its Applicative collects like
+-- 'Verdict'. There is no Monad: '>>=' would stop at the first error,
+-- and so disagree with '<*>', which collects them all. 'andThen' is
+-- for the few places that must stop.
+newtype Check a = Check (Progress -> (Verdict a, Progress))
+
+instance Functor Check where
+  fmap f (Check k) = Check $ \p -> let (v, p') = k p in (fmap f v, p')
+
+instance Applicative Check where
+  pure a = Check (\p -> (Readable a, p))
+  Check kf <*> Check ka = Check $ \p ->
+    let (vf, p1) = kf p
+        (va, p2) = ka p1
+     in (vf <*> va, p2)
+
+-- | Go on with what was read.
+andThen :: Check a -> (a -> Check b) -> Check b
+andThen (Check k) next = Check $ \p -> case k p of
+  (Readable a, p') -> let Check k' = next a in k' p'
+  (Blocked b, p') -> (Blocked b, p')
+  (Unreadable d, p') -> (Unreadable d, p')
+
+-- | A verdict, with no progress.
+verdict :: Verdict a -> Check a
+verdict v = Check (\p -> (v, p))
+
+-- | Read from the start.
+runCheck :: Check a -> Verdict a
+runCheck (Check k) = fst (k Progress {shapesRead = Set.empty, fuel = maxUnfolds})
+
+-- The reader
+
+-- | The part of the signature that errors point at. See
+-- Note [Reading sorts].
+newtype Anchor = Anchor Written
+
+-- | Where errors point when there is no signature.
+nowhere :: Anchor
+nowhere = Anchor Written {at = Nothing, shown = empty, form = Unsupported []}
+
+-- | The span of an anchor. A Core type has none: verdicts on Core
+-- types are never shown to the user.
+anchorSpan :: Anchor -> SrcSpan
+anchorSpan (Anchor w) = fromMaybe noSrcSpan w.at
+
+-- | Where a type is read.
+data Where
+  = -- | In the signature of this macro.
+    InSignature RdrName
+  | -- | In a field (this type) of this shape.
+    InField Entity Written
+
+-- | What the reader carries.
+data Env = Env
+  { known :: Known,
+    -- | The span of the signature's type: parts inside it become
+    -- anchors. Nothing for a shape read on its own or a Core type.
+    signatureSpan :: Maybe SrcSpan,
+    -- | How deep the current sort nests.
+    depth :: Int
+  }
+
+-- | What a head means.
+data Meaning
+  = SortHead SortName
+  | BuiltinHead Builtin
+  | Declares Entity Declared
+  | VariableHead SortVariable
+  | PromotedHead
+  | MissingHead BlockReason
+
+meaning :: Known -> Head -> Meaning
+meaning known h = case h of
+  TypeVariable v -> VariableHead v
+  Interface e -> ofEntity e
+  Source r -> case r.found of
+    Found e
+      | isDataOcc e.occ -> PromotedHead
+      | otherwise -> ofEntity e
+    Ambiguous e es -> MissingHead (NameAmbiguous r.name (e :| toList es))
+    NotInScope -> case r.fallback of
+      Just Fallback {found = Found _} -> PromotedHead
+      Just Fallback {name, found = Ambiguous e es} ->
+        MissingHead (NameAmbiguous name (e :| toList es))
+      _ -> MissingHead (NameNotInScope r.name)
+  where
+    ofEntity e
+      | e.home == known.sorts, Just s <- sortName e.occ = SortHead s
+      | Just b <- builtin e = BuiltinHead b
+      | otherwise = Declares e (fromMaybe Unavailable (Map.lookup e known.declared))
+
+-- | The name of a head, as written or as an unqualified name.
+headName :: Head -> RdrName
+headName h = case h of
+  Source r -> r.name
+  Interface e -> Unqual e.occ
+  TypeVariable (SortVariable (LexicalFastString v)) -> Unqual (mkTyVarOccFS v)
+
+-- | The sort of a macro, from the type of its signature. The name is
+-- the macro's. See Note [Reading sorts].
+readMacroSort :: Known -> RdrName -> Written -> Verdict MacroSort
+readMacroSort known macro w = runCheck (readTop env (InSignature macro) w)
+  where
+    env = Env {known, signatureSpan = w.at, depth = 0}
+
+-- | A data type read as a shape. Errors point at the anchor, if any.
+-- The entity must be a data type, or a type a boot file declares.
+readShape :: Known -> Maybe Anchor -> Entity -> Verdict ShapeDecl
+readShape known anchor e =
+  runCheck (shapeOf env (fromMaybe nowhere anchor) e)
+  where
+    env = Env {known, signatureSpan = Nothing, depth = 0}
+
+-- | The verdict on a signature in the module being compiled: names
+-- not in scope or ambiguous first, then the reading. See
+-- Note [Suspension].
+verdictOf :: Known -> RdrName -> Written -> Verdict MacroSort
+verdictOf known macro w = case scopeBlockers known w of
+  b : bs -> Blocked (b :| bs)
+  [] -> readMacroSort known macro w
+
+-- | The anchor for a part: the part itself if the signature has it.
+anchorFor :: Env -> Anchor -> Written -> Anchor
+anchorFor env anchor w = case (w.at, env.signatureSpan) of
+  (Just s@(RealSrcSpan _ _), Just sig) | s `isSubspanOf` sig -> Anchor w
+  _ -> anchor
+
+-- | Suspend, pointing at the anchor.
+blockAt :: Anchor -> BlockReason -> Check a
+blockAt (Anchor w) r = verdict (Blocked (Blocker w.at r :| []))
+
+-- | An error, pointing at the anchor.
+failWith :: Diagnostic -> Check a
+failWith d = verdict (Unreadable (d :| []))
+
+-- | An error about a type that is not a sort.
+notASort :: Where -> Anchor -> SignatureProblem -> Check a
+notASort place anchor p = failWith $ case place of
+  InSignature m ->
+    MalformedSignature
+      MkMalformedSignature {at = anchorSpan anchor, macro = m, problem = p}
+  InField shape field ->
+    MalformedShape
+      MkMalformedShape
+        { at = anchorSpan anchor,
+          shape = Unqual shape.occ,
+          problem = FieldNotASort (Shown field.shown)
+        }
+
+-- | Unfold the synonym at the head, until there is none. See
+-- Note [Synonym unfolding].
+unfold :: Env -> Anchor -> Written -> Check Written
+unfold env anchor = go [] maxChain
+  where
+    go seen steps w = case w.form of
+      Apply h args
+        | Declares e (Synonym s) <- meaning env.known h ->
+            if
+              | Set.member e env.known.cyclic ->
+                  blockAt anchor (SynonymCycle (headName h))
+              | steps <= 0 || any (sameType w) seen -> blockAt anchor WrongKinds
+              | otherwise -> spend $ case expand s args of
+                  Just body -> go (w : seen) (steps - 1) body
+                  Nothing -> blockAt anchor WrongKinds
+      _ -> pure w
+    spend next = Check $ \p ->
+      if p.fuel <= 0
+        then let Check k = blockAt anchor WrongKinds in k p
+        else let Check k = next in k p {fuel = p.fuel - 1}
+
+-- | Whether two types are the same, as far as unfolding goes. Forms no
+-- sort can have are never the same.
+sameType :: Written -> Written -> Bool
+sameType a b = case (a.form, b.form) of
+  (Apply h as, Apply g bs) -> sameHead h g && all2 as bs
+  (ListOf x, ListOf y) -> sameType x y
+  (UnitOf, UnitOf) -> True
+  (TupleOf x y zs, TupleOf x' y' zs') -> all2 (x : y : zs) (x' : y' : zs')
+  (Arrow x y, Arrow x' y') -> sameType x x' && sameType y y'
+  _ -> False
+  where
+    all2 xs ys = length xs == length ys && and (zipWith sameType xs ys)
+    sameHead h g = case (headKey h, headKey g) of
+      (Left x, Left y) -> x == y
+      (Right x, Right y) -> x == y
+      _ -> False
+    headKey h = case h of
+      Source MkResolved {found = Found e} -> Left e
+      Interface e -> Left e
+      _ -> Right (headName h)
+
+-- | A synonym applied to arguments, unfolded once. Nothing on wrong
+-- kinds. See Note [Synonym unfolding].
+expand :: SynonymDecl -> [Written] -> Maybe Written
+expand s args
+  | length args < n = Nothing
+  | otherwise = do
+      body <- substitute (zip s.parameters args) s.rhs
+      case drop n args of
+        [] -> Just body
+        extra -> applyTo body extra
+  where
+    n = length s.parameters
+
+-- | A type applied to more arguments. Nothing on wrong kinds; a form no
+-- sort can have stays one. See Note [Synonym unfolding].
+applyTo :: Written -> [Written] -> Maybe Written
+applyTo a more = case a.form of
+  Apply h as -> Just a {form = Apply h (as ++ more)}
+  Unsupported xs -> Just a {form = Unsupported (xs ++ more)}
+  _ -> Nothing
+
+-- | Put arguments in place of parameters. Nothing on wrong kinds. See
+-- Note [Synonym unfolding].
+substitute :: [(Maybe SortVariable, Written)] -> Written -> Maybe Written
+substitute sub w = case w.form of
+  Apply (TypeVariable v) bs | Just a <- lookup v named -> do
+    bs' <- traverse go bs
+    case bs' of
+      [] -> Just a
+      _ -> applyTo a bs'
+  Apply h bs -> with (Apply h) bs
+  ListOf x -> (\x' -> w {form = ListOf x'}) <$> go x
+  UnitOf -> Just w
+  TupleOf a b cs ->
+    (\a' b' cs' -> w {form = TupleOf a' b' cs'}) <$> go a <*> go b <*> traverse go cs
+  Arrow a b -> (\a' b' -> w {form = Arrow a' b'}) <$> go a <*> go b
+  Forall xs -> with Forall xs
+  Context xs -> with Context xs
+  Unsupported xs -> with Unsupported xs
+  where
+    named = [(p, a) | (Just p, a) <- sub]
+    go = substitute sub
+    with f xs = (\ys -> w {form = f ys}) <$> traverse go xs
+
+-- | The top of a signature: @Macro (...)@.
+readTop :: Env -> Where -> Written -> Check MacroSort
+readTop env place w = andThen (unfold env anchor w) $ \u -> case u.form of
+  Forall _ -> bad HasForall
+  Context _ -> bad SignatureHasContext
+  Arrow _ _ -> bad MisplacedArrow
+  Apply h args -> case meaning env.known h of
+    SortHead MacroName -> case args of
+      [x] -> readMacroArgument env place anchor x
+      _ -> blockAt anchor WrongKinds
+    Declares _ Unavailable -> blockAt anchor (Unloadable (headName h))
+    MissingHead r -> blockAt anchor r
+    _ -> bad NotMacroForm
+  _ -> bad NotMacroForm
+  where
+    anchor = Anchor w
+    bad = notASort place anchor
+
+-- | The argument of @Macro@: parameters and result.
+readMacroArgument :: Env -> Where -> Anchor -> Written -> Check MacroSort
+readMacroArgument env place anchor x =
+  andThen (parts (anchorFor env anchor x) x) $ \ps -> case NonEmpty.reverse ps of
+    Part lastAnchor r :| before ->
+      MacroSort
+        <$> traverse (\p -> readSort env place p.anchor p.written) (reverse before)
+        <*> result lastAnchor r
+  where
+    -- Split at the arrows, after unfolding, on the right too.
+    parts an w = andThen (unfold env an w) $ \u -> case u.form of
+      Arrow a b ->
+        NonEmpty.cons (Part (anchorFor env an a) a) <$> parts (anchorFor env an b) b
+      _ -> pure (Part an u :| [])
+    result an r = case r.form of
+      Apply h [] | SortHead DeclsName <- meaning env.known h -> pure ReturnsDecls
+      _ -> Returns <$> readSort env place an r
+
+-- | A part of a @Macro (...)@ argument, between arrows.
+data Part = Part {anchor :: Anchor, written :: Written}
+
+-- | A sort. See Note [Reading sorts].
+readSort :: Env -> Where -> Anchor -> Written -> Check Sort
+readSort env place outer w
+  | env.depth > maxDepth = blockAt anchor WrongKinds
+  | otherwise = andThen (unfold env anchor w) $ \u -> case u.form of
+      Forall _ -> bad HasForall
+      Context _ -> bad SignatureHasContext
+      Arrow _ _ -> bad MisplacedArrow
+      Unsupported _ -> otherType
+      ListOf x -> List <$> sub x
+      UnitOf -> pure Unit
+      TupleOf a b cs -> Tuple <$> sub a <*> sub b <*> traverse sub cs
+      Apply h args -> case meaning env.known h of
+        VariableHead v
+          | null args -> pure (Variable v)
+          | otherwise -> otherType
+        SortHead s -> case (s, args) of
+          (LeafName l, []) -> pure (Leaf l)
+          (DeclsName, []) ->
+            failWith . SortMismatch $
+              MkSortMismatch {problem = DeclsNotAResult (anchorSpan anchor)}
+          (MacroName, [x]) -> Macro <$> readMacroArgument deeper place anchor x
+          (AnnotatedName, [a, b]) -> Annotated <$> sub a <*> sub b
+          _ -> blockAt anchor WrongKinds
+        BuiltinHead b -> case (b, args) of
+          (ListType, [x]) -> List <$> sub x
+          (UnitType, []) -> pure Unit
+          (TupleType n, a : b' : cs)
+            | length args == n -> Tuple <$> sub a <*> sub b' <*> traverse sub cs
+          _ -> blockAt anchor WrongKinds
+        Declares e d -> case d of
+          DataType t -> andThen (takesParameters env anchor t) $ \p ->
+            if not (null args) && not p
+              then blockAt anchor WrongKinds
+              else Shape e <$ shapeOf env anchor e
+          SourceOnly -> Shape e <$ shapeOf env anchor e
+          NotAType -> case anchor of
+            Anchor Written {form = Apply ah _}
+              | not (isVariable ah) -> bad (NotASort (headName ah))
+            _ -> otherType
+          Unavailable -> blockAt anchor (Unloadable (headName h))
+          -- Can't happen: unfold either unfolds a synonym at the head or
+          -- stops. Wrong kinds is the safe answer.
+          Synonym _ -> blockAt anchor WrongKinds
+        PromotedHead -> otherType
+        MissingHead r -> blockAt anchor r
+  where
+    anchor = anchorFor env outer w
+    deeper = env {depth = env.depth + 1}
+    sub = readSort deeper place anchor
+    bad = notASort place anchor
+    otherType = let Anchor a = anchor in bad (NotASortType (Shown a.shown))
+    isVariable ah = case ah of
+      TypeVariable _ -> True
+      _ -> False
+
+-- | Read a data type as a shape, once per signature. See
+-- Note [Reading sorts].
+shapeOf :: Env -> Anchor -> Entity -> Check ShapeDecl
+shapeOf env anchor e = Check $ \p ->
+  if Set.member e p.shapesRead
+    then (Readable ShapeDecl {name = e, tags = []}, p)
+    else let Check k = first in k p {shapesRead = Set.insert e p.shapesRead}
+  where
+    first = case Map.lookup e env.known.declared of
+      Just (DataType t) -> andThen (takesParameters env anchor t) $ \p ->
+        case [TypeParameters | p] ++ t.flaws of
+          problem : _ -> malformed problem
+          [] -> ShapeDecl e <$> traverse tag t.constructors
+      Just SourceOnly -> malformed ThroughSourceImport
+      -- Only data types and abstract types get here.
+      _ -> error "Macrame.Internal.Signature.shapeOf: not a data type"
+    tag c = Tag c.name <$> traverse (\f -> readSort env (InField e f) anchor f) c.fields
+    malformed problem =
+      failWith . MalformedShape $
+        MkMalformedShape {at = anchorSpan anchor, shape = Unqual e.occ, problem}
+
+-- | Whether a data type takes type parameters. A kind signature
+-- written in this module is unfolded first. See 'Parameters'.
+takesParameters :: Env -> Anchor -> DataDecl -> Check Bool
+takesParameters env anchor t = case t.parameters of
+  NoParameters -> pure False
+  HasParameters -> pure True
+  KindOf k -> (\u -> binders u || hasVariables k) <$> unfold env anchor k
+  where
+    binders u = case u.form of
+      Arrow _ _ -> True
+      Forall _ -> True
+      Context _ -> True
+      _ -> False
+    hasVariables w = case w.form of
+      Apply (TypeVariable _) _ -> True
+      Apply _ xs -> any hasVariables xs
+      ListOf x -> hasVariables x
+      UnitOf -> False
+      TupleOf a b cs -> any hasVariables (a : b : cs)
+      Arrow a b -> hasVariables a || hasVariables b
+      Forall xs -> any hasVariables xs
+      Context xs -> any hasVariables xs
+      Unsupported xs -> any hasVariables xs
+
+-- Modules
+
+-- | The macros of a module, read.
+data Macros = Macros
+  { ready :: [ReadyMacro],
+    suspended :: [SuspendedMacro],
+    -- | Every shape the ready macros reach.
+    shapes :: Map Entity ShapeDecl
+  }
+
+-- | A macro with no problem, and its sort.
+data ReadyMacro = ReadyMacro {definition :: Definition, sort :: MacroSort}
+
+-- | A macro left to GHC. See Note [Suspension].
+data SuspendedMacro = SuspendedMacro {name :: OccName, blockers :: NonEmpty Blocker}
+
+-- | What reading a module gives.
+data Reading = Reading
+  { -- | One scope per segment.
+    scopes :: NonEmpty Scope,
+    known :: Known,
+    macros :: Macros,
+    -- | The errors found while reading.
+    diagnostics :: [Diagnostic],
+    -- | The names written in signatures, and in the local declarations
+    -- they reach, to compare with GHC.
+    resolved :: [Resolved]
+  }
+
+-- | A macro with a signature, and the signature's type.
+data SignedMacro = SignedMacro
+  { group :: Group,
+    signature :: Signature,
+    written :: Written
+  }
+
+-- | What became of one macro.
+data Outcome
+  = Ready ReadyMacro
+  | Suspended SuspendedMacro
+  | -- | With the errors found while reading. The group's own errors
+    -- are reported elsewhere.
+    NotReady [Diagnostic]
+
+-- | Load the imports, resolve and read every signature, and check
+-- each macro against its signature.
+readModule :: HscEnv -> ModSummary -> HsModule GhcPs -> Collection -> Split -> IO Reading
+readModule env ms m collection split = do
+  imports <- loadImports env ms m
+  let scopes = staged ms.ms_mod split.parts imports
+      res n = resolveAt scopes (segmentOf split.splices (getLocA n)) n
+      here = ms.ms_mod
+      signed =
+        [ SignedMacro {group = g, signature = s, written = fromSigType res s.written}
+        | g <- collection.groups,
+          Just s <- [g.signature]
+        ]
+      roots = [e | sm <- signed, r <- sources sm.written, Found e <- [r.found]]
+      source = (\b -> lexemeToString b (len b)) <$> ms.ms_hspp_buf
+  gathered <-
+    gatherWith
+      (lookupEntity env)
+      (localDeclared here res collection.decls)
+      (emptyKnown here)
+      roots
+  let known = gathered {cyclic = markCycles here gathered.declared}
+      outcomes = map (outcome known source) signed
+      ready = [r | Ready r <- outcomes]
+  pure
+    Reading
+      { scopes,
+        known,
+        macros =
+          Macros
+            { ready,
+              suspended = [s | Suspended s <- outcomes],
+              shapes = reachedShapes known (map (.sort) ready)
+            },
+        diagnostics = concat [ds | NotReady ds <- outcomes],
+        resolved = recorded known (map (.written) signed)
+      }
+
+-- | What a local entity declares, from the module's declarations, for
+-- 'gatherWith'. Nothing for an entity of another module. A local name
+-- with no type declaration (a class's associated type, a @type data@
+-- constructor) declares no data type.
+localDeclared ::
+  Module -> (LocatedN RdrName -> Resolved) -> [LHsDecl GhcPs] -> Entity -> Maybe Declared
+localDeclared here res decls e
+  | e.home == here = Just (maybe NotAType fromSyntax (Map.lookup e.occ tycl))
+  | otherwise = Nothing
+  where
+    fromSyntax = declaredFromSyntax here res (Map.lookup e.occ kinds)
+    tycl =
+      Map.fromList
+        [(rdrNameOcc (unLoc (tyClDeclLName d)), d) | L _ (TyClD _ d) <- decls]
+    kinds =
+      Map.fromList
+        [ (rdrNameOcc (unLoc n), k)
+        | L _ (KindSigD _ (StandaloneKindSig _ n k)) <- decls
+        ]
+
+-- | Read one macro's signature and check the macro. The string is the
+-- module's source, for the text of bodies.
+outcome :: Known -> Maybe String -> SignedMacro -> Outcome
+outcome known source sm = case verdictOf known macro sm.written of
+  Blocked bs -> Suspended SuspendedMacro {name = sm.group.name, blockers = bs}
+  Unreadable ds -> NotReady (toList ds)
+  Readable ms -> case sm.group.status of
+    Broken _ -> NotReady []
+    Checked d -> case arityCheck d ms ++ kindCheck d ms of
+      [] -> Ready ReadyMacro {definition = d, sort = ms}
+      ds -> NotReady ds
+  where
+    macro = unLoc sm.signature.name
+    arityCheck d ms
+      | arity ms == d.arity = []
+      | otherwise =
+          [ MacroArityMismatch
+              MkMacroArityMismatch
+                { macro,
+                  problem =
+                    SignatureDiffers
+                      MkSignatureDiffers
+                        { signature = sm.signature.at,
+                          parameters = arity ms,
+                          clause = ClauseArity {at = first.at, patterns = d.arity}
+                        }
+                }
+          ]
+      where
+        first = NonEmpty.head d.equations
+    kindCheck d ms
+      | fits d.kind ms.result = []
+      | otherwise =
+          [ SortMismatch
+              MkSortMismatch
+                { problem =
+                    Mismatch
+                      MkMismatch
+                        { at = bodySpan body,
+                          place = InClauseBody macro,
+                          expected = Shown (pprResult ms.result),
+                          found = bodyFound d.kind (codeText source body)
+                        }
+                }
+          ]
+      where
+        body = (NonEmpty.head d.equations).body
+    fits k r = case (k, r) of
+      (DeclarationsBody, ReturnsDecls) -> True
+      (TypeBody, Returns (Leaf TySort)) -> True
+      (ExpressionBody, Returns _) -> True
+      _ -> False
+
+bodySpan :: Body -> SrcSpan
+bodySpan b = case b of
+  ExprBody e -> getLocA e
+  DeclsBody s _ -> s
+  TyBody s _ -> s
+
+-- | The text of a body for a message: its source on one line, cut
+-- after 40 characters. Without the source, GHC's printing of it.
+codeText :: Maybe String -> Body -> String
+codeText source b = cut (unwords (words raw))
+  where
+    raw = fromMaybe printed (sourceText source (bodySpan b))
+    printed = case b of
+      ExprBody e -> showPprUnsafe e
+      DeclsBody _ ds -> showPprUnsafe ds
+      TyBody _ t -> showPprUnsafe t
+    cut t
+      | length t > 40 = take 40 t ++ "..."
+      | otherwise = t
+
+-- | The shapes that some sorts reach, read.
+reachedShapes :: Known -> [MacroSort] -> Map Entity ShapeDecl
+reachedShapes known = go Map.empty . concatMap macroShapes
+  where
+    go acc es = case es of
+      [] -> acc
+      e : rest
+        | Map.member e acc -> go acc rest
+        | otherwise -> case readShape known Nothing e of
+            Readable d -> go (Map.insert e d acc) (rest ++ concatMap fieldShapes d.tags)
+            _ -> go acc rest
+    fieldShapes t = concatMap shapesIn t.fields
+    macroShapes ms =
+      concatMap shapesIn ms.parameters ++ case ms.result of
+        Returns s -> shapesIn s
+        ReturnsDecls -> []
+    shapesIn s = case s of
+      Shape e -> [e]
+      List x -> shapesIn x
+      Tuple a b cs -> concatMap shapesIn (a : b : cs)
+      Annotated a b -> shapesIn a ++ shapesIn b
+      Macro ms -> macroShapes ms
+      _ -> []
+
+-- | The names to compare with GHC: those written as unqualified or
+-- qualified names in the signatures and in the local declarations
+-- they reach. One per position.
+recorded :: Known -> [Written] -> [Resolved]
+recorded known ws =
+  uniqueNames [r | r <- concatMap sources (ws ++ local), plain r.name]
+  where
+    local =
+      concat [writtenIn d | (e, d) <- Map.toList known.declared, e.home == known.here]
+    plain r = case r of
+      Unqual _ -> True
+      Qual _ _ -> True
+      _ -> False
+
+-- | An imported macro's sort, and what was learned reading it.
+data Imported = Imported {known :: Known, verdict :: Verdict MacroSort}
+
+-- | The sort of an imported macro, from the type of its stub. Its
+-- outer foralls are dropped: their variables are the sort variables.
+-- A verdict that is not 'Readable' means the value is not a real
+-- macro. See Note [Reading sorts].
+importedMacroSort :: HscEnv -> Known -> Entity -> IO Imported
+importedMacroSort env known e = do
+  name <- lookupNameCache env.hsc_NC e.home e.occ
+  r <- lookupGlobal_maybe env name
+  pure $ case r of
+    Succeeded (AnId i) ->
+      let c = fromCoreType (dropForalls (idType i))
+          known' = (seed known c.met).known
+       in Imported {known = known', verdict = readMacroSort known' macro c.written}
+    _ -> Imported {known, verdict = Blocked (Blocker Nothing (Unloadable macro) :| [])}
+  where
+    macro = Unqual e.occ
+    dropForalls t = case t of
+      ForAllTy (Bndr _ flag) body | isInvisibleForAllTyFlag flag -> dropForalls body
+      _ -> t

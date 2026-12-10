@@ -17,12 +17,17 @@ module Macrame.Internal.Resolve
 
     -- * Resolving
     Resolved (..),
+    Fallback (..),
     resolveAt,
+    uniqueNames,
     resolveAll,
 
     -- * Checking with GHC
     lookupGhc,
     compareWith,
+    Answers (..),
+    Judged (..),
+    judgeNames,
     classify,
   )
 where
@@ -30,6 +35,7 @@ where
 import Data.Data (Data, gmapQ)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
+import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, listToMaybe, mapMaybe)
 import Data.Set qualified as Set
 import Data.Typeable (cast)
@@ -297,17 +303,42 @@ data Resolved = MkResolved
     -- | The segment whose scope answered. A name in a macro clause has
     -- the segment of the macro's signature.
     segment :: Segment,
-    found :: Resolution
+    found :: Resolution,
+    -- | The same spelling in the data namespace, for a type name the
+    -- plugin did not find. See Note [Fallback spellings].
+    fallback :: Maybe Fallback
   }
 
--- | Resolve a name in the scope of a segment.
+-- | A type name looked up again as a data constructor.
+data Fallback = Fallback {name :: RdrName, found :: Resolution}
+
+-- | Resolve a name in the scope of a segment. No fallback.
 resolveAt :: NonEmpty Scope -> Segment -> LocatedN RdrName -> Resolved
 resolveAt scopes seg@(Segment k) (L l r) =
-  MkResolved {name = r, at = locA l, segment = seg, found = resolve here r}
+  MkResolved
+    { name = r,
+      at = locA l,
+      segment = seg,
+      found = resolve here r,
+      fallback = Nothing
+    }
   where
     here = case drop (k - 1) (NonEmpty.toList scopes) of
       s : _ -> s
       [] -> NonEmpty.last scopes
+
+-- | One name per position and spelling, the first one kept: the one
+-- with a fallback, when it comes first.
+uniqueNames :: [Resolved] -> [Resolved]
+uniqueNames = go Map.empty
+  where
+    -- The spans seen for each name. SrcSpan has no Ord, but one name
+    -- is written at few places.
+    go seen rs = case rs of
+      [] -> []
+      r : rest
+        | r.at `elem` Map.findWithDefault [] r.name seen -> go seen rest
+        | otherwise -> r : go (Map.insertWith (++) r.name [r.at] seen) rest
 
 -- | For tests: every qualified or uppercase name the module refers to,
 -- names in macro clauses included. Definitions, binders, import and
@@ -353,15 +384,51 @@ lookupGhc env r =
           }
       _ -> SameNameSpace
 
+{- Note [Fallback spellings]
+
+A type name in a signature that the plugin can't find may still be a
+data constructor, promoted to a type (DataKinds). So the plugin also
+looks up the same spelling in the data namespace, and keeps the answer
+as the name's fallback. Only a spelling that could be a constructor
+gets one: an uppercase name, or an operator that starts with a colon.
+
+After renaming, the type spelling is compared first, as for any name.
+The fallback is compared only when GHC misses the type spelling too.
+So a written name gets at most one message.
+-}
+
 -- | Compare the plugin's answer with GHC's. See
--- Note [Checking with GHC].
+-- Note [Checking with GHC] and Note [Fallback spellings].
 compareWith :: ModuleName -> GlobalRdrEnv -> Resolved -> Maybe Diagnostic
-compareWith m env r =
-  mismatch <$> classify (entities r.found) (entities (lookupGhc env r.name))
+compareWith m env r = mismatch <$> judgeNames typeAnswers dataAnswers
   where
-    mismatch p =
+    typeAnswers =
+      Answers {plugin = entities r.found, ghc = entities (lookupGhc env r.name)}
+    dataAnswers =
+      (\f -> Answers {plugin = entities f.found, ghc = entities (lookupGhc env f.name)})
+        <$> r.fallback
+    mismatch j = case j of
+      AboutType p -> problem r.name p
+      AboutFallback p -> problem (maybe r.name (.name) r.fallback) p
+    problem n p =
       ResolutionMismatch
-        MkResolutionMismatch {at = r.at, name = r.name, inModule = m, problem = p}
+        MkResolutionMismatch {at = r.at, name = n, inModule = m, problem = p}
+
+-- | What the plugin and GHC found for one spelling.
+data Answers = Answers {plugin :: [Entity], ghc :: [Entity]}
+
+-- | A difference, and which spelling it is about.
+data Judged
+  = AboutType ResolutionProblem
+  | -- | About the fallback spelling, the data constructor.
+    AboutFallback ResolutionProblem
+
+-- | Judge a name from the answers for its spelling, and for its
+-- fallback spelling if it has one. See Note [Fallback spellings].
+judgeNames :: Answers -> Maybe Answers -> Maybe Judged
+judgeNames t fallback = case (t.ghc, fallback) of
+  ([], Just d) -> AboutFallback <$> classify d.plugin d.ghc
+  _ -> AboutType <$> classify t.plugin t.ghc
 
 -- | How the plugin's entities and GHC's differ, if they do. See
 -- Note [Checking with GHC].

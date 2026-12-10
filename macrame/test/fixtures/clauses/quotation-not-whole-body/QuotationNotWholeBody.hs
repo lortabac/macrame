@@ -8,7 +8,7 @@ e1 :: Macro (Expr -> Expr)
 e2 :: Macro (Expr -> Expr)
 e3 :: Macro (Expr -> Expr)
 e4 :: Macro (Expr -> Expr)
-d1 :: Macro Decls
+d1 :: Macro Expr
 t1 :: Macro Ty
 d2 :: Macro Decls
 w1 :: Macro Expr

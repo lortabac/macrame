@@ -1,0 +1,8 @@
+MalformedShapeStrictness.hs:11:18: error:
+    [Macrame] 'Strict' cannot be a shape: it has strictness marks
+
+MalformedShapeStrictness.hs:14:16: error:
+    [Macrame] 'Lazy' cannot be a shape: it has strictness marks
+
+MalformedShapeStrictness.hs:17:20: error:
+    [Macrame] 'Unpacked' cannot be a shape: it has strictness marks

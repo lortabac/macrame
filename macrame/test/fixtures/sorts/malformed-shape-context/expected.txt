@@ -1,0 +1,2 @@
+MalformedShapeContext.hs:6:16: error:
+    [Macrame] 'Desc' cannot be a shape: it has a context

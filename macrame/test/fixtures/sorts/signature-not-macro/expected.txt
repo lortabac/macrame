@@ -1,0 +1,11 @@
+SignatureNotMacro.hs:9:11: error:
+    [Macrame] The signature of 'answer' must have the form 'Macro (...)'
+
+SignatureNotMacro.hs:12:9: error:
+    [Macrame] The signature of 'list' must have the form 'Macro (...)'
+
+SignatureNotMacro.hs:15:8: error:
+    [Macrame] The signature of 'int' must have the form 'Macro (...)'
+
+SignatureNotMacro.hs:18:9: error:
+    [Macrame] The signature of 'user' must have the form 'Macro (...)'

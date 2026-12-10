@@ -9,14 +9,24 @@ module Spec.Unit
   )
 where
 
+import Control.Exception (evaluate)
+import Data.Functor.Identity (runIdentity)
+import Data.IORef (newIORef, readIORef)
 import Data.List (isInfixOf, nub, sort)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
+import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
-import GHC.Data.FastString (fsLit)
+import GHC.Data.FastString (LexicalFastString (..), fsLit)
 import GHC.Driver.Plugins (Plugin)
-import GHC.Hs (HsModule (..), ImportDecl (..))
-import GHC.Parser.Annotation (noLocA)
+import GHC.Hs
+  ( GhcPs,
+    HsDecl (..),
+    HsModule (..),
+    ImportDecl (..),
+    Sig (..),
+  )
+import GHC.Parser.Annotation (LocatedN, noLocA)
 import GHC.Types.Name.Occurrence
   ( OccName,
     mkDataOcc,
@@ -27,7 +37,7 @@ import GHC.Types.Name.Occurrence
     occNameString,
   )
 import GHC.Types.Name.Reader (RdrName (..), mkRdrQual, mkRdrUnqual)
-import GHC.Types.SrcLoc (mkSrcLoc, mkSrcSpan, noSrcSpan, unLoc)
+import GHC.Types.SrcLoc (GenLocated (..), mkSrcLoc, mkSrcSpan, noSrcSpan, unLoc)
 import GHC.Unit.Module
   ( Module,
     mkModule,
@@ -36,13 +46,33 @@ import GHC.Unit.Module
     moduleNameString,
     stringToUnit,
   )
+import GHC.Utils.Outputable (SDoc, defaultSDocContext, showSDocOneLine)
+import GHC.Utils.Outputable qualified as Outputable
 import Macrame (plugin)
+import Macrame.Internal.Declared
+  ( Constructor (..),
+    DataDecl (..),
+    Declared (..),
+    Form (..),
+    Head (..),
+    Lookup (..),
+    Parameters (..),
+    SynonymDecl (..),
+    Written (..),
+    fromSigType,
+  )
 import Macrame.Internal.Diagnostic
   ( Control (..),
     Diagnostic (..),
     Level (..),
     LocalBinder (..),
+    MalformedShape (..),
+    MalformedSignature (..),
     ResolutionProblem (..),
+    ShapeProblem (..),
+    SignatureProblem (..),
+    SortMismatch (..),
+    SortProblem (DeclsNotAResult),
     UnusedMacroLocal (..),
     level,
   )
@@ -60,7 +90,19 @@ import Macrame.Internal.Options
     parseOptions,
   )
 import Macrame.Internal.Report (wanted)
-import Macrame.Internal.Resolve (Segment (..), Split (..), classify, segmentOf, segments)
+import Macrame.Internal.Resolve
+  ( Answers (..),
+    Fallback (..),
+    Judged (..),
+    Resolved (..),
+    Segment (..),
+    Split (..),
+    classify,
+    judgeNames,
+    resolveAt,
+    segmentOf,
+    segments,
+  )
 import Macrame.Internal.Scope
   ( Avail (..),
     Bundle (..),
@@ -80,15 +122,39 @@ import Macrame.Internal.Scope
     staged,
     withImplicitPrelude,
   )
-import Macrame.Internal.Stub (stub)
+import Macrame.Internal.Signature
+  ( BlockReason (..),
+    Blocker (..),
+    Known (..),
+    emptyKnown,
+    gatherWith,
+    localDeclared,
+    markCycles,
+    recorded,
+    sources,
+    verdictOf,
+  )
+import Macrame.Internal.Signature qualified as Signature
+import Macrame.Internal.Sort
+  ( Leaf (..),
+    MacroSort (..),
+    Result (..),
+    Sort (..),
+    SortVariable (..),
+    pprMacroSort,
+    pprSort,
+  )
+import Macrame.Internal.Stub (sortsModule, stub)
 import Spec.Diff (DiffLine (..), diff)
 import Spec.Fixture (Fixture (..), loadFixture)
 import Spec.Golden (Outcome (..), judge)
 import Spec.Parse (parseModuleText)
+import Spec.Plugins (Agree (..), Agreement (..), agreePlugin, noAgree)
 import Spec.Samples (nameOf, samples, warningPlugin)
 import Spec.Session (Captured (..), Toolchain (..), compileWith, showSessionError)
 import System.Directory (removePathForcibly)
 import System.FilePath ((</>))
+import System.Timeout (timeout)
 
 -- | The result of a test.
 data Verdict
@@ -164,7 +230,21 @@ tests tc root buildRoot =
     ++ importTests
     ++ resolveTests
     ++ syntaxTests tc
+    ++ sortTests
+    ++ readerTests tc
+    ++ recordedTests tc
+    ++ judgeTests
+    ++ performanceTests tc
+    ++ [agreement]
   where
+    agreement = Test "agreement: sorts from syntax equal sorts from interfaces" $ do
+      ref <- newIORef noAgree
+      v <- withFixture (agreePlugin ref) "sorts/agree" "agree" [] $ \_ c ->
+        if null c.diagnostics then Passed else FailedWith (unlines c.diagnostics)
+      a <- readIORef ref
+      pure $ case v of
+        Passed -> agreed a.agreements
+        failed -> failed
     pureTest n ok = Test n (pure (if ok then Passed else FailedWith "failed"))
     calls n c
       | c.parsedModules == n = Passed
@@ -787,3 +867,562 @@ stagedText =
       "",
       "after = 2"
     ]
+
+-- Sorts
+
+-- | Rendering of sorts.
+sortTests :: [Test]
+sortTests =
+  [ renders "a leaf" (Leaf ExprSort) "Expr",
+    renders "a nested list" (List (List (Leaf TySort))) "[[Ty]]",
+    renders "a tuple" (Tuple (Leaf ExprSort) (Leaf TySort) []) "(Expr, Ty)",
+    renders "unit" Unit "()",
+    renders "an annotated sort" (Annotated var' ty') "Var ::: Ty",
+    renders
+      "nested on the left"
+      (Annotated (Annotated var' ty') ty')
+      "(Var ::: Ty) ::: Ty",
+    renders "a macro with no parameters" (macroOf [] (Returns expr')) "Macro Expr",
+    renders "a list result" (macroOf [] (Returns (List expr'))) "Macro [Expr]",
+    renders
+      "an annotated result"
+      (macroOf [] (Returns (Annotated var' ty')))
+      "Macro (Var ::: Ty)",
+    renders
+      "two parameters"
+      (macroOf [expr', ty'] (Returns expr'))
+      "Macro (Expr -> Ty -> Expr)",
+    renders "a Decls result" (macroOf [var'] ReturnsDecls) "Macro (Var -> Decls)",
+    renders
+      "nested macros"
+      (macroOf [macroOf [expr'] ReturnsDecls] ReturnsDecls)
+      "Macro (Macro (Expr -> Decls) -> Decls)",
+    renders "a shape" (Shape (Entity modA (mkTcOcc "RecordDesc"))) "RecordDesc",
+    renders
+      "sort variables"
+      (macroOf [a, macroOf [a] (Returns b)] (Returns b))
+      "Macro (a -> Macro (a -> b) -> b)"
+  ]
+  where
+    renders n x want =
+      Test ("sort: " ++ n) . pure $
+        let got = oneLine (pprSort x)
+         in if got == want then Passed else FailedWith ("got " ++ got)
+    macroOf ps r = Macro MacroSort {parameters = ps, result = r}
+    expr' = Leaf ExprSort
+    ty' = Leaf TySort
+    var' = Leaf VarSort
+    a = Variable (SortVariable (LexicalFastString (fsLit "a")))
+    b = Variable (SortVariable (LexicalFastString (fsLit "b")))
+
+oneLine :: SDoc -> String
+oneLine = showSDocOneLine defaultSDocContext
+
+-- | Tests of the reader, on signatures parsed from snippets. Imports
+-- are made by hand: see 'libraries'.
+readerTests :: Toolchain -> [Test]
+readerTests tc =
+  [ readsAs "every leaf" [] "Macro (Expr -> Ty -> Var -> Con -> Str -> Expr)" AsWritten,
+    readsAs "a Decls result" [] "Macro (Expr -> Decls)" AsWritten,
+    readsAs "lists, tuples, unit" [] "Macro ([Expr] -> (Expr, Var) -> () -> [[Ty]])" $
+      AsWritten,
+    readsAs "annotated" [] "Macro (Var ::: Ty -> (Var ::: Ty) ::: Ty)" AsWritten,
+    readsAs "nested macros" [] "Macro (Macro (Expr -> Decls) -> Macro Ty -> Decls)" $
+      AsWritten,
+    readsAs "sort variables" [] "Macro (a -> Macro (a -> b) -> b)" AsWritten,
+    readsAs "prefix built-ins" [] "Macro ([] Expr -> (,) Expr Ty -> Expr)" $
+      Gives "Macro ([Expr] -> (Expr, Ty) -> Expr)",
+    readsAs "a local shape" ["data Desc = Desc Con [Expr]"] "Macro (Desc -> Expr)" $
+      AsWritten,
+    readsAs "an imported shape" [] "Macro (Point -> Expr)" AsWritten,
+    readsAs "a recursive shape" ["data Tree = Leaf Var | Node [Tree]"] "Macro Tree" $
+      AsWritten,
+    readsAs "a constructor declared infix" ["data P = Var `Pair` Var"] "Macro P" $
+      AsWritten,
+    readsAs "a synonym" ["type E = Expr"] "Macro E" (Gives "Macro Expr"),
+    readsAs "a synonym with parameters" ["type Two a = (a, a)"] "Macro (Two Expr)" $
+      Gives "Macro (Expr, Expr)",
+    readsAs "an unused parameter" ["type Ignore x = Expr"] "Macro (Ignore Ty)" $
+      Gives "Macro Expr",
+    readsAs "a bare Macro" ["type M = Macro"] "M Expr" (Gives "Macro Expr"),
+    readsAs "an arrow result" ["type R = Expr -> Expr"] "Macro (Ty -> R)" $
+      Gives "Macro (Ty -> Expr -> Expr)",
+    readsAs "a poly-kinded local synonym" ["type First a b = a"] "Macro (First Expr Ty)" $
+      Gives "Macro Expr",
+    readsAs "a poly-kinded imported synonym" [] "Macro (Const Point)" $
+      Gives "Macro Expr",
+    readsAs
+      "nested synonyms"
+      ["type Two a = (a, a)", "type Id a = a"]
+      "Macro (Two (Two Expr) -> Id (Id Expr))"
+      (Gives "Macro (((Expr, Expr), (Expr, Expr)) -> Expr)"),
+    readsAs "a parameter applied" ["type Apply f = f Expr"] "Macro (Apply [])" $
+      Gives "Macro [Expr]",
+    readsAs
+      "an unsaturated synonym as an argument"
+      ["type Apply f = f Expr", "type Two a = (a, a)"]
+      "Macro (Apply Two)"
+      (Gives "Macro (Expr, Expr)"),
+    readsAs "an unsaturated synonym as a sort" ["type Two a = (a, a)"] "Macro Two" $
+      Gives "blocked: WrongKinds",
+    readsAs "a cycle of synonyms" ["type A = B", "type B = A"] "Macro A" $
+      Gives "blocked: SynonymCycle",
+    readsAs
+      "a wildcard binder"
+      ["type W _ = Expr"]
+      "Macro (W Ty)"
+      (if tc.ghcMajor == "9.10" then NoParse else Gives "Macro Expr"),
+    readsAs "Decls as a parameter" [] "Macro (Decls -> Expr)" (Gives declsHere),
+    readsAs "Decls in a list" [] "Macro [Decls]" (Gives declsHere),
+    readsAs "Decls in a shape field" ["data D = D Decls"] "Macro D" (Gives declsHere),
+    readsAs "Decls through a synonym" ["type D = Decls"] "Macro (D -> Expr)" $
+      Gives declsHere,
+    readsAs "Decls as a result through a synonym" ["type D = Decls"] "Macro (Expr -> D)" $
+      Gives "Macro (Expr -> Decls)",
+    readsAs "a context" [] "Show a => Macro a" $
+      Gives "MalformedSignature SignatureHasContext",
+    readsAs "a forall" [] "forall a. Macro a" (Gives "MalformedSignature HasForall"),
+    readsAs "a nested forall" [] "Macro ((forall a. a) -> Expr)" $
+      Gives "MalformedSignature HasForall",
+    readsAs "an arrow parameter" [] "Macro ((Expr -> Expr) -> Expr)" $
+      Gives "MalformedSignature MisplacedArrow",
+    readsAs "an arrow at the top" [] "Expr -> Expr" $
+      Gives "MalformedSignature MisplacedArrow",
+    readsAs "Int at the top" [] "Int" (Gives notMacro),
+    readsAs "Expr at the top" [] "Expr" (Gives notMacro),
+    readsAs "a constructor at the top" ["data R = Record Expr"] "Record" (Gives notMacro),
+    readsAs "a variable applied" [] "Macro (a Expr)" (Gives otherType),
+    readsAs "a promoted constructor" ["data R = Record Expr"] "Macro (Record -> Expr)" $
+      Gives otherType,
+    readsAs
+      "a promoted constructor in a dropped argument"
+      ["type Ignore x = Expr", "data R = Record Expr"]
+      "Macro (Ignore Record)"
+      (Gives "Macro Expr"),
+    readsAs "a type literal" [] "Macro \"text\"" (Gives otherType),
+    readsAs "a class" [] "Macro Show" (Gives "MalformedSignature NotASort"),
+    readsAs "a family" [] "Macro (Fam Expr)" (Gives "MalformedSignature NotASort"),
+    readsAs "type parameters" ["data P a = P a"] "Macro (P Expr)" $
+      Gives (shape "TypeParameters"),
+    readsAs "a context on a type" ["data Show Int => C = C Expr"] "Macro C" $
+      Gives (shape "HasContext"),
+    readsAs "a GADT" ["data G where G :: Expr -> G"] "Macro G" $
+      Gives (shape "GadtConstructor"),
+    readsAs "an existential" ["data X = forall a. X a"] "Macro X" $
+      Gives (shape "ExistentialConstructor"),
+    readsAs "a record" ["data R = R {r :: Expr}"] "Macro R" $
+      Gives (shape "RecordSyntax"),
+    readsAs "an operator" ["data O = Var :+ Var"] "Macro O" $
+      Gives (shape "OperatorConstructor"),
+    readsAs "a strictness mark" ["data S = S !Expr"] "Macro S" $
+      Gives (shape "StrictnessMarks"),
+    readsAs "the first flaw" ["data F a = F {f :: !a} | a :+ a"] "Macro (F Expr)" $
+      Gives (shape "TypeParameters"),
+    readsAs "record before operator" ["data F = F {f :: Expr} | Var :+ Var"] "Macro F" $
+      Gives (shape "RecordSyntax"),
+    readsAs "a field that is not a sort" [] "Macro Int" (Gives (shape "FieldNotASort")),
+    readsAs "a bad shape once" [] "Macro (Int -> Int -> Expr)" $
+      Gives (shape "FieldNotASort"),
+    readsAs "an abstract type" [] "Macro Abstract" (Gives (shape "ThroughSourceImport")),
+    readsAs "a name not in scope" [] "Macro Exprr" (Gives "blocked: NameNotInScope"),
+    readsAs "an ambiguous name" [] "Macro Amb" (Gives "blocked: NameAmbiguous"),
+    readsAs "a name not in scope in a shape" ["data D = D Feild"] "Macro D" $
+      Gives "blocked: NameNotInScope",
+    readsAs
+      "a name not in scope in a dropped argument"
+      ["type Ignore x = Expr"]
+      "Macro (Ignore Bad)"
+      $ Gives "blocked: NameNotInScope",
+    readsAs "wrong kinds" [] "Macro Expr Expr" (Gives "blocked: WrongKinds"),
+    readsAs "a type that does not load" [] "Macro Gone" (Gives "blocked: Unloadable"),
+    readsAs "blocked wins over unreadable" ["type Two a = (a, a)"] "Macro (Show -> Two)" $
+      Gives "blocked: WrongKinds",
+    readsAs "a synonym applied to itself" ["type Ap f = f f"] "Macro (Ap Ap)" $
+      Gives "blocked: WrongKinds",
+    readsAs "a synonym that grows" ["type Ap f = [f f]"] "Macro (Ap Ap)" $
+      Gives "blocked: WrongKinds",
+    readsAs "a parameter given a list" ["type Ap f = f Expr"] "Macro (Ap [Expr])" $
+      Gives "blocked: WrongKinds",
+    readsAs "a parameter given unit" ["type Ap f = f Expr"] "Macro (Ap ())" $
+      Gives "blocked: WrongKinds",
+    readsAs
+      "a cycle through a kind signature"
+      ["type A = (B :: Expr)", "type B = A"]
+      "Macro A"
+      (Gives "blocked: SynonymCycle"),
+    readsAs "a name not in scope in a kind" [] "Macro ((Exprr :: Expr) -> Expr)" $
+      Gives "blocked: NameNotInScope",
+    readsAs "a name not in scope in a context" [] "Show Exprr => Macro Expr" $
+      Gives "blocked: NameNotInScope",
+    readsAs "an empty record" ["data R = R {}"] "Macro R" AsWritten,
+    readsAs "an empty forall" ["data F = forall. F Expr"] "Macro F" AsWritten,
+    readsAs "an empty context" ["data C = () => C Expr"] "Macro C" AsWritten,
+    readsAs "a kind with no arrow" ["data K :: Expr"] "Macro K" AsWritten,
+    readsAs "a kind with an arrow" ["data K :: Expr -> Expr"] "Macro K" $
+      Gives (shape "TypeParameters"),
+    readsAs "a parameter given a kind" ["type Ap f = f Expr"] "Macro (Ap ([] :: Expr))" $
+      Gives otherType,
+    readsAs "a kind given an argument" ["type L = ([] :: Expr)"] "Macro (L Expr)" $
+      Gives otherType,
+    readsAs "a kind synonym with an arrow" kindArrow "Macro (G Expr)" $
+      Gives (shape "TypeParameters"),
+    readsAs "a kind synonym with an arrow, no argument" kindArrow "Macro G" $
+      Gives (shape "TypeParameters"),
+    readsAs "a kind synonym with no arrow" ["type K = Expr", "data H :: K"] "Macro H" $
+      AsWritten,
+    readsAs "a standalone forall" ["type V :: forall k. Expr", "data V = V"] "Macro V" $
+      Gives (shape "TypeParameters"),
+    readsAs "a standalone kind" ["type W :: Expr", "data W = W"] "Macro W" AsWritten,
+    readsAs "pairs nested deep" ["type P a = (a, a)"] ("Macro (" ++ nested 14 ++ ")") $
+      Gives ("Macro " ++ pairs 14),
+    readsAs
+      "a bad shape met second, in a cycle"
+      ["data A = A B", "data B = B A Bad", "data Bad = Bad {x :: Expr}"]
+      "Macro (A -> B -> Expr)"
+      (Gives (shape "RecordSyntax"))
+  ]
+  where
+    declsHere = "SortMismatch DeclsNotAResult"
+    notMacro = "MalformedSignature NotMacroForm"
+    otherType = "MalformedSignature NotASortType"
+    shape p = "MalformedShape " ++ p
+    kindArrow = ["type K = Expr -> Expr", "data G :: K"]
+    -- P (P (... Expr)), n deep, and what it reads as.
+    nested n
+      | n <= (0 :: Int) = "Expr"
+      | otherwise = "P (" ++ nested (n - 1) ++ ")"
+    pairs n
+      | n <= (0 :: Int) = "Expr"
+      | otherwise = let p = pairs (n - 1) in "(" ++ p ++ ", " ++ p ++ ")"
+    -- Read the signature m :: sig after the declarations.
+    readsAs n decls sig want = Test ("reader: " ++ n) $ do
+      parsed <- parseModuleText tc readerExtensions (snippet decls ("m :: " ++ sig))
+      case (parsed, want) of
+        (Nothing, NoParse) -> pure Passed
+        (Nothing, _) -> pure (FailedWith "does not parse")
+        (Just _, NoParse) -> pure (FailedWith "parses")
+        (Just m, _) -> do
+          got <- within readLimit (readSnippet m)
+          let expected = case want of
+                Gives w -> w
+                _ -> sig
+          pure $ case got of
+            Nothing -> FailedWith "took too long"
+            Just g
+              | g == expected -> Passed
+              | otherwise -> FailedWith ("got " ++ g)
+
+-- | How long reading one snippet may take, in microseconds. Far more
+-- than any needs: a reader that loops or blows up fails, not hangs.
+readLimit :: Int
+readLimit = 2000000
+
+-- | A string, fully computed within a time limit (microseconds).
+within :: Int -> String -> IO (Maybe String)
+within limit str = timeout limit (evaluate (length str `seq` str))
+
+-- | Tests that reading stays fast: shapes that all refer to each other,
+-- and a synonym that unfolds to itself.
+performanceTests :: Toolchain -> [Test]
+performanceTests tc =
+  [ Test "reader: many shapes that refer to each other" $ do
+      let text = snippet shapes "m :: Macro (S1 -> Expr)"
+      parsed <- parseModuleText tc readerExtensions text
+      case parsed of
+        Nothing -> pure (FailedWith "does not parse")
+        Just m -> do
+          got <- within readLimit (readSnippet m)
+          pure $ case got of
+            Nothing -> FailedWith "took too long"
+            Just "Macro (S1 -> Expr)" -> Passed
+            Just g -> FailedWith ("got " ++ g)
+  ]
+  where
+    -- Twelve shapes, each with two fields of every other one.
+    count = 12 :: Int
+    name i = "S" ++ show i
+    shapes =
+      [ "data " ++ name i ++ " = " ++ name i ++ concatMap fields (others i)
+      | i <- [1 .. count]
+      ]
+    others i = filter (/= i) [1 .. count]
+    fields j = " " ++ name j ++ " " ++ name j
+
+-- | What a reader test expects.
+data Expect
+  = -- | The sort, rendered as written.
+    AsWritten
+  | -- | This text: a rendered sort, or what went wrong.
+    Gives String
+  | -- | The snippet doesn't parse.
+    NoParse
+
+readerExtensions :: [String]
+readerExtensions =
+  [ "DataKinds",
+    "GADTs",
+    "ExistentialQuantification",
+    "DatatypeContexts",
+    "RankNTypes",
+    "TypeAbstractions",
+    "LiberalTypeSynonyms"
+  ]
+
+snippet :: [String] -> String -> String
+snippet decls sig = unlines (["module Local where"] ++ decls ++ [sig])
+
+-- | The resolver of a snippet: its definitions and the hand-made
+-- imports.
+snippetResolver :: HsModule GhcPs -> LocatedN RdrName -> Resolved
+snippetResolver m = resolveAt (scope modLocal m.hsmodDecls libraries :| []) (Segment 1)
+
+-- | What the reader knows for a snippet: what its own declarations
+-- reach, and the hand-made imported ones.
+snippetKnown :: HsModule GhcPs -> [Written] -> Known
+snippetKnown m ws = known {cyclic = markCycles modLocal known.declared}
+  where
+    res = snippetResolver m
+    local = localDeclared modLocal res m.hsmodDecls
+    -- Lib's declarations are known from the start, as interfaces would
+    -- give them.
+    start = (emptyKnown modLocal) {declared = libDeclared}
+    known =
+      runIdentity
+        ( gatherWith
+            (\_ -> pure Lookup {declares = Unavailable, met = []})
+            local
+            start
+            [e | r <- concatMap sources ws, Found e <- [r.found]]
+        )
+
+-- | The written type of the snippet's signature, if it has one.
+snippetSignature :: HsModule GhcPs -> Maybe Written
+snippetSignature m =
+  case [t | L _ (SigD _ (TypeSig _ _ t)) <- m.hsmodDecls] of
+    t : _ -> Just (fromSigType (snippetResolver m) t)
+    [] -> Nothing
+
+-- | The verdict on the snippet's signature, as text.
+readSnippet :: HsModule GhcPs -> String
+readSnippet m = case snippetSignature m of
+  Just w -> describeVerdict (verdictOf (snippetKnown m [w]) (var "m") w)
+  Nothing -> "no signature"
+
+-- | A verdict as text: the sort, or what went wrong.
+describeVerdict :: Signature.Verdict MacroSort -> String
+describeVerdict v = case v of
+  Signature.Readable s -> oneLine (pprMacroSort s)
+  Signature.Blocked bs ->
+    "blocked: " ++ unwords (map (reason . (.reason)) (NonEmpty.toList bs))
+  Signature.Unreadable ds -> unwords (map diagnostic (NonEmpty.toList ds))
+  where
+    reason r = case r of
+      NameNotInScope _ -> "NameNotInScope"
+      NameAmbiguous _ _ -> "NameAmbiguous"
+      WrongKinds -> "WrongKinds"
+      SynonymCycle _ -> "SynonymCycle"
+      Unloadable _ -> "Unloadable"
+    diagnostic d = case d of
+      MalformedSignature p ->
+        "MalformedSignature " ++ case p.problem of
+          NotASort _ -> "NotASort"
+          HasForall -> "HasForall"
+          MisplacedArrow -> "MisplacedArrow"
+          SignatureHasContext -> "SignatureHasContext"
+          NotMacroForm -> "NotMacroForm"
+          NotASortType _ -> "NotASortType"
+      MalformedShape p ->
+        "MalformedShape " ++ case p.problem of
+          RecordSyntax -> "RecordSyntax"
+          TypeParameters -> "TypeParameters"
+          StrictnessMarks -> "StrictnessMarks"
+          HasContext -> "HasContext"
+          GadtConstructor -> "GadtConstructor"
+          ExistentialConstructor -> "ExistentialConstructor"
+          OperatorConstructor -> "OperatorConstructor"
+          FieldNotASort _ -> "FieldNotASort"
+          ThroughSourceImport -> "ThroughSourceImport"
+      SortMismatch MkSortMismatch {problem = DeclsNotAResult _} ->
+        "SortMismatch DeclsNotAResult"
+      other -> nameOf other
+
+-- | Hand-made imports for the reader tests: the sorts, and Lib and
+-- Lib2, whose declarations are in 'libDeclared'.
+libraries :: [ImportSpec]
+libraries =
+  [ imports "Macrame" (map sortEntity sortNames),
+    imports "Lib" libExports,
+    imports "Lib2" [Entity modLib2 (mkTcOcc "Amb")]
+  ]
+  where
+    sortNames = ["Expr", "Ty", "Var", "Con", "Str", "Decls", "Macro", ":::"]
+    libExports =
+      [libInt, libShow, libFam, libAbstract, libConst, libPoint, libGone, libAmb]
+    imports m es =
+      ImportSpec
+        { qualifier = mkModuleName m,
+          unqualified = True,
+          items = Nothing,
+          exports = Just (Exports (map Single es))
+        }
+
+sortEntity :: String -> Entity
+sortEntity n = Entity sortsModule (mkTcOcc n)
+
+modLib, modLib2 :: Module
+modLib = pkgModule "Lib"
+modLib2 = pkgModule "Lib2"
+
+libInt, libIntHash, libShow, libFam, libAbstract :: Entity
+libConst, libPoint, libGone, libAmb :: Entity
+libInt = Entity modLib (mkTcOcc "Int")
+libIntHash = Entity modLib (mkTcOcc "Int#")
+libShow = Entity modLib (mkTcOcc "Show")
+libFam = Entity modLib (mkTcOcc "Fam")
+libAbstract = Entity modLib (mkTcOcc "Abstract")
+
+libConst = Entity modLib (mkTcOcc "Const")
+
+libPoint = Entity modLib (mkTcOcc "Point")
+
+libGone = Entity modLib (mkTcOcc "Gone")
+
+libAmb = Entity modLib (mkTcOcc "Amb")
+
+-- | What Lib declares, as Core would give it.
+libDeclared :: Map.Map Entity Declared
+libDeclared =
+  Map.fromList
+    [ (libInt, dataType [constructor "I#" [core libIntHash]]),
+      (libIntHash, NotAType),
+      (libShow, NotAType),
+      (libFam, NotAType),
+      (libAbstract, SourceOnly),
+      -- type Const a = Expr, poly-kinded: only a is visible.
+      ( libConst,
+        Synonym
+          SynonymDecl
+            { parameters = [Just (SortVariable (LexicalFastString (fsLit "a")))],
+              rhs = core (sortEntity "Expr")
+            }
+      ),
+      (libPoint, dataType [constructor "Point" [core (sortEntity "Expr")]]),
+      (libGone, Unavailable),
+      (libAmb, dataType [])
+    ]
+  where
+    constructor n fs = Constructor {name = Entity modLib (mkDataOcc n), fields = fs}
+    dataType cs =
+      DataType DataDecl {parameters = NoParameters, flaws = [], constructors = cs}
+    core e =
+      Written
+        { at = Nothing,
+          shown = Outputable.text (occNameString e.occ),
+          form = Apply (Interface e) []
+        }
+
+-- | Tests of the names kept for the comparison with GHC.
+recordedTests :: Toolchain -> [Test]
+recordedTests tc =
+  [ Test "recorded: signatures and the declarations they reach" $ do
+      parsed <- parseModuleText tc readerExtensions recordedText
+      pure $ case parsed of
+        Nothing -> FailedWith "does not parse"
+        Just m
+          | Just w <- snippetSignature m ->
+              let rs = recorded (snippetKnown m [w]) [w, w]
+                  names = sort (map (showRdr . (.name)) rs)
+                  fallbacks = [showRdr f.name | r <- rs, Just f <- [r.fallback]]
+               in if names == wantNames && sort fallbacks == ["Feild", "Gen"]
+                    then Passed
+                    else FailedWith ("got " ++ show names ++ " and " ++ show fallbacks)
+        Just _ -> FailedWith "no signature"
+  ]
+  where
+    wantNames = sort ["Macro", "Desc", "Feild", "S", "Lib.Point", "Expr", "Gen"]
+
+recordedText :: String
+recordedText =
+  unlines
+    [ "module Local where",
+      "data Desc = Desc Feild",
+      "data Unused = Unused Foo",
+      "type S = Lib.Point",
+      "m :: Macro (Desc -> S -> a -> [] Expr -> Gen)"
+    ]
+
+-- | Tests of the comparison with GHC, with fallback spellings.
+judgeTests :: [Test]
+judgeTests =
+  [ judged "judge: GHC finds only the type spelling" [ax] (Just []) $ \r -> case r of
+      Just (AboutType UnseenDefinition) -> True
+      _ -> False,
+    judged "judge: GHC finds both spellings" [ax] (Just [bx]) $ \r -> case r of
+      Just (AboutType UnseenDefinition) -> True
+      _ -> False,
+    judged "judge: GHC finds only the data spelling" [] (Just [bx]) $ \r -> case r of
+      Just (AboutFallback UnseenDefinition) -> True
+      _ -> False,
+    judged "judge: missed on both sides" [] (Just []) $ \r -> case r of
+      Nothing -> True
+      _ -> False,
+    judged "judge: no fallback" [] Nothing $ \r -> case r of
+      Nothing -> True
+      _ -> False
+  ]
+  where
+    -- The plugin found nothing, for either spelling.
+    judged n ghcType ghcData ok =
+      Test n . pure $
+        let answers g = Answers {plugin = [], ghc = g}
+         in if ok (judgeNames (answers ghcType) (answers <$> ghcData))
+              then Passed
+              else FailedWith "wrong result"
+
+-- | The agreements are all equal, one per macro and shape of Defs.
+agreed :: [Agreement] -> Verdict
+agreed as
+  | sort (map (.name) as) /= sort expected =
+      FailedWith ("records for " ++ show (map (.name) as))
+  | otherwise = case [a | a <- as, not a.same] of
+      [] -> Passed
+      bad -> FailedWith (unlines [a.name ++ ": " ++ a.sides | a <- bad])
+  where
+    expected =
+      [ "localShape",
+        "recursiveShape",
+        "bool",
+        "constr",
+        "importedShape",
+        "localSynonym",
+        "importedSynonyms",
+        "polyKinded",
+        "bareMacro",
+        "annotated",
+        "nested",
+        "nestedDecls",
+        "variables",
+        "lists",
+        "tuples",
+        "unit",
+        "qualified",
+        "shapes",
+        "plainShapes",
+        "nestedSynonyms",
+        "kindShapes",
+        "KindSynonym",
+        "Standalone",
+        "Wrap",
+        "Empty",
+        "Two",
+        "EmptyRecord",
+        "NoForall",
+        "NoContext",
+        "Kinded",
+        "Lifted",
+        "Desc",
+        "Tree",
+        "Bool",
+        "Constr",
+        "RecordDesc"
+      ]

@@ -1,0 +1,4 @@
+SuspendedWithError.hs:9:1: error:
+    [Macrame] A clause of 'wrong' has 0 patterns, but its signature has 1 parameter
+      SuspendedWithError.hs:8:1: signature
+      SuspendedWithError.hs:9:1: clause

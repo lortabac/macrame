@@ -1,0 +1,4 @@
+KindResultText.hs:12:16: error:
+    [Macrame] Wrong sort in the body of a clause of 'tabbed'
+        expected: Decls
+        found:    (ä, b), an expression

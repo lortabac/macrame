@@ -25,6 +25,9 @@ module Macrame.Internal.Clause
     clauseBlock,
     isClauseBlock,
     wholeBodyQuotation,
+
+    -- * Source text
+    sourceText,
   )
 where
 
@@ -32,6 +35,7 @@ import Data.List.NonEmpty (NonEmpty (..), appendList, nonEmpty, (<|))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (fromMaybe, isJust)
 import Data.Semigroup (sconcat)
+import GHC.Data.Strict qualified as Strict
 import GHC.Hs
   ( DocDecl (..),
     GRHS (..),
@@ -71,7 +75,13 @@ import GHC.Types.Name.Occurrence
     occNameString,
   )
 import GHC.Types.Name.Reader (RdrName (..), rdrNameOcc)
-import GHC.Types.SrcLoc (GenLocated (..), SrcSpan, unLoc)
+import GHC.Types.SrcLoc
+  ( BufPos (..),
+    BufSpan (..),
+    GenLocated (..),
+    SrcSpan (..),
+    unLoc,
+  )
 import Macrame.Internal.Compat (matchPats, rhsList)
 import Macrame.Internal.Diagnostic
 import Macrame.Internal.Stub (stub)
@@ -121,7 +131,9 @@ look at both: its group's status and the diagnostics it owns.
 
 Later passes can then stop working on one macro without stopping the
 whole module: they drop what the macro owns, and keep the stub, so GHC
-still knows the name.
+still knows the name. A macro whose signature names something the
+plugin can't find is suspended this way: see Note [Suspension] in
+"Macrame.Internal.Signature".
 -}
 
 -- | One equation of 'macro'.
@@ -254,6 +266,16 @@ wholeBodyQuotation :: LHsExpr GhcPs -> Maybe Body
 wholeBodyQuotation (L l e) = case e of
   HsUntypedBracket _ (DecBrL _ ds) -> Just (DeclsBody (locA l) ds)
   HsUntypedBracket _ (TypBr _ t) -> Just (TyBody (locA l) t)
+  _ -> Nothing
+
+-- | The text of a span, cut from the module's source. The source is
+-- the decoded buffer the parser read. The span's 'BufSpan' holds the
+-- offsets of its start and end in that buffer, in characters. Nothing
+-- if the span has no 'BufSpan'.
+sourceText :: Maybe String -> SrcSpan -> Maybe String
+sourceText source s = case (source, s) of
+  (Just t, RealSrcSpan _ (Strict.Just (BufSpan (BufPos a) (BufPos b)))) ->
+    Just (take (b - a) (drop a t))
   _ -> Nothing
 
 -- Collecting
