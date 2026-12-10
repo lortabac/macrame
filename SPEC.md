@@ -2362,7 +2362,11 @@ is written.
   the export lists of the imported modules show, with the usual
   meaning of import lists, `hiding`, `qualified` and `as`, and the
   implicit import of `Prelude`. Local variables play no part
-  (section 4).
+  (section 4). A top-level Template Haskell splice divides the module
+  as it does for GHC: a name sees the definitions of its own segment,
+  between two splices, and of the earlier segments, besides every
+  import. A name written in a macro clause belongs to the segment of
+  the macro's signature.
 - **What a name must be.** The name of a macro, after `expand` or
   passed by name for a `Macro (…)`, must be one value
   (`AmbiguousMacro`), and that value a macro (`UnknownMacro`). A tag
@@ -2374,10 +2378,13 @@ is written.
 - **Two names are the same if they are the same entity**, wherever and
   however each was written: `Record`, `Shapes.Record` and a `Record`
   imported through a re-exporting module are one tag.
-- **GHC is the authority.** When GHC has resolved the module, the
-  plugin looks up in GHC's environment every name it resolved itself,
-  and compares. A difference is an error (`ResolutionMismatch`), which
-  gives both answers. The plugin's resolver is thus a prediction of
+- **GHC is the authority.** When GHC has resolved a declaration group
+  of the module, the plugin looks up in GHC's environment every name
+  it resolved itself in that group, and compares. A difference is an
+  error (`ResolutionMismatch`): a definition the plugin could not see,
+  from a splice or an expansion, or otherwise a bug of the resolver,
+  which the message says and reports with both answers. The plugin's
+  resolver is thus a prediction of
   GHC's: a case it gets wrong is reported, and never silently
   expanded. **(Verified with a resolver of this kind; section 14.)**
 - **A definition that a macro generates is not seen.** The plugin
@@ -2607,7 +2614,7 @@ the code of a module, at the use:
 | `AmbiguousSort` | A use of a polymorphic macro in which no argument determines a sort variable. |
 | `UnknownTag` | A tag, after `:@` or at a shape, that is not a data constructor in scope where it is written. |
 | `AmbiguousTag` | A tag that refers to two different constructors where it is written. |
-| `ResolutionMismatch` | A name that the plugin resolved differs from what GHC resolves it to (section 11). That includes a name, in a signature or in a declaration it leads to, that the plugin found not in scope or ambiguous and GHC resolves: an expansion of the module defines it, the resolver was wrong, or something the plugin cannot see defines it (section 3). Reported at the name, without an expansion chain, even when an expansion is the cause. |
+| `ResolutionMismatch` | A name the plugin resolved means something else to GHC (section 11). Three cases, each with its own message: GHC finds a definition the plugin could not see, from a Template Haskell splice or an expansion of the module, where the plugin found nothing; GHC finds the name ambiguous between what the plugin found and such definitions; or the two answers disagree otherwise, which is a bug of the plugin's resolver and is reported as one. The first two include a name, in a signature or in a declaration it leads to, that the plugin found not in scope or ambiguous (section 3). Reported at the name, without an expansion chain, even when an expansion is the cause. |
 
 Expansion. These are the errors that are reported with an expansion
 chain, at the outermost use or at the use inside its arguments that
@@ -2798,9 +2805,10 @@ import leads to is rejected on 9.10.3 and 9.12 and was accepted by
    to the names GHC keeps alive **(verified: each warning disappears
    for that name alone)**. It keeps alive in the same way each
    constructor of the module that the module used as a tag, with its
-   type **(to confirm; section 15.2)**. It compares the names that
-   the plugin resolved at parse time with GHC's environment
-   (`ResolutionMismatch`) **(verified)**. The same action resolves the
+   type **(to confirm; section 15.2)**. It runs once per declaration
+   group, and compares the names that the plugin resolved at parse
+   time in that group with GHC's environment (`ResolutionMismatch`)
+   **(verified)**. The same action resolves the
    ordinary names of the module's own macro clauses (below).
 4. `typeCheckResultAction` stores the module's macro table as a module
    annotation, which GHC writes to the interface file. No code runs to
@@ -3007,7 +3015,17 @@ covered:
   sides give as two;
 - a name not in scope, which both sides give as absent.
 
-Section 15.2 lists what was not covered.
+The resolver of the implementation also covers, each with a fixture
+compared against GHC: pattern and type items in import lists, record
+fields under DuplicateRecordFields (a field's name carries the first
+constructor of its type as parent), package-qualified imports, the
+top-level names of pattern bindings, classes, foreign declarations,
+data family instances, pattern synonyms and type data declarations,
+hiding of constructors and of constructor operators, an explicit
+import of Prelude cancelling the implicit one, and names written in
+macro clauses, which GHC never sees. A plugin option resolve-all,
+meant for the plugin's own tests, makes it resolve every qualified or
+uppercase name of a module and compare each with GHC.
 
 **Checking sorts.** The checker has not been written. It needs no
 unification beyond the sort variables of one use (section 4) and no
@@ -3203,12 +3221,14 @@ implementation; the last three can be settled with the spikes:
    names that the outermost use defines, looking an uppercase name up
    in both name spaces, and detecting a capture in the defining
    module. The first spike resolves names by spelling only.
-4. **The plugin's resolver beyond the cases tried** (section 14). Not
-   tried: `pattern` and `type` items in an import list, record fields
-   under `DuplicateRecordFields`, package-qualified imports, and the
-   top-level names that a pattern binding, a class or a foreign
-   declaration defines. The comparison with GHC turns a gap in any of
-   these into an error, not into a wrong expansion.
+4. **The plugin's resolver beyond the cases tried** (section 14).
+   Settled by the implementation: pattern and type items in an import
+   list, record fields under DuplicateRecordFields, package-qualified
+   imports, and the top-level names that a pattern binding, a class or
+   a foreign declaration defines each have a fixture compared against
+   GHC. Not tried: a data item (ExplicitNamespaces, GHC 9.14) in an
+   import list. The comparison with GHC turns a gap in any of these
+   into an error, not into a wrong expansion.
 5. **Reading a shape from the syntax of the module being compiled.**
    The second spike read signatures from syntax, and the names of a
    local shape and of its constructors; it did not read the sorts of

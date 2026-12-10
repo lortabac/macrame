@@ -40,6 +40,10 @@ Each option is one -fplugin-opt=Macrame:<option>:
 - dump-expansions: print each module after expansion.
 - no-warn-generated-name-mismatch, no-warn-metadata-operator: turn off
   the two warnings that have no GHC flag.
+- resolve-all: for the plugin's own tests. The plugin resolves every
+  qualified or uppercase name of the module and compares each with
+  GHC. It only makes compiling slower. The "Unknown option" message
+  does not list it.
 
 Switches take no value. If an option is given twice, the last value
 wins: GHC passes the options in command-line order, so a module's
@@ -61,7 +65,9 @@ data Options = Options
     -- | Whether the GeneratedNameMismatch warning is on.
     warnGeneratedNameMismatch :: Bool,
     -- | Whether the MetadataOperatorInScope warning is on.
-    warnMetadataOperator :: Bool
+    warnMetadataOperator :: Bool,
+    -- | Resolve every qualified or uppercase name and compare with GHC.
+    resolveAll :: Bool
   }
   deriving (Eq, Show)
 
@@ -74,7 +80,7 @@ data WarningOption = WarnGeneratedNameMismatch | WarnMetadataOperator
   deriving (Eq, Show, Enum, Bounded)
 
 -- | An option that takes no value.
-data SwitchOption = DumpExpansions | NoWarn WarningOption
+data SwitchOption = DumpExpansions | NoWarn WarningOption | ResolveAll
   deriving (Eq, Show)
 
 -- | A bad option.
@@ -115,7 +121,8 @@ defaultOptions =
       maxNodes = 1000000,
       dumpExpansions = False,
       warnGeneratedNameMismatch = True,
-      warnMetadataOperator = True
+      warnMetadataOperator = True,
+      resolveAll = False
     }
 
 -- | Parse the options, in command-line order. See Note [Plugin options].
@@ -161,6 +168,7 @@ set o s = case s of
   SetSwitch DumpExpansions -> o {dumpExpansions = True}
   SetSwitch (NoWarn WarnGeneratedNameMismatch) -> o {warnGeneratedNameMismatch = False}
   SetSwitch (NoWarn WarnMetadataOperator) -> o {warnMetadataOperator = False}
+  SetSwitch ResolveAll -> o {resolveAll = True}
 
 -- | Whether a warning with no GHC flag is on.
 warningOn :: Options -> WarningOption -> Bool
@@ -188,10 +196,15 @@ switchName s = case s of
   DumpExpansions -> "dump-expansions"
   NoWarn WarnGeneratedNameMismatch -> "no-warn-generated-name-mismatch"
   NoWarn WarnMetadataOperator -> "no-warn-metadata-operator"
+  ResolveAll -> "resolve-all"
+
+-- | The switches users see. See Note [Plugin options].
+userSwitches :: [SwitchOption]
+userSwitches = DumpExpansions : map NoWarn [minBound ..]
 
 allSwitches :: [SwitchOption]
-allSwitches = DumpExpansions : map NoWarn [minBound ..]
+allSwitches = userSwitches ++ [ResolveAll]
 
--- | The names of all options: limits first, then switches.
+-- | The names of the options users see: limits first, then switches.
 optionNames :: [String]
-optionNames = map limitName [minBound ..] ++ map switchName allSwitches
+optionNames = map limitName [minBound ..] ++ map switchName userSwitches

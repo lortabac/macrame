@@ -25,14 +25,19 @@ library
     Macrame.Internal.Compat
     Macrame.Internal.Diagnostic
     Macrame.Internal.Options
+    Macrame.Internal.Pending
     Macrame.Internal.Plugin
     Macrame.Internal.Report
+    Macrame.Internal.Resolve
     Macrame.Internal.Scan
+    Macrame.Internal.Scope
     Macrame.Internal.Sorts
     Macrame.Internal.Stub
     Macrame.Internal.Walk
 
-  build-depends:   ghc >=9.10 && <9.15
+  build-depends:
+    , containers
+    , ghc         >=9.10 && <9.15
 
 test-suite spec
   import:         shared
@@ -43,6 +48,8 @@ test-suite spec
     Spec.Diff
     Spec.Fixture
     Spec.Golden
+    Spec.Parse
+    Spec.Plugins
     Spec.Samples
     Spec.Session
     Spec.Unit
@@ -60,5 +67,9 @@ test-suite examples
   type:           exitcode-stdio-1.0
   hs-source-dirs: test/examples
   main-is:        Main.hs
+  other-modules:
+    Examples.FirstSplice
+    Examples.Splices
+
   ghc-options:    -fplugin=Macrame
   build-depends:  macrame

@@ -9,6 +9,7 @@ import Macrame (plugin)
 import Spec.Diff (render)
 import Spec.Fixture (Fixture (..), discover, loadFixture)
 import Spec.Golden (Outcome (..), check)
+import Spec.Plugins (definingPlugin, leftoverPlugin)
 import Spec.Samples (samplesPlugin)
 import Spec.Session
   ( SessionError (..),
@@ -78,7 +79,7 @@ runAll opts = do
   let fixtures =
         filter
           (\r -> selected opts r.fixture)
-          ( [Run {fixture = f, injected = plugin} | f <- discovered]
+          ( [Run {fixture = f, injected = pluginFor f.name} | f <- discovered]
               ++ [Run {fixture = rendering, injected = samplesPlugin}]
           )
   fixtureResults <- forM fixtures (runFixture opts tc runDir)
@@ -123,6 +124,14 @@ renderingFixture tc root = do
         flags = empty.flags,
         golden = golden
       }
+
+-- | The plugin a fixture is compiled with: the real one, except for a
+-- few fixtures that need a test plugin.
+pluginFor :: String -> Plugin
+pluginFor name = case name of
+  "resolve/mismatch" -> definingPlugin
+  "resolve/leftover" -> leftoverPlugin
+  _ -> plugin
 
 -- | A fixture and the plugin to compile it with.
 data Run = Run {fixture :: Fixture, injected :: Plugin}

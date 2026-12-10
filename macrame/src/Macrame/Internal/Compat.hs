@@ -12,6 +12,7 @@ module Macrame.Internal.Compat
     rhsList,
     mkStubBind,
     quasiQuoter,
+    itemHead,
 
     -- * Home units
     lookupHomeModule,
@@ -60,6 +61,7 @@ import GHC.Types.SrcLoc
   )
 import GHC.Unit.Module (moduleNameString)
 #endif
+import GHC.Hs (IEWrappedName (..))
 import GHC.Parser.Annotation (LocatedN)
 import GHC.Types.Basic (Origin (..))
 import GHC.Types.Name.Reader (RdrName (..))
@@ -155,6 +157,20 @@ quasiQuoter s = case s of
     written q = case q of
       Qual m o -> moduleNameString m ++ "." ++ occNameString o
       _ -> occNameString (rdrNameOcc q)
+#endif
+
+-- | The name of an import item (@x@, @pattern P@, @type T@, ...).
+-- Nothing for @default C@ (9.12+), which names no entity.
+itemHead :: IEWrappedName GhcPs -> Maybe (LocatedN RdrName)
+itemHead w = case w of
+  IEName _ n -> Just n
+  IEPattern _ n -> Just n
+  IEType _ n -> Just n
+#if MIN_VERSION_ghc(9,12,0)
+  IEDefault _ _ -> Nothing
+#endif
+#if MIN_VERSION_ghc(9,14,0)
+  IEData _ n -> Just n
 #endif
 
 -- | A module of the home units, if it was compiled in this session.

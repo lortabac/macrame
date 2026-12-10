@@ -11,6 +11,7 @@ module Macrame.Internal.Diagnostic
     Level (..),
     Control (..),
     level,
+    isError,
 
     -- * Shared parts
     Expansion (..),
@@ -78,7 +79,10 @@ module Macrame.Internal.Diagnostic
     UnknownTag (..),
     AmbiguousTag (..),
     ResolutionMismatch (..),
-    PluginResolution (..),
+    ResolutionProblem (..),
+    Disagreement (..),
+    Answer (..),
+    GhcAnswer (..),
 
     -- * Expansion
     NoMatchingMacroClause (..),
@@ -573,14 +577,30 @@ data AmbiguousTag = MkAmbiguousTag
 data ResolutionMismatch = MkResolutionMismatch
   { at :: SrcSpan,
     name :: RdrName,
-    plugin :: PluginResolution,
-    ghc :: Global,
     -- | The module being compiled.
-    inModule :: ModuleName
+    inModule :: ModuleName,
+    problem :: ResolutionProblem
   }
 
--- | What the plugin made of a name.
-data PluginResolution = ResolvedTo Global | FoundNotInScope | FoundAmbiguous
+-- | How the plugin's answer and GHC's differ.
+data ResolutionProblem
+  = -- | Any other difference. A bug in the resolver.
+    Disagreement Disagreement
+  | -- | The plugin found nothing, GHC found one thing. Code the plugin
+    -- can't see defines it.
+    UnseenDefinition
+  | -- | GHC finds the name ambiguous between these, and they include
+    -- all the plugin found.
+    UnseenCandidates Alternatives
+
+-- | Both answers. The plugin found something.
+data Disagreement = MkDisagreement {plugin :: Answer, ghc :: GhcAnswer}
+
+-- | What a name refers to, when something was found.
+data Answer = One Global | Several Alternatives
+
+-- | What GHC made of a name.
+data GhcAnswer = GhcFound Answer | GhcNotInScope
 
 -- Expansion
 
@@ -766,6 +786,12 @@ data Control
     ByFlag WarningFlag
   | -- | An option of the plugin, for warnings with no fitting GHC flag.
     ByOption WarningOption
+
+-- | Whether a diagnostic is an error.
+isError :: Diagnostic -> Bool
+isError d = case level d of
+  Error -> True
+  Warning _ -> False
 
 -- | The level of a diagnostic. Warnings use the GHC flag GHC would use
 -- for the same problem in ordinary code.

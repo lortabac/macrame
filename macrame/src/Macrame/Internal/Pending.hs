@@ -1,0 +1,75 @@
+-- | What the plugin keeps from parsing a module until GHC has renamed
+-- it.
+--
+-- See Note [State between hooks].
+module Macrame.Internal.Pending
+  ( -- * State
+    Key (..),
+    Pending (..),
+    remember,
+    recall,
+    forget,
+  )
+where
+
+import Data.IORef (IORef, atomicModifyIORef', newIORef, readIORef)
+import Data.Map.Strict (Map)
+import Data.Map.Strict qualified as Map
+import GHC.Data.FastString (FastString)
+import GHC.Types.SourceFile (HscSource)
+import GHC.Types.SrcLoc (RealSrcSpan)
+import GHC.Unit.Module (Module)
+import Macrame.Internal.Resolve (Resolved, Segment (..))
+import System.IO.Unsafe (unsafePerformIO)
+
+{- Note [State between hooks]
+
+GHC gives a plugin no way to pass data from parsedResultAction to
+renamedResultAction: the parse result has no slot for it, and the
+HscEnv is not handed back. So the state lives in a global IORef, keyed
+by module and source kind, as GHC keys modules (a boot file and its
+module share a Module). The IORef is changed atomically, for -j.
+
+parsedResultAction writes the key every time it runs: a new entry or a
+delete, on every path (parse errors, bad options, plugin errors,
+nothing to check). So an entry left by an earlier compile of the same
+module in the same process (a module that stopped before renaming, a
+test runner that compiles many modules of the same name, a GHCi
+reload) is never checked against another module's environment.
+
+Entries hold no options: the later hooks parse their option list
+again.
+-}
+
+-- | A module being compiled.
+data Key = Key {home :: Module, source :: HscSource}
+  deriving (Eq, Ord)
+
+-- | What is left to check for a module.
+data Pending = Pending
+  { -- | The module's file, as positions name it. Nothing if unknown:
+    -- then each group takes the next segment.
+    file :: Maybe FastString,
+    -- | The top-level splices.
+    splices :: [RealSrcSpan],
+    -- | Names not yet compared with GHC.
+    resolved :: [Resolved],
+    -- | The last segment a group compared, if any.
+    compared :: Maybe Segment
+  }
+
+store :: IORef (Map Key Pending)
+store = unsafePerformIO (newIORef Map.empty)
+{-# NOINLINE store #-}
+
+-- | Keep the state of a module, in place of any older one.
+remember :: Key -> Pending -> IO ()
+remember k p = atomicModifyIORef' store (\m -> (Map.insert k p m, ()))
+
+-- | The state of a module, if any.
+recall :: Key -> IO (Maybe Pending)
+recall k = Map.lookup k <$> readIORef store
+
+-- | Drop the state of a module.
+forget :: Key -> IO ()
+forget k = atomicModifyIORef' store (\m -> (Map.delete k m, ()))

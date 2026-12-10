@@ -7,9 +7,14 @@ module Macrame.Internal.Plugin
   )
 where
 
+import Control.Monad.IO.Class (liftIO)
+import Data.Either (fromRight)
+import Data.List (partition)
 import Data.List.NonEmpty qualified as NonEmpty
+import Data.Maybe (mapMaybe)
 import GHC.Data.FastString (fsLit)
 import GHC.Driver.Config.Diagnostic (initDiagOpts)
+import GHC.Driver.Main (getHscEnv)
 import GHC.Hs (GhcRn, HsGroup, HsModule (..), HsParsedModule (..))
 import GHC.Plugins
   ( CommandLineOption,
@@ -21,9 +26,10 @@ import GHC.Plugins
     PsMessages (..),
     defaultPlugin,
     flagRecompile,
+    getDynFlags,
     ml_hs_file,
   )
-import GHC.Tc.Types (TcGblEnv, TcM)
+import GHC.Tc.Types (TcGblEnv (..), TcM)
 import GHC.Types.Error (isEmptyMessages)
 import GHC.Types.SrcLoc
   ( GenLocated (..),
@@ -33,18 +39,30 @@ import GHC.Types.SrcLoc
     mkSrcSpan,
     noSrcSpan,
     srcSpanFile,
+    srcSpanFileName_maybe,
   )
-import GHC.Utils.Error (DiagOpts)
+import GHC.Unit.Module (moduleName)
 import Macrame.Internal.Clause (Collection (..), Group (..), Status (..), collect)
 import Macrame.Internal.Diagnostic
   ( BadPluginOption (..),
     Diagnostic (..),
-    Level (..),
-    level,
+    isError,
   )
-import Macrame.Internal.Options (Options, defaultOptions, parseOptions)
-import Macrame.Internal.Report (addToParsed)
+import Macrame.Internal.Options (Options (..), defaultOptions, parseOptions)
+import Macrame.Internal.Pending (Key (..), Pending (..), forget, recall, remember)
+import Macrame.Internal.Report (addToParsed, addToRenamed)
+import Macrame.Internal.Resolve
+  ( Resolved (..),
+    Segment (..),
+    Split (..),
+    compareWith,
+    groupSegment,
+    loadImports,
+    resolveAll,
+    segments,
+  )
 import Macrame.Internal.Scan (Owned (..), scan)
+import Macrame.Internal.Scope (staged)
 import Macrame.Internal.Walk (walk)
 
 -- | The plugin. Users load it with @-fplugin=Macrame@.
@@ -77,40 +95,73 @@ until the parse errors are fixed.
 -}
 
 -- | Collect, check and expand macros. See Note [Parser errors].
+--
+-- Every path writes the module's pending state: see
+-- Note [State between hooks] in "Macrame.Internal.Pending".
 parsed :: [CommandLineOption] -> ModSummary -> ParsedResult -> Hsc ParsedResult
 parsed opts ms result
-  | not (isEmptyMessages result.parsedResultMessages.psErrors) = pure result
+  | not (isEmptyMessages result.parsedResultMessages.psErrors) = forgetting result
   | otherwise = case parseOptions opts of
       Left es ->
-        pure $
+        forgetting $
           addToParsed
             (initDiagOpts ms.ms_hspp_opts)
             defaultOptions
             [BadPluginOption (MkBadPluginOption start e) | e <- NonEmpty.toList es]
             result
-      Right o -> pure (macros (initDiagOpts ms.ms_hspp_opts) o result)
+      Right o -> macros ms o result
   where
     start = moduleStart ms result
+    forgetting r = liftIO (forget (keyOf ms)) >> pure r
 
 -- | Collect the macro clauses and check the module. On any error, the
 -- module stays as it is and GHC stops after parsing. Otherwise the
--- clauses are swapped for stubs.
-macros :: DiagOpts -> Options -> ParsedResult -> ParsedResult
-macros diagOpts opts result
-  | any isError ds = addToParsed diagOpts opts ds result
-  | otherwise = addToParsed diagOpts opts ds result {parsedResultModule = changed}
+-- clauses are swapped for stubs, and the names the plugin resolved are
+-- kept for the renamer hook.
+macros :: ModSummary -> Options -> ParsedResult -> Hsc ParsedResult
+macros ms opts result
+  | any isError ds = do
+      liftIO (forget key)
+      pure (addToParsed diagOpts opts ds result)
+  | otherwise = do
+      resolved <-
+        if opts.resolveAll
+          then do
+            env <- getHscEnv
+            imports <- liftIO (loadImports env ms m)
+            let scopes = staged ms.ms_mod split.parts imports
+            pure (resolveAll scopes split.splices collection.groups events)
+          else pure []
+      liftIO $
+        if null resolved
+          then forget key
+          else
+            remember
+              key
+              Pending {file, splices = split.splices, resolved, compared = Nothing}
+      pure (addToParsed diagOpts opts ds result {parsedResultModule = changed})
   where
+    key = keyOf ms
+    diagOpts = initDiagOpts ms.ms_hspp_opts
     hpm = result.parsedResultModule
     L l m = hpm.hpm_module
     collection = collect m.hsmodDecls
+    events = walk m
+    split = segments collection.decls
+    file = srcSpanFileName_maybe (moduleStart ms result)
     ds =
       concat [NonEmpty.toList ps | Group {status = Broken ps} <- collection.groups]
         ++ collection.stray
-        ++ map (.diagnostic) (scan (walk m))
+        ++ map (.diagnostic) (scan events)
     changed = hpm {hpm_module = L l m {hsmodDecls = collection.decls}}
-    isError d = case level d of
-      Error -> True
-      Warning _ -> False
+
+-- | The key of a module's pending state.
+keyOf :: ModSummary -> Key
+keyOf ms = Key {home = ms.ms_mod, source = ms.ms_hsc_src}
+
+-- | The same key, from the typechecker's environment.
+keyOfEnv :: TcGblEnv -> Key
+keyOfEnv env = Key {home = env.tcg_mod, source = env.tcg_src}
 
 -- | Line 1, column 1 of the module's file, where problems with the
 -- whole module are reported. The file name is the one the user wrote,
@@ -122,11 +173,42 @@ moduleStart ms result = case getLoc result.parsedResultModule.hpm_module of
   where
     start f = mkSrcSpan (mkSrcLoc f 1 1) (mkSrcLoc f 1 1)
 
--- | Tell GHC which names were used.
+-- | Compare the names of this group's segment with GHC. See
+-- Note [Checking with GHC] in "Macrame.Internal.Resolve".
 renamed ::
   [CommandLineOption] -> TcGblEnv -> HsGroup GhcRn -> TcM (TcGblEnv, HsGroup GhcRn)
-renamed _ env group = pure (env, group)
+renamed opts env group = do
+  let key = keyOfEnv env
+  pending <- liftIO (recall key)
+  case pending of
+    Just p | not (null p.resolved) -> do
+      let k = case p.file >>= \f -> groupSegment f p.splices group of
+            Just found -> found
+            -- An empty group: see Note [Checking with GHC].
+            Nothing -> maybe (Segment 1) (\(Segment n) -> Segment (n + 1)) p.compared
+          (now, later) = partition (\r -> r.segment == k) p.resolved
+      liftIO (remember key p {resolved = later, compared = Just k})
+      check opts env now
+    _ -> pure ()
+  pure (env, group)
 
--- | Store the module's macro table.
+-- | Compare the names whose segment never got a group, and drop the
+-- module's state.
 typechecked :: [CommandLineOption] -> ModSummary -> TcGblEnv -> TcM TcGblEnv
-typechecked _ _ env = pure env
+typechecked opts _ env = do
+  let key = keyOfEnv env
+  pending <- liftIO (recall key)
+  liftIO (forget key)
+  mapM_ (check opts env . (.resolved)) pending
+  pure env
+
+-- | Compare names with GHC's environment and report the differences.
+check :: [CommandLineOption] -> TcGblEnv -> [Resolved] -> TcM ()
+check opts env rs = do
+  dflags <- getDynFlags
+  addToRenamed
+    (initDiagOpts dflags)
+    -- Bad options were reported when parsing, and then nothing is
+    -- pending: this never falls back.
+    (fromRight defaultOptions (parseOptions opts))
+    (mapMaybe (compareWith (moduleName env.tcg_mod) env.tcg_rdr_env) rs)
