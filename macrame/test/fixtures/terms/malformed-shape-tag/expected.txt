@@ -5,7 +5,7 @@ MalformedShapeTag.hs:26:25: error:
     [Macrame] 'Record' cannot be a shape: it uses record syntax
 
 MalformedShapeTag.hs:28:27: error:
-    [Macrame] 'Meta' cannot be a shape: it has a field of type Expr -> Expr, which is not a sort
+    [Macrame] 'Meta' cannot be a shape: it has a field of type Int, which is not a sort
 
 MalformedShapeTag.hs:30:25: error:
     [Macrame] 'Strict' cannot be a shape: it has strictness marks
@@ -15,3 +15,6 @@ MalformedShapeTag.hs:32:25: error:
 
 MalformedShapeTag.hs:34:28: error:
     [Macrame] 'Record' cannot be a shape: it uses record syntax
+
+MalformedShapeTag.hs:39:22: error:
+    [Macrame] 'Fun' cannot be a shape: it has a field of type Expr -> Expr, which is not a sort

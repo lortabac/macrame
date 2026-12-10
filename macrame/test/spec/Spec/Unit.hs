@@ -36,7 +36,7 @@ import GHC.Types.Name.Occurrence
     mkVarOcc,
     occNameString,
   )
-import GHC.Types.Name.Reader (RdrName (..), mkRdrQual, mkRdrUnqual)
+import GHC.Types.Name.Reader (RdrName (..), mkRdrQual, mkRdrUnqual, rdrNameOcc)
 import GHC.Types.SrcLoc (GenLocated (..), mkSrcLoc, mkSrcSpan, noSrcSpan, unLoc)
 import GHC.Unit.Module
   ( Module,
@@ -70,6 +70,7 @@ import Macrame.Internal.Diagnostic
     MalformedSignature (..),
     ResolutionProblem (..),
     ShapeProblem (..),
+    Shown (..),
     SignatureProblem (..),
     SortMismatch (..),
     SortProblem (DeclsNotAResult),
@@ -1023,9 +1024,76 @@ readerTests tc =
       Gives (shape "TypeParameters"),
     readsAs "record before operator" ["data F = F {f :: Expr} | Var :+ Var"] "Macro F" $
       Gives (shape "RecordSyntax"),
-    readsAs "a field that is not a sort" [] "Macro Int" (Gives (shape "FieldNotASort")),
+    readsAs "a field that is not a sort" [] "Macro Int" $
+      Gives (shape "FieldNotASort Int Int#"),
     readsAs "a bad shape once" [] "Macro (Int -> Int -> Expr)" $
-      Gives (shape "FieldNotASort"),
+      Gives (shape "FieldNotASort Int Int#"),
+    readsAs "a field of another package" ["data W = W Int"] "Macro W" $
+      Gives (shape "FieldNotASort W Int"),
+    readsAs "a list field of another package" ["data W = W [Int]"] "Macro W" $
+      Gives (shape "FieldNotASort W [Int]"),
+    readsAs "the same field twice" ["data W = W Int Int"] "Macro W" $
+      Gives (shape "FieldNotASort W Int"),
+    readsAs "one field, two bad types" ["data W = W (Int, Box)"] "Macro W" $
+      Gives (shape "FieldNotASort W (Int, Box)"),
+    readsAs "two different fields" ["data T = T Int [Int]"] "Macro T" $
+      Gives (shape "FieldNotASort T Int" ++ " " ++ shape "FieldNotASort T [Int]"),
+    readsAs
+      "a bad type in two shapes"
+      ["data A = A Int", "data B = B Int"]
+      "Macro (A -> B -> Expr)"
+      (Gives (shape "FieldNotASort A Int" ++ " " ++ shape "FieldNotASort B Int")),
+    readsAs "a local shape in a field" ["data M = M W", "data W = W Int"] "Macro M" $
+      Gives (shape "FieldNotASort W Int"),
+    readsAs "a bad type, then in a field" ["data P = P Int"] "Macro (Int -> P -> Expr)" $
+      Gives (shape "FieldNotASort Int Int#" ++ " " ++ shape "FieldNotASort P Int"),
+    readsAs "in a field, then a bad type" ["data W = W Int"] "Macro (W -> Int -> Expr)" $
+      Gives (shape "FieldNotASort W Int" ++ " " ++ shape "FieldNotASort Int Int#"),
+    readsAs "a shape of another package" [] "Macro Box" $
+      Gives (shape "FieldNotASort Box Int"),
+    readsAs "a bad shape of another package in a field" ["data W = W Box"] "Macro W" $
+      Gives (shape "FieldNotASort W Box"),
+    readsAs "a good shape of another package in a field" ["data W = W Point"] "Macro W" $
+      AsWritten,
+    readsAs "a field that does not load" ["data W = W BadBox"] "Macro W" $
+      Gives "blocked: Unloadable",
+    readsAs "a recursive type of another package" ["data W = W IntList"] "Macro W" $
+      Gives (shape "FieldNotASort W IntList"),
+    readsAs "mutually recursive types of another package" ["data W = W Pong"] "Macro W" $
+      Gives (shape "FieldNotASort W Pong"),
+    readsAs "parameters of another package" ["data W = W (Opt Expr)"] "Macro W" $
+      Gives (shape "FieldNotASort W Opt Expr"),
+    readsAs "Decls in a shape of another package" ["data W = W DeclsBox"] "Macro W" $
+      Gives declsHere,
+    readsAs "a blocker after a bad type" ["data W = W (Int, BadBox)"] "Macro W" $
+      Gives "blocked: Unloadable",
+    readsAs "Decls after a bad type in a field" ["data W = W (Int, DeclsBox)"] "Macro W" $
+      Gives (shape "FieldNotASort W (Int, DeclsBox)" ++ " " ++ declsHere),
+    readsAs
+      "a recursive type read again"
+      ["data W = W IntList"]
+      "Macro (W -> IntList -> Expr)"
+      ( Gives
+          (shape "FieldNotASort W IntList" ++ " " ++ shape "FieldNotASort IntList Int")
+      ),
+    -- A known gap: Ping Pong is one line too many.
+    readsAs
+      "mutually recursive types read again"
+      ["data W = W Pong"]
+      "Macro (W -> Ping -> Expr)"
+      $ Gives
+        ( unwords
+            [ shape "FieldNotASort W Pong",
+              shape "FieldNotASort Ping Pong",
+              shape "FieldNotASort Ping Int"
+            ]
+        ),
+    -- The cycle gap: Pong reads as fine, met inside the cycle.
+    readsAs
+      "a cycle through a replaced type"
+      ["data W = W Ping"]
+      "Macro (W -> Pong -> Expr)"
+      (Gives (shape "FieldNotASort W Ping")),
     readsAs "an abstract type" [] "Macro Abstract" (Gives (shape "ThroughSourceImport")),
     readsAs "a name not in scope" [] "Macro Exprr" (Gives "blocked: NameNotInScope"),
     readsAs "an ambiguous name" [] "Macro Amb" (Gives "blocked: NameAmbiguous"),
@@ -1243,7 +1311,8 @@ describeVerdict v = case v of
           GadtConstructor -> "GadtConstructor"
           ExistentialConstructor -> "ExistentialConstructor"
           OperatorConstructor -> "OperatorConstructor"
-          FieldNotASort _ -> "FieldNotASort"
+          FieldNotASort (Shown t) ->
+            unwords ["FieldNotASort", occNameString (rdrNameOcc p.shape), oneLine t]
           ThroughSourceImport -> "ThroughSourceImport"
       SortMismatch MkSortMismatch {problem = DeclsNotAResult _} ->
         "SortMismatch DeclsNotAResult"
@@ -1260,7 +1329,22 @@ libraries =
   where
     sortNames = ["Expr", "Ty", "Var", "Con", "Str", "Decls", "Macro", ":::"]
     libExports =
-      [libInt, libShow, libFam, libAbstract, libConst, libPoint, libGone, libAmb]
+      [ libInt,
+        libShow,
+        libFam,
+        libAbstract,
+        libConst,
+        libPoint,
+        libGone,
+        libAmb,
+        libBox,
+        libBadBox,
+        libIntList,
+        libPing,
+        libPong,
+        libOpt,
+        libDeclsBox
+      ]
     imports m es =
       ImportSpec
         { qualifier = mkModuleName m,
@@ -1292,6 +1376,15 @@ libGone = Entity modLib (mkTcOcc "Gone")
 
 libAmb = Entity modLib (mkTcOcc "Amb")
 
+libBox, libBadBox, libIntList, libPing, libPong, libOpt, libDeclsBox :: Entity
+libBox = Entity modLib (mkTcOcc "Box")
+libBadBox = Entity modLib (mkTcOcc "BadBox")
+libIntList = Entity modLib (mkTcOcc "IntList")
+libPing = Entity modLib (mkTcOcc "Ping")
+libPong = Entity modLib (mkTcOcc "Pong")
+libOpt = Entity modLib (mkTcOcc "Opt")
+libDeclsBox = Entity modLib (mkTcOcc "DeclsBox")
+
 -- | What Lib declares, as Core would give it.
 libDeclared :: Map.Map Entity Declared
 libDeclared =
@@ -1311,7 +1404,25 @@ libDeclared =
       ),
       (libPoint, dataType [constructor "Point" [core (sortEntity "Expr")]]),
       (libGone, Unavailable),
-      (libAmb, dataType [])
+      (libAmb, dataType []),
+      (libBox, dataType [constructor "Box" [core libInt]]),
+      (libBadBox, dataType [constructor "BadBox" [core libGone]]),
+      ( libIntList,
+        dataType
+          [constructor "Nil" [], constructor "Cons" [core libInt, core libIntList]]
+      ),
+      (libPing, dataType [constructor "Ping" [core libPong, core libInt]]),
+      (libPong, dataType [constructor "Pong" [core libPing]]),
+      -- data Opt a = Opt a
+      ( libOpt,
+        DataType
+          DataDecl
+            { parameters = HasParameters,
+              flaws = [],
+              constructors = [constructor "Opt" []]
+            }
+      ),
+      (libDeclsBox, dataType [constructor "DeclsBox" [core (sortEntity "Decls")]])
     ]
   where
     constructor n fs = Constructor {name = Entity modLib (mkDataOcc n), fields = fs}

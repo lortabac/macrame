@@ -1,5 +1,5 @@
 MalformedShapeField.hs:13:19: error:
-    [Macrame] 'Int' cannot be a shape: it has a field of type Int#, which is not a sort
+    [Macrame] 'WithInt' cannot be a shape: it has a field of type Int, which is not a sort
 
 MalformedShapeField.hs:16:21: error:
     [Macrame] 'WithArrow' cannot be a shape: it has a field of type Expr -> Expr, which is not a sort

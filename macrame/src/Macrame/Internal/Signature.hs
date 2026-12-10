@@ -87,7 +87,7 @@ import GHC.Types.SrcLoc
   )
 import GHC.Types.TyThing (TyThing (..))
 import GHC.Types.Var (VarBndr (..), isInvisibleForAllTyFlag)
-import GHC.Unit.Module (Module)
+import GHC.Unit.Module (Module, moduleUnit)
 import GHC.Unit.Module.ModSummary (ModSummary (..))
 import GHC.Utils.Outputable (empty, showPprUnsafe)
 import Macrame.Internal.Clause
@@ -189,12 +189,36 @@ message names S.
 Shapes:
 
 - A field that is not a sort makes its shape bad (FieldNotASort).
-- A data type in a field is read as a shape, and reported under its
-  own name.
+- A data type in a field is read as a shape.
+- If this package declares it, its problems are reported under its own
+  name. The user can fix it there.
+- If another package declares it and it can't be a shape, the field is
+  reported as not a sort. Say Int, whose field is Int#: the user can't
+  change Int, and didn't write Int#.
+- Only MalformedShape errors are replaced. Blockers and other errors (a
+  Decls field) are kept.
+- A type named in the signature itself, or as a tag, keeps its own
+  message: there is no field to point at.
+- A sibling home unit counts as another package.
+- A field of a type of another package is reported once per shape, by
+  its printed text. T Int Int gives one message, T Int [Int] gives two.
+  Two types that print the same in an imported shape give one message,
+  but both are still read.
 - Each shape is read once per signature. A shape met again, or while it
   is being read, counts as fine there: if it is bad, the first reading
   reports it. So recursive shapes end, each bad shape is reported once,
   and the time is linear in the number of shapes.
+- Exception: a bad type of another package met again in a field is
+  reported again, as that field.
+- Exception: a type whose errors were replaced is read again, once, when
+  met outside a field. So its own errors show there.
+- Gap: a type of another package that reads as fine only because of a
+  cycle through a replaced type stays fine. The signature is in error
+  anyway.
+- Gap: with mutual recursion, that second reading can add a line. With
+  Ping = Ping Pong Int and Pong = Pong Ping, both of another package,
+  and W = W Pong, Macro (W -> Ping -> Expr) also says that Ping has a
+  field Pong. The other lines are right.
 -}
 
 {- Note [Synonym unfolding]
@@ -472,9 +496,22 @@ scopeBlockers known w = go Set.empty (sources w)
 data Progress = Progress
   { -- | The shapes already read, or being read.
     shapesRead :: Set Entity,
+    -- | The shapes read whose errors were all MalformedShape. Met again
+    -- in a field, they are reported as that field.
+    badShapes :: Set Entity,
+    -- | The shapes of another package whose own errors were replaced by
+    -- a field message. They are read again when met outside a field.
+    dropped :: Set Entity,
+    -- | For each shape, the fields of a type of another package already
+    -- reported.
+    fieldsReported :: Map Entity (Set FieldText),
     -- | How many more synonyms may be unfolded.
     fuel :: Int
   }
+
+-- | A field as printed. Fields are reported once per shape by this.
+newtype FieldText = FieldText String
+  deriving (Eq, Ord)
 
 -- | How many synonyms one signature may unfold in all. Only a time
 -- bound. See Note [Synonym unfolding].
@@ -513,13 +550,26 @@ andThen (Check k) next = Check $ \p -> case k p of
   (Blocked b, p') -> (Blocked b, p')
   (Unreadable d, p') -> (Unreadable d, p')
 
+-- | Run a reading.
+run :: Check a -> Progress -> (Verdict a, Progress)
+run (Check k) = k
+
 -- | A verdict, with no progress.
 verdict :: Verdict a -> Check a
 verdict v = Check (\p -> (v, p))
 
 -- | Read from the start.
 runCheck :: Check a -> Verdict a
-runCheck (Check k) = fst (k Progress {shapesRead = Set.empty, fuel = maxUnfolds})
+runCheck (Check k) = fst (k start)
+  where
+    start =
+      Progress
+        { shapesRead = Set.empty,
+          badShapes = Set.empty,
+          dropped = Set.empty,
+          fieldsReported = Map.empty,
+          fuel = maxUnfolds
+        }
 
 -- The reader
 
@@ -540,7 +590,8 @@ anchorSpan (Anchor w) = fromMaybe noSrcSpan w.at
 data Where
   = -- | In the signature of this macro.
     InSignature RdrName
-  | -- | In a field (this type) of this shape.
+  | -- | In a field of this shape. The type is the whole field as
+    -- written, also when reading a part of it.
     InField Entity Written
 
 -- | What the reader carries.
@@ -632,13 +683,28 @@ notASort place anchor p = failWith $ case place of
   InSignature m ->
     MalformedSignature
       MkMalformedSignature {at = anchorSpan anchor, macro = m, problem = p}
-  InField shape field ->
-    MalformedShape
-      MkMalformedShape
-        { at = anchorSpan anchor,
-          shape = Unqual shape.occ,
-          problem = FieldNotASort (Shown field.shown)
-        }
+  InField shape field -> fieldNotASort anchor shape field
+
+-- | A field of a shape that is not a sort.
+fieldNotASort :: Anchor -> Entity -> Written -> Diagnostic
+fieldNotASort anchor shape field =
+  MalformedShape
+    MkMalformedShape
+      { at = anchorSpan anchor,
+        shape = Unqual shape.occ,
+        problem = FieldNotASort (Shown field.shown)
+      }
+
+-- | Whether the package being compiled declares the type: the user can
+-- change it.
+inThisPackage :: Known -> Entity -> Bool
+inThisPackage known e = moduleUnit e.home == moduleUnit known.here
+
+-- | Whether a diagnostic is a MalformedShape.
+isMalformedShape :: Diagnostic -> Bool
+isMalformedShape d = case d of
+  MalformedShape _ -> True
+  _ -> False
 
 -- | Unfold the synonym at the head, until there is none. See
 -- Note [Synonym unfolding].
@@ -799,8 +865,8 @@ readSort env place outer w
           DataType t -> andThen (takesParameters env anchor t) $ \p ->
             if not (null args) && not p
               then blockAt anchor WrongKinds
-              else Shape e <$ shapeOf env anchor e
-          SourceOnly -> Shape e <$ shapeOf env anchor e
+              else Shape e <$ shapeIn env place anchor e
+          SourceOnly -> Shape e <$ shapeIn env place anchor e
           NotAType -> case anchor of
             Anchor Written {form = Apply ah _}
               | not (isVariable ah) -> bad (NotASort (headName ah))
@@ -827,7 +893,11 @@ shapeOf :: Env -> Anchor -> Entity -> Check ShapeDecl
 shapeOf env anchor e = Check $ \p ->
   if Set.member e p.shapesRead
     then (Readable ShapeDecl {name = e, tags = []}, p)
-    else let Check k = first in k p {shapesRead = Set.insert e p.shapesRead}
+    else case run first p {shapesRead = Set.insert e p.shapesRead} of
+      (v@(Unreadable ds), p')
+        | all isMalformedShape ds ->
+            (v, p' {badShapes = Set.insert e p'.badShapes})
+      r -> r
   where
     first = case Map.lookup e env.known.declared of
       Just (DataType t) -> andThen (takesParameters env anchor t) $ \p ->
@@ -841,6 +911,46 @@ shapeOf env anchor e = Check $ \p ->
     malformed problem =
       failWith . MalformedShape $
         MkMalformedShape {at = anchorSpan anchor, shape = Unqual e.occ, problem}
+
+-- | Read a data type as a shape, at this place. In a field, a type of
+-- another package that can't be a shape gives a field message instead
+-- of its own errors. See Note [Reading sorts].
+shapeIn :: Env -> Where -> Anchor -> Entity -> Check ShapeDecl
+shapeIn env place anchor e = case place of
+  InField parent field
+    | not (inThisPackage env.known e) -> Check $ \p ->
+        let key = FieldText (showPprUnsafe field.shown)
+            done = maybe False (Set.member key) (Map.lookup parent p.fieldsReported)
+            report = Unreadable (fieldNotASort anchor parent field :| [])
+            add = Map.insertWith Set.union parent (Set.singleton key)
+            record q = q {fieldsReported = add q.fieldsReported}
+         in if
+              -- The parent has this error already. Still read e: a blocker
+              -- or another error must not be lost.
+              | done -> replaced (Readable ShapeDecl {name = e, tags = []}) id p
+              -- e is read and bad already: just report the field.
+              | Set.member e p.badShapes -> (report, record p)
+              | otherwise -> replaced report record p
+  _ -> Check $ \p ->
+    -- A type whose errors were replaced by a field message is read
+    -- again here, where the user named it, so its own errors show.
+    run (shapeOf env anchor e) $
+      if Set.member e p.dropped
+        then
+          p
+            { dropped = Set.delete e p.dropped,
+              shapesRead = Set.delete e p.shapesRead,
+              badShapes = Set.delete e p.badShapes,
+              fieldsReported = Map.delete e p.fieldsReported
+            }
+        else p
+  where
+    -- Read e. If its errors are all MalformedShape, give v instead, and
+    -- mark e as dropped.
+    replaced v after p = case run (shapeOf env anchor e) p of
+      (Unreadable ds, p')
+        | all isMalformedShape ds -> (v, after p' {dropped = Set.insert e p'.dropped})
+      r -> r
 
 -- | Whether a data type takes type parameters. A kind signature
 -- written in this module is unfolded first. See 'Parameters'.
