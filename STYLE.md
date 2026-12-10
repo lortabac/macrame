@@ -110,7 +110,8 @@ Avoid features with a big compile-time cost unless the payoff is clear.
 
 ## Formatting
 
-`ormolu` is the formatter, with default settings. Run it before committing:
+`ormolu` is the formatter, version 0.8.0.2, with default settings. CI checks
+formatting with the same version. Run it before committing:
 
 ```
 ormolu -i $(git ls-files --cached --others --exclude-standard '*.hs' ':!*/fixtures/*')
