@@ -83,6 +83,7 @@ jobs:
       - name: Install ormolu
         run: |
           curl -fsSL --retry 3 -o ormolu.zip https://github.com/tweag/ormolu/releases/download/0.8.0.2/ormolu-x86_64-linux.zip
+          mkdir -p "$HOME/.local/bin"
           unzip -o ormolu.zip -d "$HOME/.local/bin"
           chmod +x "$HOME/.local/bin/ormolu"
           rm ormolu.zip
