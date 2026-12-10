@@ -1,0 +1,5 @@
+AmbiguousTag.hs:16:29: error:
+    [Macrame] The tag 'Opt' is ambiguous: it could be A.Opt or B.Opt
+
+AmbiguousTag.hs:18:28: error:
+    [Macrame] The tag 'Opt' is ambiguous: it could be A.Opt or B.Opt

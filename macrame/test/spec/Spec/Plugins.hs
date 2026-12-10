@@ -9,11 +9,15 @@ module Spec.Plugins
     Agreement (..),
     noAgree,
     agreePlugin,
+
+    -- * Terms
+    termsPlugin,
   )
 where
 
 import Control.Monad.IO.Class (liftIO)
 import Data.IORef (IORef, modifyIORef', readIORef)
+import Data.List (sort)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import GHC.Data.FastString (fsLit)
@@ -55,6 +59,10 @@ import Macrame.Internal.Signature
     readShape,
   )
 import Macrame.Internal.Sort (MacroSort, ShapeDecl (..), Tag (..), pprMacroSort, pprSort)
+import Macrame.Internal.Term (pprTerm)
+import Macrame.Internal.Uses (ReadUses (..), readUses)
+import Macrame.Internal.Walk (walk)
+import Spec.Samples (nameOf)
 
 -- | The plugin, plus a declaration @data Gen = Gen@ added to each
 -- module after the plugin ran. It stands for code the plugin can't see
@@ -181,3 +189,26 @@ agreePlugin ref =
 pprShape :: ShapeDecl -> SDoc
 pprShape d =
   ppr d.name.occ <+> hsep [ppr t.name.occ <+> hsep (map pprSort t.fields) | t <- d.tags]
+
+-- | The plugin, plus a record of the outermost uses of each module, as
+-- the plugin reads them: a line per use, per shape of its tags and per
+-- error.
+termsPlugin :: IORef [String] -> Plugin
+termsPlugin ref =
+  plugin
+    { parsedResultAction = \opts ms r -> do
+        env <- getHscEnv
+        let L _ m = r.parsedResultModule.hpm_module
+            c = collect m.hsmodDecls
+            split = segments c.decls
+        reading <- liftIO (readModule env ms m c split)
+        used <- liftIO (readUses env ms reading split c.decls (walk m))
+        let lines' =
+              ["use: " ++ oneLine (pprTerm t) | t <- used.uses]
+                ++ sort ["shape: " ++ oneLine (pprShape d) | d <- Map.elems used.shapes]
+                ++ ["error: " ++ nameOf d | d <- used.diagnostics]
+        liftIO (modifyIORef' ref (++ lines'))
+        parsedResultAction plugin opts ms r
+    }
+  where
+    oneLine = showSDocOneLine defaultSDocContext

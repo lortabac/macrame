@@ -77,6 +77,7 @@ module Macrame.Internal.Diagnostic
     SortAt (..),
     AmbiguousSort (..),
     UnknownTag (..),
+    TagReason (..),
     AmbiguousTag (..),
     ResolutionMismatch (..),
     ResolutionProblem (..),
@@ -576,7 +577,17 @@ data AmbiguousSort = MkAmbiguousSort
     variable :: RdrName
   }
 
-data UnknownTag = MkUnknownTag {at :: SrcSpan, tag :: RdrName}
+-- | A name after @:\@@ that is not a usable tag.
+data UnknownTag = MkUnknownTag {at :: SrcSpan, tag :: RdrName, reason :: TagReason}
+
+-- | Why a name can't be a tag.
+data TagReason
+  = -- | No data constructor of that name is in scope.
+    TagNotFound
+  | -- | A pattern synonym, not a data constructor.
+    TagPatternSynonym
+  | -- | A constructor of a data family instance.
+    TagFamilyInstance
 
 data AmbiguousTag = MkAmbiguousTag
   { at :: SrcSpan,

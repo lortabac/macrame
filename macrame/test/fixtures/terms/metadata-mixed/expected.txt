@@ -1,0 +1,14 @@
+MetadataMixed.hs:14:18: error:
+    [Macrame] ':@' cannot be mixed with ':' in one operator chain
+
+MetadataMixed.hs:16:18: error:
+    [Macrame] ':@' cannot be mixed with '+' in one operator chain
+
+MetadataMixed.hs:18:23: error:
+    [Macrame] ':@' cannot be mixed with ':' in one operator chain
+
+MetadataMixed.hs:21:26: error:
+    [Macrame] ':@' cannot be mixed with '&&' in one operator chain
+
+MetadataMixed.hs:23:30: error:
+    [Macrame] ':@' cannot be mixed with '||' in one operator chain

@@ -302,7 +302,9 @@ builders =
                   }
           },
     \h -> AmbiguousSort MkAmbiguousSort {at = h, macro = var "pair", variable = var "a"},
-    \h -> UnknownTag MkUnknownTag {at = h, tag = con "Foo"},
+    \h -> UnknownTag MkUnknownTag {at = h, tag = con "Foo", reason = TagNotFound},
+    \h -> UnknownTag MkUnknownTag {at = h, tag = con "P", reason = TagPatternSynonym},
+    \h -> UnknownTag MkUnknownTag {at = h, tag = con "DI", reason = TagFamilyInstance},
     \h ->
       AmbiguousTag
         MkAmbiguousTag

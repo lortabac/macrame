@@ -376,8 +376,15 @@ message d = case d of
         <+> q p.macro
         <+> text "fixes its sort variable"
         <+> q p.variable
-  UnknownTag p ->
-    line (text "The tag" <+> q p.tag <+> text "is not a data constructor in scope")
+  UnknownTag p -> line $ case p.reason of
+    TagNotFound ->
+      text "The tag" <+> q p.tag <+> text "is not a data constructor in scope"
+    TagPatternSynonym ->
+      text "The tag" <+> q p.tag <+> text "is a pattern synonym, not a data constructor"
+    TagFamilyInstance ->
+      text "The tag"
+        <+> q p.tag
+        <+> text "is a constructor of a data family instance, which cannot be a shape"
   AmbiguousTag p ->
     line $
       text "The tag"

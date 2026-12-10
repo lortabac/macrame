@@ -1,0 +1,20 @@
+UnknownTag.hs:26:29: error:
+    [Macrame] The tag 'Optionl' is not a data constructor in scope
+
+UnknownTag.hs:28:28: error:
+    [Macrame] The tag 'Q.Optional' is not a data constructor in scope
+
+UnknownTag.hs:30:31: error:
+    [Macrame] The tag 'P' is a pattern synonym, not a data constructor
+
+UnknownTag.hs:32:34: error:
+    [Macrame] The tag 'IP' is a pattern synonym, not a data constructor
+
+UnknownTag.hs:34:32: error:
+    [Macrame] The tag 'DI' is a constructor of a data family instance, which cannot be a shape
+
+UnknownTag.hs:36:35: error:
+    [Macrame] The tag 'IDI' is a constructor of a data family instance, which cannot be a shape
+
+UnknownTag.hs:38:28: error:
+    [Macrame] The tag 'Optionl' is not a data constructor in scope

@@ -1,0 +1,5 @@
+DeclsInTag.hs:16:29: error:
+    [Macrame] 'Decls' can only be the result of a signature
+
+DeclsInTag.hs:18:28: error:
+    [Macrame] 'Decls' can only be the result of a signature
