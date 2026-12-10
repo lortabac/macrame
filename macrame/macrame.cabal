@@ -25,7 +25,10 @@ library
     Macrame.Internal.Compat
     Macrame.Internal.Declared
     Macrame.Internal.Diagnostic
+    Macrame.Internal.Heads
+    Macrame.Internal.Match
     Macrame.Internal.Options
+    Macrame.Internal.Pattern
     Macrame.Internal.Pending
     Macrame.Internal.Plugin
     Macrame.Internal.Reader
@@ -57,7 +60,9 @@ test-suite spec
     Spec.Diff
     Spec.Fixture
     Spec.Golden
+    Spec.Match
     Spec.Parse
+    Spec.Pattern
     Spec.Plugins
     Spec.Samples
     Spec.Session

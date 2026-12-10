@@ -1,0 +1,11 @@
+SortMismatchAnnotation.hs:7:16: error:
+    [Macrame] The right side of '::' in a pattern must be a lowercase variable or '_'
+
+SortMismatchAnnotation.hs:10:16: error:
+    [Macrame] The right side of '::' in a pattern must be a lowercase variable or '_'
+
+SortMismatchAnnotation.hs:13:16: error:
+    [Macrame] The right side of '::' in a pattern must be a lowercase variable or '_'
+
+SortMismatchAnnotation.hs:16:16: error:
+    [Macrame] The right side of '::' in a pattern must be a lowercase variable or '_'

@@ -1,0 +1,2 @@
+SuspendedTag.hs:7:17: error: [GHC-76037]
+    Not in scope: type constructor or class ‘Feild’

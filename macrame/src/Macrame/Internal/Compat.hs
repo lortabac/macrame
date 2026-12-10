@@ -14,6 +14,8 @@ module Macrame.Internal.Compat
     quasiQuoter,
     itemHead,
     stringLiteral,
+    ConArgs (..),
+    conPatArgs,
 
     -- * Types
     ConFields (..),
@@ -36,6 +38,7 @@ import GHC.Hs
     HsBind,
     HsConDeclH98Details,
     HsConDetails (..),
+    HsConPatDetails,
     HsLit (..),
     HsTyVarBndr (..),
     HsType (..),
@@ -67,7 +70,7 @@ import GHC.Parser.Annotation (noAnn, noLocA)
 import GHC.Hs (HsBndrVar (..))
 #endif
 #if MIN_VERSION_ghc(9,14,0)
-import GHC.Hs (HsConDeclField (..), HsMultAnnOf (..))
+import GHC.Hs (HsConDeclField (..), HsMultAnnOf (..), Pat (..))
 import Language.Haskell.Syntax.Basic (SrcStrictness (..))
 #else
 import GHC.Hs (HsScaled (..))
@@ -218,6 +221,37 @@ stringLiteral l = case l of
 stringLiteral l = case l of
   HsString st s -> Just (st, s)
   _ -> Nothing
+#endif
+
+-- | The arguments of a constructor pattern.
+data ConArgs
+  = PrefixArgs [LPat GhcPs]
+  | InfixArgs (LPat GhcPs) (LPat GhcPs)
+  | -- | @C {..}@, in any form.
+    RecordArgs
+  | -- | Some type argument, as in @C \@t x@.
+    TypeArgs
+
+-- | The arguments of a constructor pattern. Before 9.14 type arguments
+-- are a list apart; from 9.14 they are 'InvisPat's among the others.
+conPatArgs :: HsConPatDetails GhcPs -> ConArgs
+#if MIN_VERSION_ghc(9,14,0)
+conPatArgs d = case d of
+  PrefixCon ps
+    | any (isInvis . unLoc) ps -> TypeArgs
+    | otherwise -> PrefixArgs ps
+  InfixCon a b -> InfixArgs a b
+  RecCon _ -> RecordArgs
+  where
+    isInvis p = case p of
+      InvisPat {} -> True
+      _ -> False
+#else
+conPatArgs d = case d of
+  PrefixCon [] ps -> PrefixArgs ps
+  PrefixCon _ _ -> TypeArgs
+  InfixCon a b -> InfixArgs a b
+  RecCon _ -> RecordArgs
 #endif
 
 -- | A module of the home units, if it was compiled in this session.

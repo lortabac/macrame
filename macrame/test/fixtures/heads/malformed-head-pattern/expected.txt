@@ -1,0 +1,44 @@
+MalformedHeadPattern.hs:11:9: error:
+    [Macrame] A macro clause cannot have the pattern '!x'
+
+MalformedHeadPattern.hs:12:9: error:
+    [Macrame] A macro clause cannot have the pattern '~x'
+
+MalformedHeadPattern.hs:13:9: error:
+    [Macrame] A macro clause cannot have the pattern '(v -> p)'
+
+MalformedHeadPattern.hs:14:10: error:
+    [Macrame] A macro clause cannot have the pattern 'Rec {}'
+
+MalformedHeadPattern.hs:15:10: error:
+    [Macrame] A macro clause cannot have the pattern 'Rec {f = x}'
+
+MalformedHeadPattern.hs:16:10: error:
+    [Macrame] A macro clause cannot have the pattern 'x :| xs'
+
+MalformedHeadPattern.hs:17:10: error:
+    [Macrame] A macro clause cannot have the pattern 'x `Pair` y'
+
+MalformedHeadPattern.hs:18:10: error:
+    [Macrame] A macro clause cannot have the pattern 'x M.:@ y'
+
+MalformedHeadPattern.hs:19:9: error:
+    [Macrame] A macro clause cannot have the pattern '@a'
+
+MalformedHeadPattern.hs:20:9: error:
+    [Macrame] A macro clause cannot have the pattern '(type a)'
+
+MalformedHeadPattern.hs:21:9: error:
+    [Macrame] A macro clause cannot have the pattern '(# a, b #)'
+
+MalformedHeadPattern.hs:22:10: error:
+    [Macrame] A macro clause cannot have the pattern 'n+1'
+
+MalformedHeadPattern.hs:23:9: error:
+    [Macrame] A macro clause cannot have the pattern '$(p)'
+
+MalformedHeadPattern.hs:24:10: error:
+    [Macrame] A macro clause cannot have the pattern 'C @t x'
+
+MalformedHeadPattern.hs:25:9: error:
+    [Macrame] A macro clause cannot have the pattern '1#'

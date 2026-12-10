@@ -1,0 +1,74 @@
+SortMismatchPattern.hs:9:10: error:
+    [Macrame] Wrong sort in a pattern
+        expected: Var
+        found:    [a, b], a list pattern
+
+SortMismatchPattern.hs:12:11: error:
+    [Macrame] Wrong sort in a pattern
+        expected: Str
+        found:    a : as, a list pattern
+
+SortMismatchPattern.hs:15:10: error:
+    [Macrame] Wrong sort in a pattern
+        expected: Str
+        found:    (a, b), a tuple pattern
+
+SortMismatchPattern.hs:18:10: error:
+    [Macrame] Wrong sort in a pattern
+        expected: (Expr, Expr, Expr)
+        found:    (a, b), a tuple pattern
+
+SortMismatchPattern.hs:21:10: error:
+    [Macrame] Wrong sort in a pattern
+        expected: Var
+        found:    (), a unit pattern
+
+SortMismatchPattern.hs:24:10: error:
+    [Macrame] Wrong sort in a pattern
+        expected: Var
+        found:    (p :: t), an annotated pattern
+
+SortMismatchPattern.hs:27:11: error:
+    [Macrame] Wrong sort in a pattern
+        expected: Desc
+        found:    Just x, a constructor pattern
+
+SortMismatchPattern.hs:30:11: error:
+    [Macrame] Wrong sort in a pattern
+        expected: Con
+        found:    T a, a constructor pattern
+
+SortMismatchPattern.hs:33:10: error:
+    [Macrame] Wrong sort in a pattern
+        expected: Var
+        found:    T, a constructor pattern
+
+SortMismatchPattern.hs:36:11: error:
+    [Macrame] Wrong sort in a pattern
+        expected: Con
+        found:    M.T, a qualified name
+
+SortMismatchPattern.hs:39:11: error:
+    [Macrame] Wrong sort in a pattern
+        expected: Var
+        found:    1, a literal pattern
+
+SortMismatchPattern.hs:42:11: error:
+    [Macrame] Wrong sort in a pattern
+        expected: Con
+        found:    "s", a literal pattern
+
+SortMismatchPattern.hs:45:12: error:
+    [Macrame] Wrong sort in a pattern
+        expected: Macro (Expr -> Expr)
+        found:    C x, a constructor pattern
+
+SortMismatchPattern.hs:48:11: error:
+    [Macrame] Wrong sort in a pattern
+        expected: a
+        found:    1, a literal pattern
+
+SortMismatchPattern.hs:51:12: error:
+    [Macrame] Wrong sort in a pattern
+        expected: [Expr]
+        found:    (:) a b, a constructor pattern

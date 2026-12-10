@@ -1,0 +1,29 @@
+Reserved.hs:12:10: error:
+    [Macrame] 'each' is reserved and cannot be bound in a macro clause
+
+Reserved.hs:15:10: error:
+    [Macrame] 'spread' is reserved and cannot be bound in a macro clause
+
+Reserved.hs:18:10: error:
+    [Macrame] 'Each' is reserved and cannot be bound in a macro clause
+
+Reserved.hs:21:11: error:
+    [Macrame] 'Each' is reserved and cannot be used as an ordinary name in a macro clause
+
+Reserved.hs:24:11: error:
+    [Macrame] 'Each' is reserved and cannot be used as a tag in a macro clause
+
+Reserved.hs:27:16: error:
+    [Macrame] 'Spread' is reserved and cannot be used as a tag in a macro clause
+
+Reserved.hs:30:11: error:
+    [Macrame] 'Spread' is reserved and cannot be used as an ordinary name in a macro clause
+
+Reserved.hs:33:10: error:
+    [Macrame] 'Each' is reserved and cannot be used as an ordinary name in a macro clause
+
+Reserved.hs:36:16: error:
+    [Macrame] 'each' is reserved and cannot be bound in a macro clause
+
+Reserved.hs:38:7: error:
+    [Macrame] 'each' is reserved and cannot be the name of a macro in a macro clause

@@ -59,6 +59,7 @@ import Macrame.Internal.Signature
     readShape,
   )
 import Macrame.Internal.Sort (MacroSort, ShapeDecl (..), Tag (..), pprMacroSort, pprSort)
+import Macrame.Internal.Tags (newTagTable, tagContext)
 import Macrame.Internal.Term (pprTerm)
 import Macrame.Internal.Uses (ReadUses (..), readUses)
 import Macrame.Internal.Walk (walk)
@@ -202,7 +203,9 @@ termsPlugin ref =
             c = collect m.hsmodDecls
             split = segments c.decls
         reading <- liftIO (readModule env ms m c split)
-        used <- liftIO (readUses env ms reading split c.decls (walk m))
+        table <- liftIO (newTagTable reading)
+        let cx = tagContext env ms reading split c.decls
+        used <- liftIO (readUses cx table (walk m))
         let lines' =
               ["use: " ++ oneLine (pprTerm t) | t <- used.uses]
                 ++ sort ["shape: " ++ oneLine (pprShape d) | d <- Map.elems used.shapes]

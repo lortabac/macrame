@@ -5,6 +5,7 @@ module Macrame.Internal.Report
     message,
     ghcDiagnostic,
     bodyFound,
+    patternFound,
 
     -- * Reporting
     wanted,
@@ -370,6 +371,19 @@ message d = case d of
       lines'
         (text "The variable" <+> q t.name <+> text "has two different sorts")
         (positionLines [(s.at, shown s.sort) | s <- [t.first, t.second]])
+    AnnotationNotAVariable _ ->
+      line
+        ( text
+            "The right side of '::' in a pattern must be a lowercase variable or '_'"
+        )
+    WrongFieldCount w ->
+      line $
+        text "The tag"
+          <+> q w.tag
+          <+> text "takes"
+          <+> count w.declared "field"
+          <> text ", but is given"
+          <+> int w.given
   AmbiguousSort p ->
     line $
       text "No argument of"
@@ -596,6 +610,21 @@ bodyFound k t = Shown $ case k of
   DeclarationsBody -> text "[d| ... |]," <+> bodyKind k
   TypeBody -> text "[t| ... |]," <+> bodyKind k
   ExpressionBody -> text t <> comma <+> bodyKind k
+
+-- | The @found:@ part of a pattern of the wrong sort: the pattern, then
+-- its form.
+patternFound :: PatternKind -> Shown -> Shown
+patternFound k t = Shown (shown t <> comma <+> patternKind k)
+
+patternKind :: PatternKind -> SDoc
+patternKind k = text $ case k of
+  ListPattern -> "a list pattern"
+  TuplePattern -> "a tuple pattern"
+  UnitPattern -> "a unit pattern"
+  AnnotatedPattern -> "an annotated pattern"
+  ConstructorPattern -> "a constructor pattern"
+  LiteralPattern -> "a literal pattern"
+  QualifiedName -> "a qualified name"
 
 bodyKind :: BodyKind -> SDoc
 bodyKind k = text $ case k of

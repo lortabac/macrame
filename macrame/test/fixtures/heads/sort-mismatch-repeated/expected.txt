@@ -1,0 +1,19 @@
+SortMismatchRepeated.hs:9:14: error:
+    [Macrame] The variable 'x' has two different sorts
+      SortMismatchRepeated.hs:9:12: Expr
+      SortMismatchRepeated.hs:9:14: [Expr]
+
+SortMismatchRepeated.hs:12:16: error:
+    [Macrame] The variable 'x' has two different sorts
+      SortMismatchRepeated.hs:12:13: Expr
+      SortMismatchRepeated.hs:12:16: Ty
+
+SortMismatchRepeated.hs:15:23: error:
+    [Macrame] The variable 'x' has two different sorts
+      SortMismatchRepeated.hs:15:14: Expr
+      SortMismatchRepeated.hs:15:23: Str
+
+SortMismatchRepeated.hs:18:28: error:
+    [Macrame] The variable 't' has two different sorts
+      SortMismatchRepeated.hs:18:19: Ty
+      SortMismatchRepeated.hs:18:28: Con

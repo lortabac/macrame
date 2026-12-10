@@ -1,0 +1,2 @@
+QualifiedTag.hs:11:10: error:
+    [Macrame] The tag 'Shapes.Record' takes 2 fields, but is given 1

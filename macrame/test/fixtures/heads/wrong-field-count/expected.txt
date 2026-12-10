@@ -1,0 +1,8 @@
+WrongFieldCount.hs:11:11: error:
+    [Macrame] The tag 'Record' takes 2 fields, but is given 1
+
+WrongFieldCount.hs:14:16: error:
+    [Macrame] The tag 'Key' takes 1 field, but is given 0
+
+WrongFieldCount.hs:17:16: error:
+    [Macrame] The tag 'Optional' takes 0 fields, but is given 1

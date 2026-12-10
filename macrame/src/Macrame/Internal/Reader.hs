@@ -18,6 +18,11 @@ module Macrame.Internal.Reader
     readType,
     readExprUse,
     readTypeUse,
+
+    -- * Literals
+    overLiteral,
+    literal,
+    negated,
   )
 where
 
@@ -137,7 +142,8 @@ data constructor even when written in a type.
 -- | What a tag turned out to be.
 data TagLookup
   = -- | A data constructor and its type: a shape, or a type GHC will
-    -- reject anyway.
+    -- reject anyway. For 'Macrame.Internal.Tags.constructorLookup', a
+    -- data constructor and its type, not read as a shape.
     IsTag Entity Entity
   | -- | Not a data constructor in scope, or one that can't be a tag.
     TagRejected TagReason

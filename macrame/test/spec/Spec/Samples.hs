@@ -32,7 +32,7 @@ import Macrame.Internal.Options
     UnknownOption (..),
     defaultOptions,
   )
-import Macrame.Internal.Report (addToParsed, bodyFound)
+import Macrame.Internal.Report (addToParsed, bodyFound, patternFound)
 
 -- | A plugin that reports all 'samples' for every module.
 samplesPlugin :: Plugin
@@ -300,6 +300,26 @@ builders =
                     first = SortAt {at = loc "A.hs" 3 5, sort = shown "Expr"},
                     second = SortAt {at = h, sort = shown "[Expr]"}
                   }
+          },
+    \h ->
+      SortMismatch
+        MkSortMismatch
+          { problem =
+              Mismatch
+                MkMismatch
+                  { at = h,
+                    place = InPattern,
+                    expected = shown "Var",
+                    found = patternFound ListPattern (shown "[a, b]")
+                  }
+          },
+    \h -> SortMismatch MkSortMismatch {problem = AnnotationNotAVariable h},
+    \h ->
+      SortMismatch
+        MkSortMismatch
+          { problem =
+              WrongFieldCount
+                MkWrongFieldCount {at = h, tag = con "Record", declared = 2, given = 1}
           },
     \h -> AmbiguousSort MkAmbiguousSort {at = h, macro = var "pair", variable = var "a"},
     \h -> UnknownTag MkUnknownTag {at = h, tag = con "Foo", reason = TagNotFound},

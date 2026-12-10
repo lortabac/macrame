@@ -1,0 +1,20 @@
+MalformedMetadata.hs:9:16: error:
+    [Macrame] The right side of ':@' must be a tag, alone or applied to its fields
+
+MalformedMetadata.hs:12:16: error:
+    [Macrame] The right side of ':@' must be a tag, alone or applied to its fields
+
+MalformedMetadata.hs:15:16: error:
+    [Macrame] The right side of ':@' must be a tag, alone or applied to its fields
+
+MalformedMetadata.hs:18:11: error:
+    [Macrame] ':@' cannot be mixed with ':' in one operator chain
+
+MalformedMetadata.hs:21:11: error:
+    [Macrame] ':@' cannot be mixed with ':' in one operator chain
+
+MalformedMetadata.hs:24:11: error:
+    [Macrame] ':@' cannot be mixed with ':|' in one operator chain
+
+MalformedMetadata.hs:27:11: error:
+    [Macrame] ':@' cannot be mixed with 'Pair' in one operator chain

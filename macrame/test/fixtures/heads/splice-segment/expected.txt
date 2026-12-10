@@ -1,0 +1,2 @@
+SpliceSegment.hs:9:17: error: [GHC-76037]
+    Not in scope: type constructor or class ‘Later’
