@@ -146,6 +146,7 @@ import Macrame.Internal.Sort
     pprSort,
   )
 import Macrame.Internal.Stub (sortsModule, stub)
+import Spec.Body (bodyTests)
 import Spec.Coverage (coverageTests)
 import Spec.Diff (DiffLine (..), diff)
 import Spec.Fixture (Fixture (..), loadFixture)
@@ -233,6 +234,7 @@ tests tc root buildRoot =
     ++ patternTests tc
     ++ matchTests tc
     ++ coverageTests tc
+    ++ bodyTests tc
     ++ [agreement, termsRead]
   where
     termsRead = Test "terms: the plugin reads uses" $ do

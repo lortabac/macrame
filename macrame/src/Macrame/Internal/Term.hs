@@ -15,11 +15,15 @@ module Macrame.Internal.Term
     Piece (..),
     TagRef (..),
     Use (..),
+    WrittenAs (..),
+    Bound (..),
     Sorted (..),
 
     -- * Opaque code
     Code (writtenIn, syntax, holes, rendered),
     Syntax (..),
+    Hole (..),
+    SiteKind (..),
     code,
     placeholder,
     placeholderIndex,
@@ -42,6 +46,7 @@ where
 
 import Data.Char (isDigit)
 import Data.Data (Data, gmapQ, gmapT)
+import Data.List (intersperse)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Type.Equality ((:~:) (..))
@@ -52,6 +57,7 @@ import GHC.Hs
     HsExpr (..),
     HsOverLit (..),
     HsType (..),
+    LHsDecl,
     LHsExpr,
     LHsType,
     OverLitVal (..),
@@ -59,7 +65,7 @@ import GHC.Hs
   )
 import GHC.Parser.Annotation (LocatedN)
 import GHC.Types.Name.Occurrence (NameSpace, mkOccNameFS, occNameFS, occNameString)
-import GHC.Types.Name.Reader (RdrName (..))
+import GHC.Types.Name.Reader (RdrName (..), rdrNameOcc)
 import GHC.Types.SourceText (FractionalLit (..), IntegralLit (..))
 import GHC.Types.SrcLoc (GenLocated (..), SrcSpan, unLoc)
 import GHC.Unit.Module (Module)
@@ -77,6 +83,7 @@ import GHC.Utils.Outputable
     ppr,
     pprPrefixOcc,
     punctuate,
+    semi,
     showSDocOneLine,
     text,
     (<+>),
@@ -99,11 +106,11 @@ Metadata is a field of every term, not a node around it. So
 a list belongs to the list. The writers drop it: that is erasure.
 
 Code is GHC's tree for anything else: a lambda, a case, other
-operators. Inside it, each use of expand and each :@ chain (a site) is
-read as a term and kept in a list of holes. In the tree, the site
-becomes a placeholder: a name spelled Hole%<n>, n its place in the
-list. The writer fills each placeholder by where it stands: an
-expression, a type or a name.
+operators. Inside it, each use of expand, each :@ chain and each
+head variable (a site) is read as a term and kept in a list of
+holes. In the tree, the site becomes a placeholder: a name spelled
+Hole%<n>, n its place in the list. The writer fills each placeholder
+by where it stands: an expression, a type or a name.
 
 Hole%<n> can't be written in source (% is not an identifier
 character) and isn't a fresh name (those start with _). If one leaked,
@@ -111,6 +118,33 @@ GHC would reject it as an unbound constructor.
 
 Identifiers keep the name as written. The writers remake its namespace
 from its spelling and where it goes.
+
+Variables: in a clause body, a variable bound by the head is a Bound
+where a part goes (in a list, a tuple, an application, an argument of
+expand), and a hole where it stands in opaque code. A Bound is never
+written: it must be replaced first.
+
+A : chain is a List when its last tail is a list. When the last tail
+could have a list sort (a Bound or a use) it is a ConsChain: elements
+and that tail. Any other : chain is opaque.
+
+Sites: each hole says what kind of place it was in (SiteKind):
+
+- an expression or a type: a use, a :@ chain, or a head variable;
+- the operator of an application, a section or a type operator;
+- a pattern variable;
+- any other name: a binder, a signature, a constructor, a field label,
+  a type variable binder, INLINE and fixity names, a name quote 'x.
+  One name can give several sites: f = ... has fun_id and the match's
+  name, and a signature adds one more;
+- a naked line of a declaration quotation (not $(..)) that is a use,
+  wherever such a quotation is met.
+
+A name site is lowercase or uppercase as its spelling says: the
+parser picks the case of each position, so the spelling is enough.
+
+Declaration code: the body of a [d| |] quotation is always opaque code
+over its declarations, with holes like any other code.
 
 Not supported: ListTuplePuns turned off. Then [a] and () mean other
 things, and the reader doesn't notice.
@@ -137,6 +171,12 @@ data Node
   | -- | @type T@ in an expression; the inner term was read as a type.
     TypeForm Term
   | Use Use
+  | -- | A variable bound by the head of a clause.
+    Bound Bound
+  | -- | A @:@ chain whose last tail could have a list sort: a 'Bound'
+    -- or a 'Use'. With a list as the tail the chain is a 'List'; with
+    -- anything else it is opaque.
+    ConsChain (NonEmpty Term) Term
   | -- | A node of a shape. The readers never make it.
     Node TagRef [Term]
   | -- | Anything else, as GHC parsed it, with holes.
@@ -196,8 +236,17 @@ data Use = MkUse
   { -- | The word @expand@.
     expandAt :: SrcSpan,
     macro :: Identifier,
-    arguments :: [Term]
+    arguments :: [Term],
+    -- | The sort checker needs it: some sorts take a term written one
+    -- way and not the other.
+    written :: WrittenAs
   }
+
+-- | How a use was written: in an expression or in a type.
+data WrittenAs = AsExpression | AsType
+
+-- | A variable bound by the head, with the sort of its place.
+data Bound = MkBound {name :: LocatedN RdrName, sort :: Sort}
 
 -- | A term read against a sort. Nothing makes it yet.
 data Sorted = Sorted {sort :: Sort, term :: Term}
@@ -208,21 +257,45 @@ data Sorted = Sorted {sort :: Sort, term :: Term}
 data Code = MkCode
   { writtenIn :: Module,
     syntax :: Syntax,
-    holes :: [Term],
+    holes :: [Hole],
     -- | The text identity compares. See 'identical'.
     rendered :: String
   }
 
--- | Expression or type syntax.
-data Syntax = ExprSyntax (LHsExpr GhcPs) | TySyntax (LHsType GhcPs)
+-- | Expression, type or declaration syntax.
+data Syntax
+  = ExprSyntax (LHsExpr GhcPs)
+  | TySyntax (LHsType GhcPs)
+  | DeclsSyntax [LHsDecl GhcPs]
+
+-- | A term read at a site of opaque code, and the kind of the site.
+data Hole = Hole {site :: SiteKind, term :: Term}
+
+-- | Where a site is in opaque code. See Note [Terms].
+data SiteKind
+  = -- | An expression.
+    ExprSite
+  | -- | A type.
+    TypeSite
+  | -- | Any other name: a binder, a signature, a constructor, a field,
+    -- a type variable. Lowercase or uppercase as its spelling says.
+    NameSite
+  | -- | The operator of an application or a section.
+    OperatorSite
+  | -- | A pattern variable.
+    PatternSite
+  | -- | A naked line of a declaration quotation.
+    LineSite
+  deriving (Eq, Show)
 
 -- | Opaque code, with its text for 'identical' worked out once.
-code :: Module -> Syntax -> [Term] -> Code
+code :: Module -> Syntax -> [Hole] -> Code
 code m s hs = MkCode {writtenIn = m, syntax = s, holes = hs, rendered = render s}
   where
     render x = showSDocOneLine defaultSDocContext $ case x of
       ExprSyntax e -> ppr (unparen e)
       TySyntax t -> ppr (unparen t)
+      DeclsSyntax ds -> hsep (punctuate semi (map (ppr . unparen) ds))
 
 -- | The placeholder for hole n, in a namespace. See Note [Terms].
 placeholder :: Int -> NameSpace -> RdrName
@@ -297,7 +370,8 @@ noSyntaxInside x
 -- and from the same module, literals as written, metadata in the same
 -- order. Positions don't count. Opaque code is the same when its text,
 -- with parentheses around atoms dropped, is the same, and so are its
--- holes and its module.
+-- holes and its module. Head variables are the same by spelling: they
+-- come from one clause. How a use was written doesn't count.
 identical :: Term -> Term -> Bool
 identical a b = all2 samePiece a.metadata b.metadata && sameNode a.node b.node
 
@@ -314,18 +388,23 @@ sameNode a b = case (a, b) of
   (TypeForm x, TypeForm y) -> identical x y
   (Use x, Use y) ->
     sameIdentifier x.macro y.macro && all2 identical x.arguments y.arguments
+  (Bound x, Bound y) -> spelling x == spelling y
+  (ConsChain xs s, ConsChain ys t) ->
+    all2 identical (NonEmpty.toList xs) (NonEmpty.toList ys) && identical s t
   (Node t xs, Node u ys) -> t.constructor == u.constructor && all2 identical xs ys
   (Code x, Code y) ->
     x.writtenIn == y.writtenIn
       && sameSyntax x.syntax y.syntax
       && x.rendered == y.rendered
-      && all2 identical x.holes y.holes
+      && all2 identical (map (.term) x.holes) (map (.term) y.holes)
   _ -> False
   where
     sameSyntax x y = case (x, y) of
       (ExprSyntax _, ExprSyntax _) -> True
       (TySyntax _, TySyntax _) -> True
+      (DeclsSyntax _, DeclsSyntax _) -> True
       _ -> False
+    spelling v = occNameFS (rdrNameOcc (unLoc v.name))
 
 -- | The same literal: the same text as written, the same kind and
 -- sign. So @0x10@ is not @16@.
@@ -377,12 +456,15 @@ nodeSize n = case n of
   App f xs -> size f + sum (fmap size xs)
   TypeForm x -> size x
   Use u -> 1 + sum (map size u.arguments)
+  Bound _ -> 1
+  ConsChain xs t -> sum (fmap size xs) + size t
   Node _ xs -> sum (map size xs)
-  Code c -> syntaxNodes c.syntax + sum (map size c.holes)
+  Code c -> syntaxNodes c.syntax + sum (map (size . (.term)) c.holes)
   where
     syntaxNodes s = case s of
       ExprSyntax e -> nodes e
       TySyntax ty -> nodes ty
+      DeclsSyntax ds -> nodes ds
 
 -- | The expression, type and pattern nodes inside.
 nodes :: (Data a) => a -> Int
@@ -413,8 +495,10 @@ eraseNode n = case n of
   App f xs -> App (erase f) (fmap erase xs)
   TypeForm x -> TypeForm (erase x)
   Use u -> Use u {arguments = map erase u.arguments}
+  Bound _ -> n
+  ConsChain xs t -> ConsChain (fmap erase xs) (erase t)
   Node t xs -> Node t (map erase xs)
-  Code c -> Code c {holes = map erase c.holes}
+  Code c -> Code c {holes = map (\h -> Hole {site = h.site, term = erase h.term}) c.holes}
 
 -- | Every tag in a term, in its metadata, parts and holes.
 tagsIn :: Term -> [TagRef]
@@ -431,8 +515,10 @@ tagsIn t = concatMap piece t.metadata ++ inNode t.node
       App f xs -> tagsIn f ++ concatMap tagsIn xs
       TypeForm x -> tagsIn x
       Use u -> concatMap tagsIn u.arguments
+      Bound _ -> []
+      ConsChain xs tl -> concatMap tagsIn xs ++ tagsIn tl
       Node tg xs -> tg : concatMap tagsIn xs
-      Code c -> concatMap tagsIn c.holes
+      Code c -> concatMap (tagsIn . (.term)) c.holes
 
 -- Printing
 
@@ -461,6 +547,7 @@ atomicNode n = case n of
   Tuple {} -> True
   Unit -> True
   Annotated _ _ -> True
+  Bound _ -> True
   Code _ -> True
   _ -> False
 
@@ -475,6 +562,9 @@ pprNode n = case n of
   App f xs -> hsep (operand f : map operand (NonEmpty.toList xs))
   TypeForm x -> text "type" <+> operand x
   Use u -> hsep (text "expand" : pprPrefixOcc u.macro.name : map operand u.arguments)
+  Bound b -> char '<' <> pprPrefixOcc (unLoc b.name) <> char '>'
+  ConsChain xs tl ->
+    hsep (intersperse (char ':') (map operand (NonEmpty.toList xs ++ [tl])))
   Node tg xs -> hsep (pprPrefixOcc (unLoc tg.written) : map operand xs)
   Code c ->
     char '{'
@@ -487,6 +577,7 @@ pprNode n = case n of
     kind s = case s of
       ExprSyntax _ -> "e:"
       TySyntax _ -> "t:"
+      DeclsSyntax _ -> "d:"
     holeList hs = case hs of
       [] -> empty
       _ ->
@@ -494,7 +585,7 @@ pprNode n = case n of
           <+> hsep
             ( punctuate
                 comma
-                [ text (placeholderPrefix ++ show i) <+> equals <+> pprTerm h
+                [ text (placeholderPrefix ++ show i) <+> equals <+> pprTerm h.term
                 | (i, h) <- zip [0 :: Int ..] hs
                 ]
             )

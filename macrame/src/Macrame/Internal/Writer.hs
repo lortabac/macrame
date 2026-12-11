@@ -21,7 +21,7 @@ import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (isJust, listToMaybe)
 import Data.Type.Equality ((:~:) (..))
 import Data.Typeable (cast, eqT)
-import GHC.Builtin.Types (listTyConName, unitDataCon)
+import GHC.Builtin.Types (consDataConName, listTyConName, unitDataCon)
 import GHC.Core.DataCon (dataConName)
 import GHC.Data.FastString (FastString)
 import GHC.Hs
@@ -34,13 +34,16 @@ import GHC.Hs
     HsType (..),
     LHsExpr,
     LHsType,
+    LPat,
+    Pat (..),
     PromotionFlag (..),
     SrcSpanAnnA,
     mkHsImplicitSigType,
     mkHsWildCardBndrs,
   )
 import GHC.Hs.Expr (noSyntaxExpr)
-import GHC.Hs.Utils (mkHsFractional, mkHsIntegral, mkHsPar)
+import GHC.Hs.Type (mkHsOpTy)
+import GHC.Hs.Utils (mkHsFractional, mkHsIntegral, mkHsOpApp, mkHsPar)
 import GHC.Parser.Annotation (LocatedN, getLocA, noAnn, noAnnSrcSpan)
 import GHC.Types.Basic (Boxity (..))
 import GHC.Types.Name.Occurrence
@@ -61,6 +64,7 @@ import GHC.Utils.Lexeme (isLexCon, isLexVarId)
 import Language.Haskell.Syntax.Extension (noExtField)
 import Macrame.Internal.Term
   ( Code (..),
+    Hole (..),
     Identifier (..),
     Literal (..),
     LiteralValue (..),
@@ -94,12 +98,19 @@ writeExpr t = case t.node of
       <*> traverse asOneExpr (NonEmpty.toList xs)
   TypeForm x -> located . HsEmbTy noAnn . mkHsWildCardBndrs <$> asOneType x
   Use _ -> Nothing
+  Bound _ -> Nothing
+  ConsChain xs tl ->
+    foldr (\e rest -> located (mkHsOpApp e cons rest))
+      <$> asOneExpr tl
+      <*> traverse asOneExpr (NonEmpty.toList xs)
   Node _ _ -> Nothing
   Code c -> case c.syntax of
     ExprSyntax e -> filled c e
     TySyntax _ -> Nothing
+    DeclsSyntax _ -> Nothing
   where
     located = L (noAnnSrcSpan t.at)
+    cons = Exact consDataConName
     sigType ty =
       mkHsWildCardBndrs (L (noAnnSrcSpan (getLocA ty)) (mkHsImplicitSigType ty))
 
@@ -124,11 +135,18 @@ writeType t = case t.node of
       <*> traverse asOneType (NonEmpty.toList xs)
   TypeForm x -> writeType x
   Use _ -> Nothing
+  Bound _ -> Nothing
+  ConsChain xs tl ->
+    foldr (\x rest -> located (mkHsOpTy NotPromoted x cons rest))
+      <$> asOneType tl
+      <*> traverse asOneType (NonEmpty.toList xs)
   Node _ _ -> Nothing
   Code c -> case c.syntax of
     TySyntax ty -> filled c ty
     ExprSyntax _ -> Nothing
+    DeclsSyntax _ -> Nothing
   where
+    cons = name t.at (Exact consDataConName)
     located :: a -> GenLocated SrcSpanAnnA a
     located = L (noAnnSrcSpan t.at)
     tuple = located . HsTupleTy noAnn HsBoxedOrConstraintTuple
@@ -206,13 +224,22 @@ filled c x = do
 
 -- | Fill each placeholder by where it stands: an expression, a type, or
 -- a name.
-fill :: forall a. (Data a) => [Term] -> a -> Maybe a
+fill :: forall a. (Data a) => [Hole] -> a -> Maybe a
 fill hs x
   | Just Refl <- eqT @a @(LHsExpr GhcPs) = case unLoc x of
       HsVar _ (L _ r) | Just n <- placeholderIndex r -> asOneExpr =<< hole n
       _ -> gmapM (fill hs) x
   | Just Refl <- eqT @a @(LHsType GhcPs) = case unLoc x of
       HsTyVar _ _ (L _ r) | Just n <- placeholderIndex r -> asOneType =<< hole n
+      _ -> gmapM (fill hs) x
+  -- A pattern variable takes only a name (the name case below puts it
+  -- in). Any other term gives Nothing.
+  | Just Refl <- eqT @a @(LPat GhcPs) = case unLoc x of
+      VarPat _ (L _ r) | Just n <- placeholderIndex r -> do
+        t <- hole n
+        case t.node of
+          Ident _ -> gmapM (fill hs) x
+          _ -> Nothing
       _ -> gmapM (fill hs) x
   | Just Refl <- eqT @a @(LocatedN RdrName) = case x of
       L l r | Just n <- placeholderIndex r -> do
@@ -224,7 +251,7 @@ fill hs x
   | noSyntaxInside x = Just x
   | otherwise = gmapM (fill hs) x
   where
-    hole n = listToMaybe (drop n hs)
+    hole n = (.term) <$> listToMaybe (drop n hs)
 
 -- | A name put where a placeholder was: in its namespace's syntax.
 inPlaceOf :: RdrName -> RdrName -> RdrName
