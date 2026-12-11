@@ -21,6 +21,7 @@ module Macrame.Internal.Diagnostic
     Shown (..),
     Alternatives (..),
     Argument (..),
+    PatternKind (..),
 
     -- * Definitions
     MalformedMacroHead (..),
@@ -75,6 +76,7 @@ module Macrame.Internal.Diagnostic
     PassedMacroHasSortVariables (..),
     TwoSorts (..),
     SortAt (..),
+    WrongFieldCount (..),
     AmbiguousSort (..),
     UnknownTag (..),
     TagReason (..),
@@ -271,6 +273,17 @@ data Alternatives = Alternatives {first :: Global, others :: NonEmpty Global}
 
 -- | An argument of a macro, counted from 1.
 data Argument = Argument {macro :: RdrName, position :: Int}
+
+-- | The form of a pattern, for a pattern of the wrong sort.
+data PatternKind
+  = ListPattern
+  | TuplePattern
+  | UnitPattern
+  | AnnotatedPattern
+  | ConstructorPattern
+  | LiteralPattern
+  | -- | A qualified uppercase name, like @M.T@.
+    QualifiedName
 
 -- Definitions
 
@@ -531,6 +544,11 @@ data SortProblem
     DeclsNotAResult SrcSpan
   | -- | The positions of a repeated variable have different sorts.
     TwoSorts TwoSorts
+  | -- | In a pattern @(p :: t)@, a @t@ that is not a lowercase variable
+    -- or @_@. At @t@.
+    AnnotationNotAVariable SrcSpan
+  | -- | A tag with more or fewer fields than its type declares.
+    WrongFieldCount WrongFieldCount
 
 -- | A term of the wrong sort.
 data Mismatch = MkMismatch
@@ -569,6 +587,16 @@ data TwoSorts = MkTwoSorts {name :: RdrName, first :: SortAt, second :: SortAt}
 
 -- | A position of a variable and its sort there.
 data SortAt = SortAt {at :: SrcSpan, sort :: Shown}
+
+-- | Reported at the tag.
+data WrongFieldCount = MkWrongFieldCount
+  { at :: SrcSpan,
+    tag :: RdrName,
+    -- | How many fields the tag's type declares.
+    declared :: Int,
+    -- | How many fields the tag is given.
+    given :: Int
+  }
 
 data AmbiguousSort = MkAmbiguousSort
   { at :: SrcSpan,
@@ -778,6 +806,8 @@ location d = case d of
     PassedMacroHasSortVariables v -> v.at
     DeclsNotAResult s -> s
     TwoSorts t -> t.second.at
+    AnnotationNotAVariable s -> s
+    WrongFieldCount w -> w.at
   AmbiguousSort p -> p.at
   UnknownTag p -> p.at
   AmbiguousTag p -> p.at

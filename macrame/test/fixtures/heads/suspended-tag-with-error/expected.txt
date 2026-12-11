@@ -1,0 +1,4 @@
+SuspendedTagWithError.hs:13:13: error:
+    [Macrame] Wrong sort in a pattern
+        expected: Var
+        found:    [a, b], a list pattern

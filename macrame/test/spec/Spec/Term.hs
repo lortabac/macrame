@@ -7,6 +7,20 @@
 module Spec.Term
   ( -- * Tests
     termTests,
+
+    -- * Snippets
+    Lang (..),
+    Snippet (..),
+    ex,
+    ty,
+    with,
+    from,
+    term,
+    tags,
+    shown,
+    describe,
+    testModule,
+    moduleNamed,
   )
 where
 

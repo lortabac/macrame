@@ -89,7 +89,7 @@ import GHC.Types.TyThing (TyThing (..))
 import GHC.Types.Var (VarBndr (..), isInvisibleForAllTyFlag)
 import GHC.Unit.Module (Module, moduleUnit)
 import GHC.Unit.Module.ModSummary (ModSummary (..))
-import GHC.Utils.Outputable (empty, showPprUnsafe)
+import GHC.Utils.Outputable (empty, ppr, showPprUnsafe)
 import Macrame.Internal.Clause
   ( Body (..),
     Collection (..),
@@ -98,7 +98,7 @@ import Macrame.Internal.Clause
     Group (..),
     Signature (..),
     Status (..),
-    sourceText,
+    snippet,
   )
 import Macrame.Internal.Declared
   ( Builtin (..),
@@ -1140,16 +1140,12 @@ bodySpan b = case b of
 -- | The text of a body for a message: its source on one line, cut
 -- after 40 characters. Without the source, GHC's printing of it.
 codeText :: Maybe String -> Body -> String
-codeText source b = cut (unwords (words raw))
+codeText source b = snippet source (bodySpan b) printed
   where
-    raw = fromMaybe printed (sourceText source (bodySpan b))
     printed = case b of
-      ExprBody e -> showPprUnsafe e
-      DeclsBody _ ds -> showPprUnsafe ds
-      TyBody _ t -> showPprUnsafe t
-    cut t
-      | length t > 40 = take 40 t ++ "..."
-      | otherwise = t
+      ExprBody e -> ppr e
+      DeclsBody _ ds -> ppr ds
+      TyBody _ t -> ppr t
 
 -- | The shapes that some sorts reach, read.
 reachedShapes :: Known -> [MacroSort] -> Map Entity ShapeDecl

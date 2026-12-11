@@ -27,6 +27,7 @@ module Macrame.Internal.Term
     -- * Operations
     identical,
     sameName,
+    sameLiteral,
     size,
     erase,
     tagsIn,
@@ -303,8 +304,7 @@ identical a b = all2 samePiece a.metadata b.metadata && sameNode a.node b.node
 sameNode :: Node -> Node -> Bool
 sameNode a b = case (a, b) of
   (Ident x, Ident y) -> sameIdentifier x y
-  (Lit x, Lit y) ->
-    x.written == y.written && sameKind x.value y.value
+  (Lit x, Lit y) -> sameLiteral x y
   (List xs, List ys) -> all2 identical xs ys
   (Tuple x1 x2 xs, Tuple y1 y2 ys) -> all2 identical (x1 : x2 : xs) (y1 : y2 : ys)
   (Unit, Unit) -> True
@@ -322,15 +322,21 @@ sameNode a b = case (a, b) of
       && all2 identical x.holes y.holes
   _ -> False
   where
-    sameKind x y = case (x, y) of
+    sameSyntax x y = case (x, y) of
+      (ExprSyntax _, ExprSyntax _) -> True
+      (TySyntax _, TySyntax _) -> True
+      _ -> False
+
+-- | The same literal: the same text as written, the same kind and
+-- sign. So @0x10@ is not @16@.
+sameLiteral :: Literal -> Literal -> Bool
+sameLiteral x y = x.written == y.written && sameKind x.value y.value
+  where
+    sameKind a b = case (a, b) of
       (StringLit _, StringLit _) -> True
       (CharLit _, CharLit _) -> True
       (IntegerLit s _, IntegerLit t _) -> s == t
       (FractionalLit s _, FractionalLit t _) -> s == t
-      _ -> False
-    sameSyntax x y = case (x, y) of
-      (ExprSyntax _, ExprSyntax _) -> True
-      (TySyntax _, TySyntax _) -> True
       _ -> False
 
 samePiece :: Piece -> Piece -> Bool

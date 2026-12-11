@@ -1,0 +1,8 @@
+MalformedShapeTag.hs:11:16: error:
+    [Macrame] 'Maybe' cannot be a shape: it has type parameters
+
+MalformedShapeTag.hs:14:16: error:
+    [Macrame] 'Record' cannot be a shape: it uses record syntax
+
+MalformedShapeTag.hs:17:16: error:
+    [Macrame] 'Decls' can only be the result of a signature

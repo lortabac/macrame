@@ -149,7 +149,9 @@ import Macrame.Internal.Stub (sortsModule, stub)
 import Spec.Diff (DiffLine (..), diff)
 import Spec.Fixture (Fixture (..), loadFixture)
 import Spec.Golden (Outcome (..), judge)
+import Spec.Match (matchTests)
 import Spec.Parse (parseModuleText)
+import Spec.Pattern (patternTests)
 import Spec.Plugins (Agree (..), Agreement (..), agreePlugin, noAgree, termsPlugin)
 import Spec.Samples (nameOf, samples, warningPlugin)
 import Spec.Session (Captured (..), Toolchain (..), compileWith, showSessionError)
@@ -227,6 +229,8 @@ tests tc root buildRoot =
     ++ judgeTests
     ++ performanceTests tc
     ++ termTests tc
+    ++ patternTests tc
+    ++ matchTests tc
     ++ [agreement, termsRead]
   where
     termsRead = Test "terms: the plugin reads uses" $ do

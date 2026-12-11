@@ -9,6 +9,7 @@ where
 
 import Control.Monad.IO.Class (liftIO)
 import Data.Either (fromRight)
+import Data.IORef (readIORef)
 import Data.List (partition)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (isJust, mapMaybe)
@@ -48,6 +49,7 @@ import Macrame.Internal.Diagnostic
     Diagnostic (..),
     isError,
   )
+import Macrame.Internal.Heads (ReadHeads (..), readHeads)
 import Macrame.Internal.Options (Options (..), defaultOptions, parseOptions)
 import Macrame.Internal.Pending (Key (..), Pending (..), forget, recall, remember)
 import Macrame.Internal.Report (addToParsed, addToRenamed)
@@ -68,6 +70,7 @@ import Macrame.Internal.Signature
     SuspendedMacro (..),
     readModule,
   )
+import Macrame.Internal.Tags (TagTable (..), newTagTable, tagContext)
 import Macrame.Internal.Uses (ReadUses (..), isOutermostUse, readUses)
 import Macrame.Internal.Walk (Owner (..), walk)
 
@@ -137,10 +140,19 @@ macros ms opts result = do
     if opts.resolveAll || any signed collection.groups || any isOutermostUse events
       then Just <$> liftIO (readModule env ms m collection split)
       else pure Nothing
-  used <- case reading of
-    Just r -> Just <$> liftIO (readUses env ms r split collection.decls events)
+  -- Heads and uses share one table of tags.
+  parts <- case reading of
+    Just r -> liftIO $ do
+      let cx = tagContext env ms r split collection.decls
+      ref <- newTagTable r
+      heads <- readHeads cx ref ms r.macros
+      used <- readUses cx ref events
+      table <- readIORef ref
+      pure (Just Parts {heads, used, resolved = reverse table.resolved})
     Nothing -> pure Nothing
-  let held = [s.name | Just r <- [reading], s <- r.macros.suspended]
+  let held =
+        [s.name | Just r <- [reading], s <- r.macros.suspended]
+          ++ [s.name | Just p <- [parts], s <- p.heads.suspended]
       kept g = g `notElem` held
       ds =
         concat
@@ -151,13 +163,13 @@ macros ms opts result = do
           ++ collection.stray
           ++ [o.diagnostic | o <- scan events, ownedBy kept o.owner]
           ++ maybe [] (.diagnostics) reading
-          ++ maybe [] (.diagnostics) used
+          ++ concat [p.heads.diagnostics ++ p.used.diagnostics | Just p <- [parts]]
       resolved = case reading of
         Nothing -> []
         Just r ->
           uniqueNames
             ( r.resolved
-                ++ maybe [] (.resolved) used
+                ++ maybe [] (.resolved) parts
                 ++ if opts.resolveAll
                   then resolveAll r.scopes split.splices collection.groups events
                   else []
@@ -189,6 +201,14 @@ macros ms opts result = do
     ownedBy kept o = case o of
       InClausesOf g -> kept g
       _ -> True
+
+-- | The heads and uses of a module, read.
+data Parts = Parts
+  { heads :: ReadHeads,
+    used :: ReadUses,
+    -- | Every tag resolved, to compare with GHC.
+    resolved :: [Resolved]
+  }
 
 -- | The key of a module's pending state.
 keyOf :: ModSummary -> Key

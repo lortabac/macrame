@@ -8,16 +8,13 @@ module Macrame.Internal.Uses
 where
 
 import Data.Foldable (toList)
-import Data.IORef (newIORef, readIORef)
+import Data.IORef (IORef, readIORef)
 import Data.Map.Strict (Map)
-import GHC.Driver.Env (HscEnv)
-import GHC.Hs (GhcPs, LHsDecl)
-import GHC.Unit.Module.ModSummary (ModSummary (..))
+import GHC.Parser.Annotation (getLocA)
 import Macrame.Internal.Diagnostic (Diagnostic)
 import Macrame.Internal.Reader (Got (..), readExprUse, readTypeUse)
-import Macrame.Internal.Resolve (Resolved, Split (..))
-import Macrame.Internal.Scope (Entity, constructorOrigins)
-import Macrame.Internal.Signature (Reading (..))
+import Macrame.Internal.Resolve (segmentOf)
+import Macrame.Internal.Scope (Entity)
 import Macrame.Internal.Sort (ShapeDecl)
 import Macrame.Internal.Tags (TagContext (..), TagTable (..), shapesOf, tagLookup)
 import Macrame.Internal.Term (Term, tagsIn)
@@ -34,8 +31,6 @@ data ReadUses = ReadUses
   { -- | One term per use read without errors.
     uses :: [Term],
     diagnostics :: [Diagnostic],
-    -- | Every tag resolved, to compare with GHC.
-    resolved :: [Resolved],
     -- | The shapes of the tags, and what their fields reach.
     shapes :: Map Entity ShapeDecl
   }
@@ -49,24 +44,14 @@ isOutermostUse e = case (e.context.region, e.context.within, e.what) of
   (OrdinaryCode, Free, TypeUseEvent _) -> True
   _ -> False
 
--- | Read every outermost use, with its tags.
-readUses ::
-  HscEnv -> ModSummary -> Reading -> Split -> [LHsDecl GhcPs] -> [Event] -> IO ReadUses
-readUses env ms reading split decls events = do
-  ref <- newIORef TagTable {known = reading.known, resolved = []}
-  let cx =
-        TagContext
-          { env,
-            here,
-            scopes = reading.scopes,
-            splices = split.splices,
-            decls,
-            origins = constructorOrigins decls
-          }
-      tags = tagLookup cx ref
+-- | Read every outermost use, with its tags. Each tag resolves in
+-- the scope where it is written. The names resolved go to the table.
+readUses :: TagContext -> IORef TagTable -> [Event] -> IO ReadUses
+readUses cx ref events = do
+  let tags n = tagLookup cx ref (segmentOf cx.splices (getLocA n)) n
       readOne e = case e.what of
-        ExprUseEvent u -> Just <$> readExprUse tags here u
-        TypeUseEvent u -> Just <$> readTypeUse tags here u
+        ExprUseEvent u -> Just <$> readExprUse tags cx.here u
+        TypeUseEvent u -> Just <$> readTypeUse tags cx.here u
         _ -> pure Nothing
   results <- traverse readOne (filter isOutermostUse events)
   table <- readIORef ref
@@ -75,8 +60,5 @@ readUses env ms reading split decls events = do
     ReadUses
       { uses = terms,
         diagnostics = concat [toList ds | Just (Rejected ds) <- results],
-        resolved = reverse table.resolved,
         shapes = shapesOf table (concatMap tagsIn terms)
       }
-  where
-    here = ms.ms_mod

@@ -28,6 +28,7 @@ module Macrame.Internal.Clause
 
     -- * Source text
     sourceText,
+    snippet,
   )
 where
 
@@ -82,6 +83,7 @@ import GHC.Types.SrcLoc
     SrcSpan (..),
     unLoc,
   )
+import GHC.Utils.Outputable (SDoc, showPprUnsafe)
 import Macrame.Internal.Compat (matchPats, rhsList)
 import Macrame.Internal.Diagnostic
 import Macrame.Internal.Stub (stub)
@@ -229,6 +231,8 @@ data BadHead
     -- unqualified lowercase variable.
     NoName
   | KeywordName Keyword
+  | -- | @each@ or @spread@.
+    LoopName LoopWord
 
 -- | Which keyword a name is. Only an unqualified name in the variable
 -- or type variable namespace is one.
@@ -257,6 +261,8 @@ clauseHead (L _ m) = case (m.m_ctxt, matchPats m) of
   (FunRhs {mc_fixity = Infix}, _) -> Left NoName
   (_, L _ (VarPat _ n@(L _ r@(Unqual o))) : _)
     | Just k <- keywordOf r -> Left (KeywordName k)
+    | occNameString o == "each" -> Left (LoopName Each)
+    | occNameString o == "spread" -> Left (LoopName Spread)
     | not (isSymOcc o) -> Right n
   _ -> Left NoName
 
@@ -277,6 +283,16 @@ sourceText source s = case (source, s) of
   (Just t, RealSrcSpan _ (Strict.Just (BufSpan (BufPos a) (BufPos b)))) ->
     Just (take (b - a) (drop a t))
   _ -> Nothing
+
+-- | Some code for a message: its source on one line, cut after 40
+-- characters. Without the source, the printed form.
+snippet :: Maybe String -> SrcSpan -> SDoc -> String
+snippet source s printed = cut (unwords (words raw))
+  where
+    raw = fromMaybe (showPprUnsafe printed) (sourceText source s)
+    cut t
+      | length t > 40 = take 40 t ++ "..."
+      | otherwise = t
 
 -- Collecting
 
@@ -344,6 +360,8 @@ entry lm@(L l m) = case clauseHead lm of
   Left NoName -> Bad (MalformedMacroHead (MkMalformedMacroHead at NoMacroName))
   Left (KeywordName k) ->
     Bad (ReservedName (MkReservedName (nameSpan lm) (KeywordMisused k NamedMacro)))
+  Left (LoopName w) ->
+    Bad (ReservedName (MkReservedName (nameSpan lm) (LoopWordMisused w LoopNamedMacro)))
   Right n ->
     Good
       Clause
