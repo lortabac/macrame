@@ -1,0 +1,28 @@
+Nested.hs:6:1: warning: [-Wincomplete-patterns]
+    [Macrame] The clauses of 'zipped' do not cover every argument its signature allows
+        not matched: [] (_ : _)
+        not matched: (_ : _) []
+
+Nested.hs:12:1: warning: [-Wincomplete-patterns]
+    [Macrame] The clauses of 'tree' do not cover every argument its signature allows
+        not matched: (Node (_ : _))
+
+Nested.hs:16:1: warning: [-Wincomplete-patterns]
+    [Macrame] The clauses of 'pair' do not cover every argument its signature allows
+        not matched: (_ : _, _)
+
+Nested.hs:19:1: warning: [-Wincomplete-patterns]
+    [Macrame] The clauses of 'short' do not cover every argument its signature allows
+        not matched: (_ : _ : _)
+
+Nested.hs:25:1: warning: [-Wincomplete-patterns]
+    [Macrame] The clauses of 'colour' do not cover every argument its signature allows
+        not matched: Orange
+        not matched: Yellow
+        not matched: Green
+        not matched: Blue
+        ...
+
+Nested.hs:33:1: warning: [-Wincomplete-patterns]
+    [Macrame] The clauses of 'box' do not cover every argument its signature allows
+        not matched: (Box (Neg _ : _))

@@ -500,7 +500,9 @@ message d = case d of
           <+> q p.macro
           <+> text "do not cover every argument its signature allows"
       )
-      [nest 4 (text "not matched:" <+> shown m) | m <- p.missing]
+      ( [nest 4 (text "not matched:" <+> shown m) | m <- NonEmpty.toList p.missing]
+          ++ [nest 4 (text "...") | MoreNotShown <- [p.rest]]
+      )
   UnusedMacroParameter p ->
     line $
       text "The"

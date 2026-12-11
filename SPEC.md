@@ -649,8 +649,8 @@ Arguments are expanded first. To expand `expand m a1 … an`:
 2. Select the first clause of `m` whose head matches the resulting
    arguments ([Patterns and matching](#5-patterns-and-matching)). If
    none matches, the use is an error (`NoMatchingMacroClause`); this
-   can happen only for a macro whose clauses were reported as not
-   exhaustive (section 5).
+   can happen only for a macro whose clauses are judged incomplete
+   (section 5).
 3. Build the expansion from the clause
    ([Bodies and substitution](#6-bodies-and-substitution)).
 4. Replace the use with the expansion.
@@ -899,9 +899,9 @@ Haskell.
   `macro same x x = True` alone does not cover `expand same a b`.
 
 A use that no clause matches is `NoMatchingMacroClause`. It can occur
-only for a macro that got this warning. A consumer can thus support
-some constructors of a shape and leave the others out, at the price of
-the warning.
+only for a macro whose clauses are judged incomplete, even if the
+warning is turned off. A consumer can thus support some constructors
+of a shape and leave the others out, at the price of the warning.
 
 ### Metadata
 
@@ -2631,7 +2631,7 @@ detected after renaming (section 14):
 
 | Name | Condition |
 |---|---|
-| `NoMatchingMacroClause` | No clause matches the use. Only for a macro that got `IncompleteMacroClauses`. |
+| `NoMatchingMacroClause` | No clause matches the use. Only for a macro judged incomplete (`IncompleteMacroClauses`), whatever the warning flags. |
 | `ArgumentNotAName` | A qualified identifier in a binding position or in a name expression. |
 | `NamePrefixMismatch` | `dropPrefix p e` where `e` does not start with `p`. |
 | `MalformedMacroName` | A placeholder used as an identifier whose value is not a valid identifier of the placeholder's class, or is a reserved word, `macro` or `expand`. |

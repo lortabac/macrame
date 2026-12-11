@@ -1,0 +1,19 @@
+Tests.hs:7:1: warning: [-Wincomplete-patterns]
+    [Macrame] The clauses of 'total' do not cover every argument its signature allows
+        not matched: _
+
+Tests.hs:11:1: warning: [-Wincomplete-patterns]
+    [Macrame] The clauses of 'greeting' do not cover every argument its signature allows
+        not matched: _
+
+Tests.hs:14:1: warning: [-Wincomplete-patterns]
+    [Macrame] The clauses of 'typeName' do not cover every argument its signature allows
+        not matched: _
+
+Tests.hs:20:1: warning: [-Wincomplete-patterns]
+    [Macrame] The clauses of 'parser' do not cover every argument its signature allows
+        not matched: _
+
+Tests.hs:23:1: warning: [-Wincomplete-patterns]
+    [Macrame] The clauses of 'lit' do not cover every argument its signature allows
+        not matched: _

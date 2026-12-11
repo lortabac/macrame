@@ -1,0 +1,3 @@
+Sum.hs:8:1: warning: [-Wincomplete-patterns]
+    [Macrame] The clauses of 'area' do not cover every argument its signature allows
+        not matched: (Square _)

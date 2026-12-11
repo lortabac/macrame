@@ -4,9 +4,9 @@ module Positive where
 
 import Macrame (Decls, Expr, Macro, Ty, Var)
 
-swap :: Macro (Expr -> Expr)
+swap :: Macro ((Expr, Expr) -> Expr)
 answer :: Macro Expr
-allOf :: Macro (Expr -> Expr)
+allOf :: Macro ([Expr] -> Expr)
 pair :: Macro (Ty -> Ty)
 counter :: Macro (Var -> Decls)
 nothing :: Macro Decls

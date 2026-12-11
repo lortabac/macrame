@@ -386,63 +386,71 @@ Empty.hs:104:1: warning: [-Wincomplete-patterns]
         not matched: []
         not matched: (_ : _ : _)
 
-Empty.hs:105:1: warning: [-Wunused-matches]
-    [Macrame] The head variable 'x' is not used in its clause
+Empty.hs:105:1: warning: [-Wincomplete-patterns]
+    [Macrame] The clauses of 'option' do not cover every argument its signature allows
+        not matched: (Key _)
+        not matched: (Default _)
+        not matched: (Nest _)
+        not matched: Opt
+        ...
 
 Empty.hs:106:1: warning: [-Wunused-matches]
-    [Macrame] The placeholder 'x' is not used in its clause
+    [Macrame] The head variable 'x' is not used in its clause
 
 Empty.hs:107:1: warning: [-Wunused-matches]
-    [Macrame] The loop variable 'x' is not used in its clause
+    [Macrame] The placeholder 'x' is not used in its clause
 
 Empty.hs:108:1: warning: [-Wunused-matches]
+    [Macrame] The loop variable 'x' is not used in its clause
+
+Empty.hs:109:1: warning: [-Wunused-matches]
     [Macrame] The local binder 'y' is not used in the body of 'swap'
 
-Empty.hs:109:1: warning: [-Wunused-local-binds]
+Empty.hs:110:1: warning: [-Wunused-local-binds]
     [Macrame] The local binder 'y' is not used in the body of 'swap'
 
-Empty.hs:110:1: warning:
+Empty.hs:111:1: warning:
     [Macrame] 'x' refers to A.x, but a use at A.hs:7:3 generates a top-level 'x' in module 'App'
         (turn off with -fplugin-opt=Macrame:no-warn-generated-name-mismatch)
 
-Empty.hs:111:1: warning:
+Empty.hs:112:1: warning:
     [Macrame] Module 'App' defines an operator ':@', which macros read as metadata
         (turn off with -fplugin-opt=Macrame:no-warn-metadata-operator)
 
-Empty.hs:112:1: warning:
+Empty.hs:113:1: warning:
     [Macrame] The import of 'Data.Tagged' brings an operator ':@' into scope, which macros read as metadata
         (turn off with -fplugin-opt=Macrame:no-warn-metadata-operator)
 
-Empty.hs:113:1: error:
+Empty.hs:114:1: error:
     [Macrame] Unknown option "foo"; the options are max-depth, max-expansions, max-nodes, dump-expansions, no-warn-generated-name-mismatch and no-warn-metadata-operator
 
-Empty.hs:114:1: error:
+Empty.hs:115:1: error:
     [Macrame] The option max-nodes needs a value, as in max-nodes=1000000
 
-Empty.hs:115:1: error:
+Empty.hs:116:1: error:
     [Macrame] The option dump-expansions takes no value, but is given "yes"
 
-Empty.hs:116:1: error:
+Empty.hs:117:1: error:
     [Macrame] The option max-depth needs a positive whole number, not "abc"
 
-Empty.hs:117:1: error:
+Empty.hs:118:1: error:
     [Macrame] The value "99999999999999999999" of option max-expansions is too large; the largest is 9223372036854775807
 
-Empty.hs:118:1: error:
+Empty.hs:119:1: error:
     [Macrame] The name bindings of 'Get', 'Set' and 'Put' depend on each other in a cycle
 
-Empty.hs:119:1: error:
+Empty.hs:120:1: error:
     [Macrame] The 21st argument of 'map' must be the name of a macro, but 'foo' is not in scope
 
-Empty.hs:120:1: error:
+Empty.hs:121:1: error:
     [Macrame] The 22nd argument of 'map' must be the name of a macro, but 'foo' is not in scope
 
-Empty.hs:121:1: error:
+Empty.hs:122:1: error:
     [Macrame] The 23rd argument of 'map' must be the name of a macro, but 'foo' is not in scope
 
-Empty.hs:122:1: error:
+Empty.hs:123:1: error:
     [Macrame] The 111th argument of 'map' must be the name of a macro, but 'foo' is not in scope
 
-Empty.hs:123:1: error:
+Empty.hs:124:1: error:
     [Macrame] The name 'x' from a clause lands inside the scope of a local variable of the same name, bound at <no location info>
-      in the expansion of Lib.swap, used at Empty.hs:123:1
+      in the expansion of Lib.swap, used at Empty.hs:124:1

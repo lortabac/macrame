@@ -423,7 +423,16 @@ builders =
         MkIncompleteMacroClauses
           { at = h,
             macro = var "swap",
-            missing = [shown "[]", shown "(_ : _ : _)"]
+            missing = shown "[]" :| [shown "(_ : _ : _)"],
+            rest = AllShown
+          },
+    \h ->
+      IncompleteMacroClauses
+        MkIncompleteMacroClauses
+          { at = h,
+            macro = var "option",
+            missing = shown "(Key _)" :| map shown ["(Default _)", "(Nest _)", "Opt"],
+            rest = MoreNotShown
           },
     \h -> unusedParameter h HeadVariable,
     \h -> unusedParameter h Placeholder,

@@ -1,0 +1,3 @@
+Same.hs:7:1: warning: [-Wincomplete-patterns]
+    [Macrame] The clauses of 'same' do not cover every argument its signature allows
+        not matched: _ _
