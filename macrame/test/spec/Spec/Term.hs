@@ -21,6 +21,7 @@ module Spec.Term
     describe,
     testModule,
     moduleNamed,
+    baseExtensions,
   )
 where
 
@@ -58,9 +59,11 @@ import Macrame.Internal.Reader (Got (..), TagLookup (..), readExprUse, readTypeU
 import Macrame.Internal.Scope (Entity (..))
 import Macrame.Internal.Term
   ( Code (..),
+    Hole (..),
     Identifier (..),
     Literal (..),
     Node (..),
+    SiteKind (..),
     Syntax (..),
     Term (..),
     Use (..),
@@ -112,6 +115,7 @@ testModule = moduleNamed "Test"
 moduleNamed :: String -> Module
 moduleNamed = mkModule (stringToUnit "main") . mkModuleName
 
+-- | The extensions every snippet is parsed with.
 baseExtensions :: [String]
 baseExtensions =
   [ "TypeOperators",
@@ -216,6 +220,8 @@ kind t = case t.node of
   App _ _ -> "App"
   TypeForm _ -> "TypeForm"
   Use _ -> "Use"
+  Bound _ -> "Bound"
+  ConsChain {} -> "ConsChain"
   Node _ _ -> "Node"
   Code _ -> "Code"
 
@@ -578,7 +584,7 @@ writerTests tc =
         r >>= \t -> case t.node of
           Code c | ExprSyntax e <- c.syntax -> do
             let hand = code testModule (ExprSyntax (binderToPlaceholder e))
-                at hs = writeExpr t {node = Code (hand hs)}
+                at hs = writeExpr t {node = Code (hand (map (Hole PatternSite) hs))}
             case at [name "y"] of
               Just w -> expect (oneLine w == "\\ y -> 1") ("wrote " ++ oneLine w)
               Nothing -> Left "not written"
@@ -646,7 +652,7 @@ writerTests tc =
                 }
         }
     withX t = case t.node of
-      Code c -> writeExpr t {node = Code c {holes = [name "x"]}}
+      Code c -> writeExpr t {node = Code c {holes = [Hole ExprSite (name "x")]}}
       _ -> Nothing
     listOf xs = Term {at = noSrcSpan, metadata = [], node = List xs}
     isNothing' :: Maybe a -> Bool

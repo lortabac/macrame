@@ -58,6 +58,7 @@ test-suite spec
   hs-source-dirs: test/spec
   main-is:        Main.hs
   other-modules:
+    Spec.Body
     Spec.Coverage
     Spec.Diff
     Spec.Fixture

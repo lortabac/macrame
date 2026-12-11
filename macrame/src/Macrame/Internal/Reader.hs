@@ -19,6 +19,12 @@ module Macrame.Internal.Reader
     readExprUse,
     readTypeUse,
 
+    -- * Bodies
+    Variables,
+    readBodyExpr,
+    readBodyType,
+    readBodyDecls,
+
     -- * Literals
     overLiteral,
     literal,
@@ -30,13 +36,16 @@ import Data.Data (Data, gmapM)
 import Data.Foldable (toList)
 import Data.Functor.Compose (Compose (..))
 import Data.List.NonEmpty (NonEmpty (..))
+import Data.Map.Strict (Map)
+import Data.Map.Strict qualified as Map
 import Data.Type.Equality ((:~:) (..))
 import Data.Typeable (eqT)
 import GHC.Builtin.Types (consDataConName, listTyConName, nilDataConName, unitDataCon)
 import GHC.Core.DataCon (dataConName)
-import GHC.Data.FastString (FastString, fsLit, unpackFS)
+import GHC.Data.FastString (FastString, LexicalFastString (..), fsLit, unpackFS)
 import GHC.Hs
   ( GhcPs,
+    HsDecl (..),
     HsExpr (..),
     HsOuterTyVarBndrs (..),
     HsOverLit (..),
@@ -45,11 +54,17 @@ import GHC.Hs
     HsTupleSort (..),
     HsTyLit (..),
     HsType (..),
+    HsUntypedSplice (..),
     HsWildCardBndrs (..),
+    LHsDecl,
     LHsExpr,
     LHsType,
+    LPat,
     OverLitVal (..),
+    Pat (..),
     PromotionFlag (..),
+    SpliceDecl (..),
+    SpliceDecoration (..),
   )
 import GHC.Hs qualified as Hs
 import GHC.Parser.Annotation (LocatedN, getLocA, locA, noAnn, noAnnSrcSpan)
@@ -60,8 +75,10 @@ import GHC.Types.Name.Occurrence
     dataName,
     mkDataOccFS,
     occNameFS,
+    occNameSpace,
     occNameString,
     tcName,
+    varName,
   )
 import GHC.Types.Name.Reader (RdrName (..))
 import GHC.Types.SourceText
@@ -88,17 +105,22 @@ import Macrame.Internal.Diagnostic
     UnknownTag (..),
   )
 import Macrame.Internal.Scope (Entity, toGlobal)
+import Macrame.Internal.Sort (Sort)
 import Macrame.Internal.Term
-  ( Code,
+  ( Bound (..),
+    Code,
+    Hole (..),
     Identifier (..),
     Literal (..),
     LiteralValue (..),
     Node (..),
     Piece (..),
     Sign (..),
+    SiteKind (..),
     Syntax (..),
     TagRef (..),
     Term (..),
+    WrittenAs (..),
     code,
     noSyntaxInside,
     placeholder,
@@ -117,8 +139,12 @@ to the right in types. The reader flattens a chain (never through
 parentheses) into its operands and operators, then:
 
 1. Only ':': a list, if the last operand is a list ([], [..], or
-   another such chain): a : b : [] and a : [b] are [a, b]. Else the
-   chain is opaque (x : rest).
+   another such chain): a : b : [] and a : [b] are [a, b]. Else, if
+   the last operand could have a list sort (a head variable, a use, or
+   one of these with metadata), a ConsChain: x : expand h y. A last
+   operand that is itself such a ':' chain in parentheses is
+   flattened: x : (y : gs) is x : y : gs. Else the chain is opaque
+   (x : rest). No sort is looked up.
 2. Only ':@' (unqualified, not promoted): metadata. The first operand
    is the term; each later one must be a tag, a constructor name alone
    or applied to its fields. The pieces go after the metadata the term
@@ -137,6 +163,21 @@ as do sections like (:@ T).
 
 Tags: the callback gets the name in the data namespace, as a tag is a
 data constructor even when written in a type.
+
+Variables: a body is read with the variables its head binds, by
+spelling. Where a part goes, a head variable reads as a Bound. The
+name after expand is never one: the use is found before its parts.
+
+Sites: in opaque code, a site is a use, a ':@' chain, or any place a
+head variable stands. Also a naked line of a declaration quotation
+that is a use. The kinds of site: see Note [Terms] in
+"Macrame.Internal.Term". A head variable in an expression or a type
+reads as a Bound; at any other site it becomes one without reading.
+
+A use or a ':@' chain is a site before its operator is looked at, so
+a ':@' chain stays one site. A quasi-quote is never looked into: its
+quoter is no site. A record pun C {f} has one site, the label: the
+parser's right side of a pun is a made-up name.
 -}
 
 -- | What a tag turned out to be.
@@ -173,24 +214,69 @@ instance Applicative Got where
 -- | Reading, in the caller's Applicative.
 type Reading m = Compose m Got
 
+-- | The variables a head binds, by spelling, with their sorts.
+type Variables = Map LexicalFastString Sort
+
 -- | What the readers carry.
-data Env m = Env {tags :: Tags m, here :: Module}
+data Env m = Env {tags :: Tags m, here :: Module, variables :: Variables}
 
 -- | Read an expression.
 readExpr :: (Applicative m) => Tags m -> Module -> LHsExpr GhcPs -> m (Got Term)
-readExpr tags here = getCompose . expr Env {tags, here}
+readExpr tags here = getCompose . expr Env {tags, here, variables = Map.empty}
 
 -- | Read a type.
 readType :: (Applicative m) => Tags m -> Module -> LHsType GhcPs -> m (Got Term)
-readType tags here = getCompose . ty Env {tags, here}
+readType tags here = getCompose . ty Env {tags, here, variables = Map.empty}
 
 -- | Read a use of @expand@ in an expression.
 readExprUse :: (Applicative m) => Tags m -> Module -> ExprUse -> m (Got Term)
-readExprUse tags here = getCompose . exprUseTerm Env {tags, here}
+readExprUse tags here =
+  getCompose . exprUseTerm Env {tags, here, variables = Map.empty}
 
 -- | Read a use of @expand@ in a type.
 readTypeUse :: (Applicative m) => Tags m -> Module -> TypeUse -> m (Got Term)
-readTypeUse tags here = getCompose . typeUseTerm Env {tags, here}
+readTypeUse tags here =
+  getCompose . typeUseTerm Env {tags, here, variables = Map.empty}
+
+-- | Read an expression body, with the head's variables.
+readBodyExpr ::
+  (Applicative m) => Tags m -> Module -> Variables -> LHsExpr GhcPs -> m (Got Term)
+readBodyExpr tags here variables = getCompose . expr Env {tags, here, variables}
+
+-- | Read a type body (inside @[t| |]@), with the head's variables.
+readBodyType ::
+  (Applicative m) => Tags m -> Module -> Variables -> LHsType GhcPs -> m (Got Term)
+readBodyType tags here variables = getCompose . ty Env {tags, here, variables}
+
+-- | Read a declarations body (inside @[d| |]@), with the head's
+-- variables. Always opaque code; the span is the quotation's.
+readBodyDecls ::
+  (Applicative m) =>
+  Tags m ->
+  Module ->
+  Variables ->
+  SrcSpan ->
+  [LHsDecl GhcPs] ->
+  m (Got Term)
+readBodyDecls tags here variables at ds =
+  getCompose (opaque Env {tags, here, variables} (DeclsSyntax ds) at)
+
+-- | The sort of a head variable, if the name is one.
+boundSort :: Variables -> RdrName -> Maybe Sort
+boundSort vs r = case r of
+  Unqual o -> Map.lookup (LexicalFastString (occNameFS o)) vs
+  _ -> Nothing
+
+-- | Whether a name is a head variable.
+isBound :: Variables -> RdrName -> Bool
+isBound vs r = case boundSort vs r of
+  Just _ -> True
+  Nothing -> False
+
+-- | A head variable as a term.
+boundTerm :: LocatedN RdrName -> Sort -> Term
+boundTerm n s =
+  Term {at = getLocA n, metadata = [], node = Bound MkBound {name = n, sort = s}}
 
 reject :: (Applicative m) => Diagnostic -> Reading m a
 reject d = Compose (pure (Rejected (d :| [])))
@@ -212,13 +298,16 @@ app at h args = case args of
 -- Uses
 
 exprUseTerm :: (Applicative m) => Env m -> ExprUse -> Reading m Term
-exprUseTerm env u = useTerm env u.at u.expand u.macro <$> traverse (expr env) u.arguments
+exprUseTerm env u =
+  useTerm env AsExpression u.at u.expand u.macro <$> traverse (expr env) u.arguments
 
 typeUseTerm :: (Applicative m) => Env m -> TypeUse -> Reading m Term
-typeUseTerm env u = useTerm env u.at u.expand u.macro <$> traverse (ty env) u.arguments
+typeUseTerm env u =
+  useTerm env AsType u.at u.expand u.macro <$> traverse (ty env) u.arguments
 
-useTerm :: Env m -> SrcSpan -> SrcSpan -> LocatedN RdrName -> [Term] -> Term
-useTerm env at e (L l m) args =
+useTerm ::
+  Env m -> WrittenAs -> SrcSpan -> SrcSpan -> LocatedN RdrName -> [Term] -> Term
+useTerm env written at e (L l m) args =
   Term
     { at,
       metadata = [],
@@ -227,7 +316,8 @@ useTerm env at e (L l m) args =
           Term.MkUse
             { expandAt = e,
               macro = identifier env (locA l) m,
-              arguments = args
+              arguments = args,
+              written
             }
     }
 
@@ -238,6 +328,8 @@ expr env le@(L l e)
   | Just u <- exprUse le = exprUseTerm env u
   | otherwise = case e of
       HsPar _ inner -> expr env inner
+      HsVar _ n@(L _ r)
+        | Just srt <- boundSort env.variables r -> pure (boundTerm n srt)
       HsVar _ (L nl r)
         | isExact (dataConName unitDataCon) r -> plain Unit
         | isExact nilDataConName r -> plain (List [])
@@ -309,6 +401,8 @@ exprLang env =
     { readTerm = expr env,
       spanOf = getLocA,
       listTail = exprTail,
+      sortedTail = exprSortedTail env.variables,
+      consChainOf = exprConsChain,
       tagOf = exprTag . stripPar,
       opaqueAt = \le -> opaque env (ExprSyntax le),
       env = env
@@ -323,6 +417,27 @@ exprTail le = case unLoc (stripPar le) of
     | Just c <- exprChain (stripPar le),
       all (isCons . (.operator)) c.rest ->
         consTail exprTail c
+  _ -> Nothing
+
+-- | Whether an operand could have a list sort: a use, a head
+-- variable, or one of them with metadata. See Note [Reading terms].
+exprSortedTail :: Variables -> LHsExpr GhcPs -> Bool
+exprSortedTail vs le = case exprUse x of
+  Just _ -> True
+  Nothing -> case unLoc x of
+    HsVar _ (L _ r) -> isBound vs r
+    OpApp {}
+      | Just c <- exprChain x,
+        all (isMetadata . (.operator)) c.rest ->
+          exprSortedTail vs c.first
+    _ -> False
+  where
+    x = stripPar le
+
+-- | The chain of an operand that is a ':' chain, through parentheses.
+exprConsChain :: LHsExpr GhcPs -> Maybe (Chain (LHsExpr GhcPs))
+exprConsChain le = case exprChain (stripPar le) of
+  Just c | all (isCons . (.operator)) c.rest -> Just c
   _ -> Nothing
 
 -- | A tag, alone or applied to fields.
@@ -392,6 +507,8 @@ ty env lt@(L l t)
   | otherwise = case t of
       HsParTy _ x -> ty env x
       HsDocTy _ x _ -> ty env x
+      HsTyVar _ NotPromoted n@(L _ r)
+        | Just srt <- boundSort env.variables r -> pure (boundTerm n srt)
       HsTyVar _ NotPromoted (L nl r)
         | isExact listTyConName r -> plain (List [])
         | otherwise -> plain (Ident (identifier env (locA nl) r))
@@ -454,6 +571,8 @@ typeLang env =
     { readTerm = ty env,
       spanOf = getLocA,
       listTail = typeTail,
+      sortedTail = typeSortedTail env.variables,
+      consChainOf = typeConsChain,
       tagOf = typeTag . stripParTy,
       opaqueAt = \lt -> opaque env (TySyntax lt),
       env = env
@@ -468,6 +587,26 @@ typeTail lt = case unLoc (stripParTy lt) of
     | Just c <- typeChain (stripParTy lt),
       all (isCons . (.operator)) c.rest ->
         consTail typeTail c
+  _ -> Nothing
+
+-- | Like 'exprSortedTail', for types.
+typeSortedTail :: Variables -> LHsType GhcPs -> Bool
+typeSortedTail vs lt = case typeUse x of
+  Just _ -> True
+  Nothing -> case unLoc x of
+    HsTyVar _ NotPromoted (L _ r) -> isBound vs r
+    HsOpTy {}
+      | Just c <- typeChain x,
+        all (isMetadata . (.operator)) c.rest ->
+          typeSortedTail vs c.first
+    _ -> False
+  where
+    x = stripParTy lt
+
+-- | Like 'exprConsChain', for types.
+typeConsChain :: LHsType GhcPs -> Maybe (Chain (LHsType GhcPs))
+typeConsChain lt = case typeChain (stripParTy lt) of
+  Just c | all (isCons . (.operator)) c.rest -> Just c
   _ -> Nothing
 
 typeTag :: LHsType GhcPs -> Maybe (TagUse (LHsType GhcPs))
@@ -508,6 +647,10 @@ data Lang m a = Lang
     spanOf :: a -> SrcSpan,
     -- | The elements, if it is a list tail.
     listTail :: a -> Maybe [a],
+    -- | Whether it could have a list sort, as the tail of a ':' chain.
+    sortedTail :: a -> Bool,
+    -- | Its ':' chain, if it is one.
+    consChainOf :: a -> Maybe (Chain a),
     -- | The tag and its fields, if it is one.
     tagOf :: a -> Maybe (TagUse a),
     opaqueAt :: a -> SrcSpan -> Reading m Term,
@@ -529,12 +672,28 @@ consTail tailOf c = case reverse (c.first : map (.operand) (toList c.rest)) of
   lastOne : before -> (reverse before ++) <$> tailOf lastOne
   [] -> Nothing
 
+-- | The elements and the tail of a cons chain whose tail could have a
+-- list sort. A ':' chain as the tail is flattened.
+sortedCons :: Lang m a -> Chain a -> Maybe ([a], a)
+sortedCons lang c = case reverse (c.first : map (.operand) (toList c.rest)) of
+  lastOne : before
+    | lang.sortedTail lastOne -> Just (reverse before, lastOne)
+    | Just inner <- lang.consChainOf lastOne,
+      Just (xs, t) <- sortedCons lang inner ->
+        Just (reverse before ++ xs, t)
+  _ -> Nothing
+
 -- | Read a chain. See Note [Reading terms].
 chain :: (Applicative m) => Lang m a -> Chain a -> Reading m Term
 chain lang c
   | all isCons ops = case consTail lang.listTail c of
       Just xs -> list <$> traverse lang.readTerm xs
-      Nothing -> whole
+      Nothing -> case sortedCons lang c of
+        Just (x : xs, t) ->
+          (\ys u -> Term {at = c.at, metadata = [], node = ConsChain ys u})
+            <$> traverse lang.readTerm (x :| xs)
+            <*> lang.readTerm t
+        _ -> whole
   | all isMetadata ops =
       (\t ps -> t {at = c.at, metadata = t.metadata ++ ps})
         <$> lang.readTerm c.first
@@ -598,68 +757,155 @@ isExact n r = case r of
 
 -- Opaque code
 
--- | A place in opaque code the plugin must read. See
--- Note [Reading terms].
-data Site = ExprSite (LHsExpr GhcPs) | TySite (LHsType GhcPs)
+-- | A place in opaque code the plugin must read, and what stands
+-- there. See Note [Reading terms].
+data Site = Site {kind :: SiteKind, found :: Found}
+
+-- | What stands at a site.
+data Found
+  = AnExpr (LHsExpr GhcPs)
+  | AType (LHsType GhcPs)
+  | -- | A head variable, as a name.
+    AName (LocatedN RdrName) Sort
+  | -- | A naked line that is a use.
+    ALine ExprUse
 
 -- | Opaque code: sites become placeholders, then are read.
 opaque :: (Applicative m) => Env m -> Syntax -> SrcSpan -> Reading m Term
 opaque env s at =
   (\hs -> Term {at, metadata = [], node = Code (mk hs)}) <$> traverse readSite sites
   where
-    (swept, (_, found)) = runState (sweepSyntax s) (0, [])
+    (swept, (_, found)) = runState (sweepSyntax env.variables s) (0, [])
     sites = reverse found
-    mk :: [Term] -> Code
+    mk :: [Hole] -> Code
     mk = code env.here swept
-    readSite site = case site of
-      ExprSite e -> expr env e
-      TySite t -> ty env t
+    readSite site =
+      Hole site.kind <$> case site.found of
+        AnExpr e -> expr env e
+        AType t -> ty env t
+        AName n srt -> pure (boundTerm n srt)
+        ALine u -> exprUseTerm env u
 
 -- | The sites found so far: how many, and the list, last first.
 type Sweep = State (Int, [Site])
 
-sweepSyntax :: Syntax -> Sweep Syntax
-sweepSyntax s = case s of
-  ExprSyntax e -> ExprSyntax <$> gmapM sweep e
-  TySyntax t -> TySyntax <$> gmapM sweep t
+-- | The root is never a site itself, but its operator can be.
+sweepSyntax :: Variables -> Syntax -> Sweep Syntax
+sweepSyntax vs s = case s of
+  ExprSyntax e -> ExprSyntax <$> sweepExprChildren vs e
+  TySyntax t -> TySyntax <$> sweepTypeChildren vs t
+  DeclsSyntax ds -> DeclsSyntax <$> traverse (sweep vs) ds
 
 -- | Replace each site by a placeholder. See Note [Reading terms].
-sweep :: forall a. (Data a) => a -> Sweep a
-sweep x
-  | Just Refl <- eqT @a @(LHsExpr GhcPs) = sweepExpr x
-  | Just Refl <- eqT @a @(LHsType GhcPs) = sweepType x
+sweep :: forall a. (Data a) => Variables -> a -> Sweep a
+sweep vs x
+  | Just Refl <- eqT @a @(LHsExpr GhcPs) = sweepExpr vs x
+  | Just Refl <- eqT @a @(LHsType GhcPs) = sweepType vs x
+  | Just Refl <- eqT @a @(LHsDecl GhcPs) = sweepDecl vs x
+  | Just Refl <- eqT @a @(HsUntypedSplice GhcPs) = case x of
+      HsQuasiQuote {} -> pure x
+      _ -> gmapM (sweep vs) x
+  | Just Refl <- eqT @a @(LPat GhcPs) = sweepPat vs x
+  | Just Refl <- eqT @a @(LocatedN RdrName) = sweepName vs NameSite x
   | noSyntaxInside x = pure x
-  | otherwise = gmapM sweep x
+  | otherwise = gmapM (sweep vs) x
 
-sweepExpr :: LHsExpr GhcPs -> Sweep (LHsExpr GhcPs)
-sweepExpr le
-  | isExprSite (stripPar le) = place <$> addSite (ExprSite le)
-  | otherwise = gmapM sweep le
+sweepExpr :: Variables -> LHsExpr GhcPs -> Sweep (LHsExpr GhcPs)
+sweepExpr vs le
+  | isExprSite vs (stripPar le) = exprPlaceholder le <$> addSite ExprSite (AnExpr le)
+  | otherwise = sweepExprChildren vs le
+
+-- | Sweep inside an expression. A head variable as an operator is an
+-- operator site.
+sweepExprChildren :: Variables -> LHsExpr GhcPs -> Sweep (LHsExpr GhcPs)
+sweepExprChildren vs le@(L l e) = case e of
+  OpApp x a op b ->
+    (\a' op' b' -> L l (OpApp x a' op' b')) <$> go a <*> operator op <*> go b
+  SectionL x a op -> (\a' op' -> L l (SectionL x a' op')) <$> go a <*> operator op
+  SectionR x op a -> (\op' a' -> L l (SectionR x op' a')) <$> operator op <*> go a
+  _ -> gmapM go le
+  where
+    go :: forall b. (Data b) => b -> Sweep b
+    go = sweep vs
+    operator op = case unLoc op of
+      HsVar _ n@(L _ r)
+        | Just srt <- boundSort vs r ->
+            exprPlaceholder op <$> addSite OperatorSite (AName n srt)
+      _ -> go op
+
+-- | The placeholder for hole n, where an expression stood.
+exprPlaceholder :: LHsExpr GhcPs -> Int -> LHsExpr GhcPs
+exprPlaceholder le n = L (noAnnSrcSpan at) (HsVar noExtField (hole at n dataName))
   where
     at = getLocA le
-    place n = L (noAnnSrcSpan at) (HsVar noExtField (hole at n dataName))
 
-sweepType :: LHsType GhcPs -> Sweep (LHsType GhcPs)
-sweepType lt
-  | isTypeSite (stripParTy lt) = place <$> addSite (TySite lt)
-  | otherwise = gmapM sweep lt
+sweepType :: Variables -> LHsType GhcPs -> Sweep (LHsType GhcPs)
+sweepType vs lt
+  | isTypeSite vs (stripParTy lt) = place <$> addSite TypeSite (AType lt)
+  | otherwise = sweepTypeChildren vs lt
   where
     at = getLocA lt
     place n = L (noAnnSrcSpan at) (HsTyVar noAnn NotPromoted (hole at n tcName))
 
+-- | Sweep inside a type. A head variable as a type operator is an
+-- operator site.
+sweepTypeChildren :: Variables -> LHsType GhcPs -> Sweep (LHsType GhcPs)
+sweepTypeChildren vs lt@(L l t) = case t of
+  HsOpTy x p a op b ->
+    (\a' op' b' -> L l (HsOpTy x p a' op' b'))
+      <$> sweep vs a
+      <*> sweepName vs OperatorSite op
+      <*> sweep vs b
+  _ -> gmapM (sweep vs) lt
+
+-- | A naked line that is a use is a line site. A $(..) line is not:
+-- it is swept as any expression.
+sweepDecl :: Variables -> LHsDecl GhcPs -> Sweep (LHsDecl GhcPs)
+sweepDecl vs ld = case ld of
+  L l (SpliceD x (SpliceDecl y (L sl (HsUntypedSpliceExpr z e)) BareSplice))
+    | Just u <- exprUse (stripPar e) ->
+        (\n -> L l (SpliceD x (SpliceDecl y (L sl (line n)) BareSplice)))
+          <$> addSite LineSite (ALine u)
+    where
+      line n = HsUntypedSpliceExpr z (exprPlaceholder e n)
+  _ -> gmapM (sweep vs) ld
+
+-- | A head variable as a pattern variable is a pattern site.
+sweepPat :: Variables -> LPat GhcPs -> Sweep (LPat GhcPs)
+sweepPat vs lp = case lp of
+  L l (VarPat x n@(L nl r))
+    | Just srt <- boundSort vs r ->
+        (\i -> L l (VarPat x (L nl (placeholder i varName))))
+          <$> addSite PatternSite (AName n srt)
+  _ -> gmapM (sweep vs) lp
+
+-- | A head variable as a name. The placeholder keeps the name's
+-- namespace.
+sweepName :: Variables -> SiteKind -> LocatedN RdrName -> Sweep (LocatedN RdrName)
+sweepName vs k n@(L l r) = case r of
+  Unqual o
+    | Just srt <- boundSort vs r ->
+        (\i -> L l (placeholder i (occNameSpace o))) <$> addSite k (AName n srt)
+  _ -> pure n
+
 -- | Number a site.
-addSite :: Site -> Sweep Int
-addSite site = state (\(n, sites) -> (n, (n + 1, site : sites)))
+addSite :: SiteKind -> Found -> Sweep Int
+addSite k x = state (\(n, sites) -> (n, (n + 1, Site {kind = k, found = x} : sites)))
 
 hole :: SrcSpan -> Int -> NameSpace -> LocatedN RdrName
 hole at n ns = L (noAnnSrcSpan at) (placeholder n ns)
 
-isExprSite :: LHsExpr GhcPs -> Bool
-isExprSite le = case exprUse le of
+-- | A use, a chain with ':@', or a head variable.
+isExprSite :: Variables -> LHsExpr GhcPs -> Bool
+isExprSite vs le = case exprUse le of
   Just _ -> True
-  Nothing -> maybe False (any (isMetadata . (.operator)) . (.rest)) (exprChain le)
+  Nothing -> case unLoc le of
+    HsVar _ (L _ r) | isBound vs r -> True
+    _ -> maybe False (any (isMetadata . (.operator)) . (.rest)) (exprChain le)
 
-isTypeSite :: LHsType GhcPs -> Bool
-isTypeSite lt = case typeUse lt of
+isTypeSite :: Variables -> LHsType GhcPs -> Bool
+isTypeSite vs lt = case typeUse lt of
   Just _ -> True
-  Nothing -> maybe False (any (isMetadata . (.operator)) . (.rest)) (typeChain lt)
+  Nothing -> case unLoc lt of
+    HsTyVar _ NotPromoted (L _ r) | isBound vs r -> True
+    _ -> maybe False (any (isMetadata . (.operator)) . (.rest)) (typeChain lt)
