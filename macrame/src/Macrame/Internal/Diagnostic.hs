@@ -103,6 +103,7 @@ module Macrame.Internal.Diagnostic
 
     -- * Warnings
     IncompleteMacroClauses (..),
+    Rest (..),
     UnusedMacroParameter (..),
     ParameterKind (..),
     UnusedMacroLocal (..),
@@ -722,9 +723,16 @@ data SizeLimit = TooManyExpansions Int | TooManyNodes Int
 data IncompleteMacroClauses = MkIncompleteMacroClauses
   { at :: SrcSpan,
     macro :: RdrName,
-    -- | Patterns of arguments that no clause matches.
-    missing :: [Shown]
+    -- | Argument lists that no clause matches, at most 4.
+    missing :: NonEmpty Shown,
+    -- | Whether 'missing' was cut.
+    rest :: Rest
   }
+
+-- | Whether a list of a message, like the @missing@ list of
+-- 'IncompleteMacroClauses', was cut.
+data Rest = AllShown | MoreNotShown
+  deriving (Eq, Show)
 
 data UnusedMacroParameter = MkUnusedMacroParameter
   { at :: SrcSpan,

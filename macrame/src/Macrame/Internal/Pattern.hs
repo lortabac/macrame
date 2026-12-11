@@ -22,6 +22,7 @@ module Macrame.Internal.Pattern
     readHead,
     readPattern,
     variablesOf,
+    isTestSort,
 
     -- * Printing
     pprPattern,
@@ -446,6 +447,7 @@ listSorts s = case s of
   _ -> Nothing
 
 -- | Whether a sort takes tests: literals and constructors as written.
+-- A list, tuple, unit or @::@ pattern at such a sort is a test too.
 isTestSort :: Sort -> Bool
 isTestSort s = case s of
   Sort.Leaf ExprSort -> True

@@ -12,10 +12,23 @@ import Data.IORef (IORef, readIORef)
 import Data.List.NonEmpty (NonEmpty)
 import GHC.Data.StringBuffer (len, lexemeToString)
 import GHC.Parser.Annotation (getLocA)
+import GHC.Types.Name.Reader (mkRdrUnqual)
+import GHC.Types.SrcLoc (combineSrcSpans)
 import GHC.Unit.Module.ModSummary (ModSummary (..))
 import GHC.Utils.Outputable (ppr, text)
 import Macrame.Internal.Clause (Definition (..), Equation (..), Signature (..), snippet)
-import Macrame.Internal.Diagnostic (Diagnostic, Shown (..))
+import Macrame.Internal.Coverage
+  ( Coverage (..),
+    Missing,
+    MissingLines (..),
+    coverage,
+    missingLines,
+  )
+import Macrame.Internal.Diagnostic
+  ( Diagnostic (..),
+    IncompleteMacroClauses (..),
+    Shown (..),
+  )
 import Macrame.Internal.Pattern (Env (..), Head, Lookups (..), Position (..), readHead)
 import Macrame.Internal.Resolve (segmentOf)
 import Macrame.Internal.Signature
@@ -38,7 +51,9 @@ import Macrame.Internal.Tags
 data MacroHeads = MacroHeads
   { macro :: ReadyMacro,
     -- | One per equation, in order.
-    heads :: NonEmpty Head
+    heads :: NonEmpty Head,
+    -- | Whether the clauses cover every argument.
+    coverage :: Coverage
   }
 
 -- | What reading the heads gives.
@@ -47,6 +62,8 @@ data ReadHeads = ReadHeads
     -- | Macros with a tag whose type GHC will reject. The blockers are
     -- at the tag.
     suspended :: [SuspendedMacro],
+    -- | The errors of the heads, and a warning for each macro that is
+    -- not complete.
     diagnostics :: [Diagnostic]
   }
 
@@ -62,7 +79,9 @@ readHeads cx ref ms ms' = do
     ReadHeads
       { macros = [h | Read h <- outcomes],
         suspended = [s | Held s <- outcomes],
-        diagnostics = concat [ds | Failed ds <- outcomes]
+        diagnostics =
+          concat [ds | Failed ds <- outcomes]
+            ++ [incomplete h.macro m | Read h <- outcomes, Incomplete m <- [h.coverage]]
       }
   where
     source = (\b -> lexemeToString b (len b)) <$> ms.ms_hspp_buf
@@ -84,6 +103,26 @@ readHeads cx ref ms ms' = do
           readOne eq = readHead env (zipWith Position r.sort.parameters eq.patterns)
       verdicts <- traverse readOne r.definition.equations
       pure $ case sequenceA verdicts of
-        Readable hs -> Read MacroHeads {macro = r, heads = hs}
+        Readable hs ->
+          Read
+            MacroHeads
+              { macro = r,
+                heads = hs,
+                coverage = coverage ms'.shapes r.sort.parameters hs
+              }
         Blocked bs -> Held SuspendedMacro {name = r.definition.name, blockers = bs}
         Unreadable ds -> Failed (toList ds)
+
+-- | The warning for a macro that is not complete. The span covers all
+-- the clauses of the macro.
+incomplete :: ReadyMacro -> NonEmpty Missing -> Diagnostic
+incomplete r ms =
+  IncompleteMacroClauses
+    MkIncompleteMacroClauses
+      { at = foldr1 combineSrcSpans (fmap (.at) r.definition.equations),
+        macro = mkRdrUnqual r.definition.name,
+        missing = ls.shown,
+        rest = ls.rest
+      }
+  where
+    ls = missingLines ms

@@ -13,9 +13,16 @@ module Spec.Pattern
     conS,
     strS,
     listOf,
+    field,
     desc,
     meta,
+    tree,
+    wrap,
+    emptyS,
+    macroSort,
+    sortVariable,
     tagRef,
+    shapeDecls,
   )
 where
 
@@ -104,11 +111,12 @@ field = Annotated varS tyS
 shapeNamed :: String -> Sort
 shapeNamed = Shape . typeEntity
 
-desc, meta, tree, wrap :: Sort
+desc, meta, tree, wrap, emptyS :: Sort
 desc = shapeNamed "Desc"
 meta = shapeNamed "Meta"
 tree = shapeNamed "Tree"
 wrap = shapeNamed "Wrap"
+emptyS = shapeNamed "Empty"
 
 macroSort :: Sort
 macroSort = Macro MacroSort {parameters = [expr], result = Returns expr}
@@ -134,6 +142,7 @@ tagRef c t =
 -- Tags and shapes
 
 -- | The shapes the tests know. Meta has the tags of "Spec.Term" too.
+-- Empty has no tags.
 shapeDecls :: [ShapeDecl]
 shapeDecls =
   [ decl "Desc" [("Record", [conS, listOf field]), ("Sum", [conS, listOf conS])],
@@ -144,6 +153,7 @@ shapeDecls =
       ),
     decl "Tree" [("Leaf", [varS]), ("Node", [listOf tree])],
     decl "Wrap" [("Wrap", [expr])],
+    decl "Empty" [],
     decl "Blocked" [("Blk", [])]
   ]
   where

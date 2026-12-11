@@ -39,3 +39,4 @@ macro each x = 1
 
 m10 :: Macro (Expr -> Expr)
 macro m10 (L.Each x) = 1
+macro m10 _ = 2

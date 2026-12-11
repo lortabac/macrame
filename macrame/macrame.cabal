@@ -23,6 +23,7 @@ library
     Macrame
     Macrame.Internal.Clause
     Macrame.Internal.Compat
+    Macrame.Internal.Coverage
     Macrame.Internal.Declared
     Macrame.Internal.Diagnostic
     Macrame.Internal.Heads
@@ -57,6 +58,7 @@ test-suite spec
   hs-source-dirs: test/spec
   main-is:        Main.hs
   other-modules:
+    Spec.Coverage
     Spec.Diff
     Spec.Fixture
     Spec.Golden

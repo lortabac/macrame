@@ -1,0 +1,8 @@
+NotJudged.hs:10:12: error:
+    [Macrame] Wrong sort in a pattern
+        expected: Shape
+        found:    [], a list pattern
+
+NotJudged.hs:14:1: warning: [-Wincomplete-patterns]
+    [Macrame] The clauses of 'perimeter' do not cover every argument its signature allows
+        not matched: (Circle _)
