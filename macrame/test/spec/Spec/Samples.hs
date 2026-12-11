@@ -32,7 +32,8 @@ import Macrame.Internal.Options
     UnknownOption (..),
     defaultOptions,
   )
-import Macrame.Internal.Report (addToParsed, bodyFound, patternFound)
+import Macrame.Internal.Report (addToParsed, bodyFound, patternFound, sortsOr, termFound)
+import Macrame.Internal.Sort (Leaf (..), Sort (..))
 
 -- | A plugin that reports all 'samples' for every module.
 samplesPlugin :: Plugin
@@ -255,6 +256,13 @@ builders =
             name = var "foo",
             reason = NotInScope (AtParameter Argument {macro = var "map", position = 12})
           },
+    \h ->
+      UnknownMacro
+        MkUnknownMacro
+          { at = h,
+            name = var "foo",
+            reason = NotInScope (AtSort (shown "Macro (Expr -> Expr)"))
+          },
     \h -> UnknownMacro MkUnknownMacro {at = h, name = var "length", reason = NotAMacro},
     \h ->
       AmbiguousMacro
@@ -282,6 +290,69 @@ builders =
     \h -> mismatch h InPattern,
     \h -> mismatch h (InResult (var "allOf")),
     \h -> mismatch h (PassedByName (var "f")),
+    \h ->
+      termMismatch
+        h
+        (ForName (var "xs"))
+        (sortsOr [Leaf ExprSort, Leaf VarSort, Leaf ConSort, Leaf StrSort])
+        (VariableTerm (shown "[Expr]"))
+        "xs",
+    \h ->
+      termMismatch
+        h
+        (InResult (var "user"))
+        (sortsOr [Leaf TySort, Leaf VarSort, Leaf ConSort])
+        (UseTerm (shown "RecordDesc"))
+        "expand user",
+    \h ->
+      termMismatch
+        h
+        (PassedByName (var "swap"))
+        (shown "Macro (Expr -> Expr)")
+        (MacroTerm (shown "Macro ((Expr, Expr) -> Expr)"))
+        "swap",
+    \h ->
+      termMismatch
+        h
+        (InArgument Argument {macro = var "k", position = 1})
+        (sortsOr [Leaf ExprSort])
+        TypeTerm
+        "Maybe Int",
+    \h ->
+      termMismatch
+        h
+        (ForName (var "e"))
+        (sortsOr [Leaf VarSort, Leaf StrSort])
+        (VariableTerm (shown "Expr"))
+        "e",
+    \h ->
+      termMismatch
+        h
+        (InResult (var "swap"))
+        (shown "Decls")
+        (UseTerm (shown "Expr"))
+        "expand swap (1, 2)",
+    \h ->
+      termMismatch
+        h
+        (InArgument Argument {macro = var "def", position = 1})
+        (sortsOr [Leaf VarSort])
+        UppercaseName
+        "Foo",
+    \h ->
+      termMismatch
+        h
+        (InArgument Argument {macro = var "enum", position = 1})
+        (sortsOr [Leaf ConSort])
+        LowercaseName
+        "foo",
+    \h ->
+      termMismatch
+        h
+        (InArgument Argument {macro = var "def", position = 1})
+        (sortsOr [Leaf VarSort])
+        OperatorName
+        "(+)",
     \h ->
       SortMismatch
         MkSortMismatch
@@ -509,7 +580,19 @@ builders =
                   { at = h,
                     place = p,
                     expected = shown "[Expr]",
-                    found = shown "xs, an expression"
+                    found = termFound ExpressionTerm (shown "xs")
+                  }
+          }
+    termMismatch h p e k t =
+      SortMismatch
+        MkSortMismatch
+          { problem =
+              Mismatch
+                MkMismatch
+                  { at = h,
+                    place = p,
+                    expected = e,
+                    found = termFound k (shown t)
                   }
           }
     bodyMismatch h r k t =

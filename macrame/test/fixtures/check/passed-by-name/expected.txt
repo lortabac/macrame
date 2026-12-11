@@ -1,0 +1,4 @@
+PassedByName.hs:18:22: error:
+    [Macrame] Wrong sort in the macro 'swap', passed by name
+        expected: Macro (Expr -> Expr)
+        found:    'swap', a macro of sort Macro ((Expr, Expr) -> Expr)

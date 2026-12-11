@@ -1,0 +1,5 @@
+UnknownMacroAlias.hs:11:12: error:
+    [Macrame] 'alias' is not a macro: it has no 'macro' clauses
+
+UnknownMacroAlias.hs:14:18: error:
+    [Macrame] 'alias' is not a macro: it has no 'macro' clauses

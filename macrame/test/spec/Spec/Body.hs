@@ -7,6 +7,9 @@
 module Spec.Body
   ( -- * Tests
     bodyTests,
+
+    -- * Helpers
+    firstRhs,
   )
 where
 

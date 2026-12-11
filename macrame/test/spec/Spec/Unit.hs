@@ -147,6 +147,7 @@ import Macrame.Internal.Sort
   )
 import Macrame.Internal.Stub (sortsModule, stub)
 import Spec.Body (bodyTests)
+import Spec.Check (checkTests)
 import Spec.Coverage (coverageTests)
 import Spec.Diff (DiffLine (..), diff)
 import Spec.Fixture (Fixture (..), loadFixture)
@@ -235,6 +236,7 @@ tests tc root buildRoot =
     ++ matchTests tc
     ++ coverageTests tc
     ++ bodyTests tc
+    ++ checkTests tc
     ++ [agreement, termsRead]
   where
     termsRead = Test "terms: the plugin reads uses" $ do
@@ -1301,6 +1303,7 @@ describeVerdict v = case v of
       WrongKinds -> "WrongKinds"
       SynonymCycle _ -> "SynonymCycle"
       Unloadable _ -> "Unloadable"
+      InvolvesSuspended _ -> "InvolvesSuspended"
     diagnostic d = case d of
       MalformedSignature p ->
         "MalformedSignature " ++ case p.problem of
@@ -1531,6 +1534,7 @@ agreed as
         "shapes",
         "plainShapes",
         "nestedSynonyms",
+        "tyOnly",
         "kindShapes",
         "KindSynonym",
         "Standalone",

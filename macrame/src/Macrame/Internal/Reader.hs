@@ -24,6 +24,12 @@ module Macrame.Internal.Reader
     readBodyExpr,
     readBodyType,
     readBodyDecls,
+    isBound,
+
+    -- * Names
+    isTagName,
+    toData,
+    stripPar,
 
     -- * Literals
     overLiteral,
@@ -390,6 +396,7 @@ exprChain le = case flat le of
          in (x, r1 ++ [link] ++ r2)
       _ -> (e, [])
 
+-- | Drop parentheses around an expression.
 stripPar :: LHsExpr GhcPs -> LHsExpr GhcPs
 stripPar le = case unLoc le of
   HsPar _ inner -> stripPar inner

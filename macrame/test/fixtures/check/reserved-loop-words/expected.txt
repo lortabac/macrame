@@ -1,0 +1,2 @@
+ReservedLoopWords.hs:23:20: error:
+    [Macrame] 'nope' is not in scope; 'expand' needs the name of a macro

@@ -286,6 +286,12 @@ error.
 A suspended macro's diagnostics are dropped: those of its group, and
 those the walk found in its clauses. If GHC resolves the name after
 all, the check of names after renaming reports it.
+
+A clause or an outermost use that names a suspended macro (after
+expand, or passed by name) is blocked too: it reports nothing. A use
+in ordinary code is left to GHC. A clause that is blocked gets no
+checked body, but its macro is not suspended for that: its other
+clauses and its uses are still checked against its signature.
 -}
 
 -- Verdicts
@@ -328,6 +334,8 @@ data BlockReason
   | SynonymCycle RdrName
   | -- | The declaration could not be loaded.
     Unloadable RdrName
+  | -- | A clause or a use names a suspended macro.
+    InvolvesSuspended OccName
 
 -- Known declarations
 

@@ -1,0 +1,2 @@
+UseInSpliceSegment.hs:13:8: error:
+    [Macrame] 'm2' is not in scope; 'expand' needs the name of a macro

@@ -1,0 +1,2 @@
+LocalPrecedence.hs:10:11: error:
+    [Macrame] 'swap' takes 1 argument, but is given 2

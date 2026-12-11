@@ -1,29 +1,72 @@
--- | The outermost uses of @expand@ in a module, read as terms.
+-- | The outermost uses of @expand@ in a module, read as terms and
+-- checked.
 module Macrame.Internal.Uses
   ( -- * Reading uses
     ReadUses (..),
     readUses,
     isOutermostUse,
+
+    -- * Checking uses
+    CheckedUses (..),
+    checkUses,
   )
 where
 
+import Data.Data (Data, gmapQ)
 import Data.Foldable (toList)
 import Data.IORef (IORef, readIORef)
 import Data.Map.Strict (Map)
+import Data.Set (Set)
+import Data.Typeable (cast)
+import GHC.Data.StringBuffer (len, lexemeToString)
+import GHC.Hs
+  ( GhcPs,
+    HsDecl (..),
+    HsUntypedSplice (..),
+    LHsDecl,
+    SpliceDecl (..),
+    SpliceDecoration (..),
+  )
 import GHC.Parser.Annotation (getLocA)
-import Macrame.Internal.Diagnostic (Diagnostic)
-import Macrame.Internal.Reader (Got (..), readExprUse, readTypeUse)
+import GHC.Types.Name.Occurrence (OccName)
+import GHC.Types.SrcLoc (GenLocated (..), SrcSpan)
+import GHC.Unit.Module.ModSummary (ModSummary (..))
+import GHC.Utils.Outputable (text)
+import Macrame.Internal.Check (Env (..), UsePlace (..), checkUse)
+import Macrame.Internal.Clause (Group, snippet)
+import Macrame.Internal.Diagnostic (Diagnostic, Shown (..))
+import Macrame.Internal.Lookup (macroLookup)
+import Macrame.Internal.Pattern (Lookups (..))
+import Macrame.Internal.Reader (Got (..), readExprUse, readTypeUse, stripPar)
 import Macrame.Internal.Resolve (segmentOf)
 import Macrame.Internal.Scope (Entity)
+import Macrame.Internal.Signature (Macros, Verdict (..), readShape)
 import Macrame.Internal.Sort (ShapeDecl)
-import Macrame.Internal.Tags (TagContext (..), TagTable (..), shapesOf, tagLookup)
-import Macrame.Internal.Term (Term, tagsIn)
+import Macrame.Internal.Tags
+  ( TagContext (..),
+    TagTable (..),
+    constructorLookup,
+    shapesOf,
+    tagAnchor,
+    tagLookup,
+  )
+import Macrame.Internal.Term
+  ( Node (..),
+    Sorted,
+    Term (..),
+    Use (..),
+    WrittenAs (..),
+    noSyntaxInside,
+    tagsIn,
+  )
 import Macrame.Internal.Walk
   ( Context (..),
     Event (..),
+    ExprUse (..),
     Region (..),
     What (..),
     Within (..),
+    exprUse,
   )
 
 -- | What reading the uses gives.
@@ -62,3 +105,78 @@ readUses cx ref events = do
         diagnostics = concat [toList ds | Just (Rejected ds) <- results],
         shapes = shapesOf table (concatMap tagsIn terms)
       }
+
+-- | What checking the uses gives.
+data CheckedUses = CheckedUses
+  { -- | One per use that checks.
+    uses :: [Sorted],
+    diagnostics :: [Diagnostic]
+  }
+
+-- | Check each use read: its macro, its arguments, and its result
+-- against where it stands. Names and tags resolve in the scope where
+-- the use is written. A use that names a suspended macro (in the set
+-- given) is left to GHC, with no message.
+--
+-- A naked line of declarations (a use as a top-level line, or as a
+-- line of a @[d| |]@ quotation) must give declarations.
+checkUses ::
+  TagContext ->
+  IORef TagTable ->
+  ModSummary ->
+  Macros ->
+  [Group] ->
+  Set OccName ->
+  [LHsDecl GhcPs] ->
+  ReadUses ->
+  IO CheckedUses
+checkUses cx ref ms macros groups held decls used = do
+  verdicts <- traverse one used.uses
+  pure
+    CheckedUses
+      { uses = [s | Readable s <- verdicts],
+        diagnostics = concat [toList ds | Unreadable ds <- verdicts]
+      }
+  where
+    source = (\b -> lexemeToString b (len b)) <$> ms.ms_hspp_buf
+    lines' = lineSpans decls
+    one t = do
+      let seg = segmentOf cx.splices t.at
+          env =
+            Env
+              { lookups =
+                  Lookups
+                    { tag = tagLookup cx ref seg,
+                      constructor = constructorLookup cx ref seg,
+                      shape = \n e -> do
+                        table <- readIORef ref
+                        pure (readShape table.known (Just (tagAnchor n)) e)
+                    },
+                macro = macroLookup cx ref macros groups held seg,
+                variables = mempty,
+                shown = \s d -> Shown (text (snippet source s d))
+              }
+      checkUse env (placeOf t) t
+    placeOf t
+      | t.at `elem` lines' = UseAsLine
+      | Use u <- t.node, AsType <- u.written = UseInType
+      | otherwise = UseInExpression
+
+-- | The spans of the naked lines that are uses, anywhere: at the top
+-- level, or in a quotation of declarations. A line in @$(..)@ is an
+-- expression.
+lineSpans :: (Data a) => a -> [SrcSpan]
+lineSpans x = case cast x of
+  Just d -> lineOf d ++ inside
+  Nothing
+    | noSyntaxInside x -> []
+    | otherwise -> inside
+  where
+    inside = concat (gmapQ lineSpans x)
+
+-- | The span of a declaration that is a naked line and a use.
+lineOf :: LHsDecl GhcPs -> [SrcSpan]
+lineOf d = case d of
+  L _ (SpliceD _ (SpliceDecl _ (L _ (HsUntypedSpliceExpr _ e)) BareSplice))
+    | Just u <- exprUse (stripPar e) -> [u.at]
+  _ -> []

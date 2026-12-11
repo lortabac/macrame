@@ -1,0 +1,9 @@
+TypeWithoutKeyword.hs:9:16: error:
+    [Macrame] Wrong sort in the first argument of 'h'
+        expected: Ty
+        found:    'Maybe Int', an expression
+
+TypeWithoutKeyword.hs:11:15: error:
+    [Macrame] Wrong sort in the first argument of 'h'
+        expected: Ty
+        found:    '3', an expression

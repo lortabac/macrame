@@ -83,10 +83,10 @@ bareMacro :: M (Expr -> R)
 macro bareMacro _x _y = 1
 
 annotated :: Macro (Field -> Var ::: Ty -> (Var ::: Ty) ::: Ty)
-macro annotated _x _y = 1
+macro annotated _x _y = (x :: t) :: u
 
 nested :: Macro (Macro (Expr -> Expr) -> Macro Ty)
-macro nested _f = 1
+macro nested _f = tyOnly
 
 nestedDecls :: Macro (Macro (Expr -> Decls) -> Decls)
 macro nestedDecls _f = [d| |]
@@ -95,10 +95,10 @@ variables :: Macro (a -> Macro (a -> b) -> b)
 macro variables _x _k = 1
 
 lists :: Macro ([Expr] -> [[Ty]] -> [Expr])
-macro lists _x _y = 1
+macro lists _x _y = []
 
 tuples :: Macro ((Expr, Ty) -> (Var, Con, Str) -> (Expr, Expr))
-macro tuples _x _y = 1
+macro tuples _x _y = (1, 2)
 
 unit :: Macro (() -> ())
 macro unit _x = ()
@@ -116,4 +116,7 @@ kindShapes :: Macro (KindSynonym -> Standalone -> Expr)
 macro kindShapes _x _y = 1
 
 nestedSynonyms :: Macro (Twice (Twice Expr) -> Id (Id Expr) -> Apply [])
-macro nestedSynonyms _x _y = 1
+macro nestedSynonyms _x _y = []
+
+tyOnly :: Macro Ty
+macro tyOnly = [t| Int |]

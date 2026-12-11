@@ -548,7 +548,7 @@ of the use accepts (`SortMismatch`):
 |---|---|
 | An expression | `Expr`, `Var`, `Con` or `Str` |
 | A type | `Ty`, `Var` or `Con` |
-| A top-level line of a module, or a line of a declaration macro's body | `Decls` |
+| A top-level line of a module, a line of a declaration macro's body, or a line of a `[d\| … \|]` quotation | `Decls` |
 | An argument of another `expand` | The sort of that parameter. At a parameter of sort `Expr` or `Ty`, as in the first two rows. |
 | The list of a generator, the operand of a `spread` (section 7) | The list sort required there |
 | A part of a structure that a body builds (section 6) | The sort of that part |
@@ -2373,7 +2373,9 @@ is written.
   as it does for GHC: a name sees the definitions of its own segment,
   between two splices, and of the earlier segments, besides every
   import. A name written in a macro clause belongs to the segment of
-  the macro's signature.
+  the macro's signature. A name written inside a top-level splice, a
+  use of a declaration macro as a top-level line included, belongs to
+  the segment before the splice.
 - **What a name must be.** The name of a macro, after `expand` or
   passed by name for a `Macro (…)`, must be one value
   (`AmbiguousMacro`), and that value a macro (`UnknownMacro`). A tag
@@ -2576,7 +2578,7 @@ found, and for an argument the macro and the parameter:
 B.hs:14:20: error:
     [Macrame] Wrong sort in the first argument of 'allOf'
         expected: [Expr]
-        found:    xs, an expression
+        found:    'xs', an expression
 ```
 
 A sort error never carries an expansion chain, since none is reported

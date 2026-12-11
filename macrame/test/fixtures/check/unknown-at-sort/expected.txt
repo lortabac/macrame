@@ -1,0 +1,5 @@
+UnknownAtSort.hs:12:16: error:
+    [Macrame] 'foo' is not in scope; a macro of sort Macro Ty is needed here
+
+UnknownAtSort.hs:20:24: error:
+    [Macrame] 'foo' is not in scope; a macro of sort Macro (RecordDesc -> Decls) is needed here

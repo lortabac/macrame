@@ -6,6 +6,9 @@ module Macrame.Internal.Report
     ghcDiagnostic,
     bodyFound,
     patternFound,
+    termFound,
+    foundLine,
+    sortsOr,
 
     -- * Reporting
     wanted,
@@ -83,6 +86,7 @@ import Macrame.Internal.Options
     switchName,
     warningOn,
   )
+import Macrame.Internal.Sort (Sort, pprSort)
 import Prelude hiding ((<>))
 
 {- Note [How diagnostics reach GHC]
@@ -340,6 +344,11 @@ message d = case d of
         <+> text "must be the name of a macro, but"
         <+> q p.name
         <+> text "is not in scope"
+    NotInScope (AtSort s) ->
+      q p.name
+        <+> text "is not in scope; a macro of sort"
+        <+> shown s
+        <+> text "is needed here"
     NotAMacro -> q p.name <+> text "is not a macro: it has no 'macro' clauses"
   AmbiguousMacro p ->
     line $
@@ -608,15 +617,42 @@ ghcAnswer a = case a of
 -- kind. The text of an expression body is given; the others show as
 -- their quotation.
 bodyFound :: BodyKind -> String -> Shown
-bodyFound k t = Shown $ case k of
-  DeclarationsBody -> text "[d| ... |]," <+> bodyKind k
-  TypeBody -> text "[t| ... |]," <+> bodyKind k
-  ExpressionBody -> text t <> comma <+> bodyKind k
+bodyFound k t = Shown . foundLine written $ bodyKind k
+  where
+    written = text $ case k of
+      DeclarationsBody -> "[d| ... |]"
+      TypeBody -> "[t| ... |]"
+      ExpressionBody -> t
 
 -- | The @found:@ part of a pattern of the wrong sort: the pattern, then
 -- its form.
 patternFound :: PatternKind -> Shown -> Shown
-patternFound k t = Shown (shown t <> comma <+> patternKind k)
+patternFound k t = Shown (foundLine (shown t) (patternKind k))
+
+-- | The @found:@ part of a term of the wrong sort: the term, then what
+-- it is.
+termFound :: TermKind -> Shown -> Shown
+termFound k t = Shown (foundLine (shown t) (termKind k))
+
+-- | Every @found:@ text: the source in single quotes, then what it is.
+foundLine :: SDoc -> SDoc -> SDoc
+foundLine t k = quoted t <> comma <+> k
+
+-- | Sorts for an @expected:@ line: @Expr, Var, Con or Str@.
+sortsOr :: [Sort] -> Shown
+sortsOr = Shown . listOr . map pprSort
+
+-- | What a term of the wrong sort is, after its text.
+termKind :: TermKind -> SDoc
+termKind k = case k of
+  ExpressionTerm -> text "an expression"
+  TypeTerm -> text "a type"
+  VariableTerm s -> text "a variable of sort" <+> shown s
+  UseTerm s -> text "a use of sort" <+> shown s
+  MacroTerm s -> text "a macro of sort" <+> shown s
+  UppercaseName -> text "an uppercase name"
+  LowercaseName -> text "a lowercase name"
+  OperatorName -> text "an operator"
 
 patternKind :: PatternKind -> SDoc
 patternKind k = text $ case k of

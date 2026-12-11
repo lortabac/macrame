@@ -1,0 +1,7 @@
+UnknownAtParameter.hs:19:22: error:
+    [Macrame] The second argument of 'applyTo' must be the name of a macro, but 'foo' is not in scope
+
+UnknownAtParameter.hs:21:23: error:
+    [Macrame] Wrong sort in the second argument of 'applyTo'
+        expected: Macro (Expr -> Expr)
+        found:    'f g', an expression

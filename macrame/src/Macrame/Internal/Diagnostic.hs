@@ -22,6 +22,7 @@ module Macrame.Internal.Diagnostic
     Alternatives (..),
     Argument (..),
     PatternKind (..),
+    TermKind (..),
 
     -- * Definitions
     MalformedMacroHead (..),
@@ -286,6 +287,25 @@ data PatternKind
   | -- | A qualified uppercase name, like @M.T@.
     QualifiedName
 
+-- | What a term of the wrong sort is, for its @found:@ line.
+data TermKind
+  = -- | Anything written in expression syntax.
+    ExpressionTerm
+  | -- | Anything written in type syntax.
+    TypeTerm
+  | -- | A head variable, with its sort.
+    VariableTerm Shown
+  | -- | A use, with the sort of its result.
+    UseTerm Shown
+  | -- | A macro passed by name, with its sort.
+    MacroTerm Shown
+  | -- | At @Var@: a name that is not lowercase.
+    UppercaseName
+  | -- | At @Con@: a name that is not uppercase.
+    LowercaseName
+  | -- | At @Var@ or @Con@: an operator.
+    OperatorName
+
 -- Definitions
 
 data MalformedMacroHead = MkMalformedMacroHead {at :: SrcSpan, problem :: HeadProblem}
@@ -519,6 +539,9 @@ data UnknownPlace
   = AfterExpand
   | -- | As an argument of sort @Macro (...)@.
     AtParameter Argument
+  | -- | Anywhere else a macro of this sort (shown) is needed: a part of
+    -- an argument, a body, a field.
+    AtSort Shown
 
 data AmbiguousMacro = MkAmbiguousMacro
   { at :: SrcSpan,

@@ -13,6 +13,7 @@ import Data.IORef (readIORef)
 import Data.List (partition)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (isJust, mapMaybe)
+import Data.Set qualified as Set
 import GHC.Data.FastString (fsLit)
 import GHC.Driver.Config.Diagnostic (initDiagOpts)
 import GHC.Driver.Main (getHscEnv)
@@ -43,6 +44,7 @@ import GHC.Types.SrcLoc
     srcSpanFileName_maybe,
   )
 import GHC.Unit.Module (moduleName)
+import Macrame.Internal.Bodies (ReadBodies (..), readBodies)
 import Macrame.Internal.Clause (Collection (..), Group (..), Status (..), collect)
 import Macrame.Internal.Diagnostic
   ( BadPluginOption (..),
@@ -71,7 +73,13 @@ import Macrame.Internal.Signature
     readModule,
   )
 import Macrame.Internal.Tags (TagTable (..), newTagTable, tagContext)
-import Macrame.Internal.Uses (ReadUses (..), isOutermostUse, readUses)
+import Macrame.Internal.Uses
+  ( CheckedUses (..),
+    ReadUses (..),
+    checkUses,
+    isOutermostUse,
+    readUses,
+  )
 import Macrame.Internal.Walk (Owner (..), walk)
 
 -- | The plugin. Users load it with @-fplugin=Macrame@.
@@ -140,15 +148,21 @@ macros ms opts result = do
     if opts.resolveAll || any signed collection.groups || any isOutermostUse events
       then Just <$> liftIO (readModule env ms m collection split)
       else pure Nothing
-  -- Heads and uses share one table of tags.
+  -- Heads, bodies and uses share one table of tags and macro names.
   parts <- case reading of
     Just r -> liftIO $ do
       let cx = tagContext env ms r split collection.decls
       ref <- newTagTable r
       heads <- readHeads cx ref ms r.macros
+      let suspended =
+            Set.fromList (map (.name) (r.macros.suspended ++ heads.suspended))
+      bodies <-
+        readBodies cx ref ms r.macros collection.groups suspended scanned heads
       used <- readUses cx ref events
+      checked <-
+        checkUses cx ref ms r.macros collection.groups suspended collection.decls used
       table <- readIORef ref
-      pure (Just Parts {heads, used, resolved = reverse table.resolved})
+      pure (Just Parts {heads, bodies, used, checked, resolved = reverse table.resolved})
     Nothing -> pure Nothing
   let held =
         [s.name | Just r <- [reading], s <- r.macros.suspended]
@@ -161,9 +175,17 @@ macros ms opts result = do
             kept name
           ]
           ++ collection.stray
-          ++ [o.diagnostic | o <- scan events, ownedBy kept o.owner]
+          ++ [o.diagnostic | o <- scanned, ownedBy kept o.owner]
           ++ maybe [] (.diagnostics) reading
-          ++ concat [p.heads.diagnostics ++ p.used.diagnostics | Just p <- [parts]]
+          ++ concat
+            [ [ o.diagnostic
+              | o <- p.heads.diagnostics ++ p.bodies.diagnostics,
+                ownedBy kept o.owner
+              ]
+                ++ p.used.diagnostics
+                ++ p.checked.diagnostics
+            | Just p <- [parts]
+            ]
       resolved = case reading of
         Nothing -> []
         Just r ->
@@ -194,6 +216,7 @@ macros ms opts result = do
     L l m = hpm.hpm_module
     collection = collect m.hsmodDecls
     events = walk m
+    scanned = scan events
     split = segments collection.decls
     file = srcSpanFileName_maybe (moduleStart ms result)
     changed = hpm {hpm_module = L l m {hsmodDecls = collection.decls}}
@@ -202,10 +225,12 @@ macros ms opts result = do
       InClausesOf g -> kept g
       _ -> True
 
--- | The heads and uses of a module, read.
+-- | The heads, bodies and uses of a module, read and checked.
 data Parts = Parts
   { heads :: ReadHeads,
+    bodies :: ReadBodies,
     used :: ReadUses,
+    checked :: CheckedUses,
     -- | Every tag resolved, to compare with GHC.
     resolved :: [Resolved]
   }

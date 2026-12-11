@@ -12,3 +12,6 @@ inCode = expand f [| 2 |]
 
 nameQuote :: Int
 nameQuote = expand f 'g
+
+f :: Macro (Expr -> Expr)
+macro f x = x

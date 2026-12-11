@@ -31,6 +31,7 @@ import Macrame.Internal.Diagnostic
   )
 import Macrame.Internal.Pattern (Env (..), Head, Lookups (..), Position (..), readHead)
 import Macrame.Internal.Resolve (segmentOf)
+import Macrame.Internal.Scan (Owned (..))
 import Macrame.Internal.Signature
   ( Macros (..),
     ReadyMacro (..),
@@ -46,6 +47,7 @@ import Macrame.Internal.Tags
     tagAnchor,
     tagLookup,
   )
+import Macrame.Internal.Walk (Owner (..))
 
 -- | A macro whose heads all read.
 data MacroHeads = MacroHeads
@@ -64,11 +66,11 @@ data ReadHeads = ReadHeads
     suspended :: [SuspendedMacro],
     -- | The errors of the heads, and a warning for each macro that is
     -- not complete.
-    diagnostics :: [Diagnostic]
+    diagnostics :: [Owned]
   }
 
 -- | What became of one macro.
-data Outcome = Read MacroHeads | Held SuspendedMacro | Failed [Diagnostic]
+data Outcome = Read MacroHeads | Held SuspendedMacro | Failed [Owned]
 
 -- | Read the heads of the ready macros. Their tags resolve in the scope
 -- of the macro's signature. The names resolved go to the table.
@@ -81,7 +83,10 @@ readHeads cx ref ms ms' = do
         suspended = [s | Held s <- outcomes],
         diagnostics =
           concat [ds | Failed ds <- outcomes]
-            ++ [incomplete h.macro m | Read h <- outcomes, Incomplete m <- [h.coverage]]
+            ++ [ owned h.macro (incomplete h.macro m)
+               | Read h <- outcomes,
+                 Incomplete m <- [h.coverage]
+               ]
       }
   where
     source = (\b -> lexemeToString b (len b)) <$> ms.ms_hspp_buf
@@ -111,7 +116,11 @@ readHeads cx ref ms ms' = do
                 coverage = coverage ms'.shapes r.sort.parameters hs
               }
         Blocked bs -> Held SuspendedMacro {name = r.definition.name, blockers = bs}
-        Unreadable ds -> Failed (toList ds)
+        Unreadable ds -> Failed (map (owned r) (toList ds))
+
+-- | A diagnostic of a macro's clauses.
+owned :: ReadyMacro -> Diagnostic -> Owned
+owned r d = Owned {owner = InClausesOf r.definition.name, diagnostic = d}
 
 -- | The warning for a macro that is not complete. The span covers all
 -- the clauses of the macro.
