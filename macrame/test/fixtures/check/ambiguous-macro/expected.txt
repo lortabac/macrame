@@ -1,0 +1,2 @@
+Use.hs:7:12: error:
+    [Macrame] The macro name 'swap' is ambiguous: it could be A.swap or B.swap

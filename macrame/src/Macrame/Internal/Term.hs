@@ -90,7 +90,7 @@ import GHC.Utils.Outputable
     (<>),
   )
 import Macrame.Internal.Scope (Entity)
-import Macrame.Internal.Sort (Sort)
+import Macrame.Internal.Sort (Result, Sort)
 import Prelude hiding ((<>))
 
 {- Note [Terms]
@@ -177,7 +177,7 @@ data Node
     -- or a 'Use'. With a list as the tail the chain is a 'List'; with
     -- anything else it is opaque.
     ConsChain (NonEmpty Term) Term
-  | -- | A node of a shape. The readers never make it.
+  | -- | A node of a shape. Made by the checker, never by the readers.
     Node TagRef [Term]
   | -- | Anything else, as GHC parsed it, with holes.
     Code Code
@@ -248,8 +248,9 @@ data WrittenAs = AsExpression | AsType
 -- | A variable bound by the head, with the sort of its place.
 data Bound = MkBound {name :: LocatedN RdrName, sort :: Sort}
 
--- | A term read against a sort. Nothing makes it yet.
-data Sorted = Sorted {sort :: Sort, term :: Term}
+-- | A term checked against a sort: a body against the result of its
+-- macro, or a use. Made by the checker.
+data Sorted = Sorted {result :: Result, term :: Term}
 
 -- | Opaque code: GHC's tree, where every site is a placeholder, and the
 -- terms read at the sites. Hole n is @holes !! n@. Build it with

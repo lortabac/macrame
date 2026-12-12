@@ -1,0 +1,11 @@
+WrongNumberOfArguments.hs:13:5: error:
+    [Macrame] 'swap' takes 1 argument, but is given 2
+
+WrongNumberOfArguments.hs:15:5: error:
+    [Macrame] 'answer' takes 0 arguments, but is given 1
+
+WrongNumberOfArguments.hs:17:5: error:
+    [Macrame] 'swap' takes 1 argument, but is given 2
+
+WrongNumberOfArguments.hs:19:5: error:
+    [Macrame] 'later' takes 1 argument, but is given 2

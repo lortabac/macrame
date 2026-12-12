@@ -1,0 +1,4 @@
+DeclsLineInQuotation.hs:15:9: error:
+    [Macrame] Wrong sort in the result of 'swap'
+        expected: Decls
+        found:    'expand swap (1, 2)', a use of sort Expr

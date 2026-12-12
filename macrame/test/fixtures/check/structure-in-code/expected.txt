@@ -1,0 +1,4 @@
+StructureInCode.hs:11:5: error:
+    [Macrame] Wrong sort in the result of 'user'
+        expected: Expr, Var, Con or Str
+        found:    'expand user', a use of sort RecordDesc

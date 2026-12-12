@@ -1,0 +1,54 @@
+HoleMismatch.hs:18:16: error:
+    [Macrame] Wrong sort for 'xs'
+        expected: Expr, Var, Con or Str
+        found:    'xs', a variable of sort [Expr]
+
+HoleMismatch.hs:21:19: error:
+    [Macrame] Wrong sort for 'xs'
+        expected: Expr, Var, Con or Str
+        found:    'xs', a variable of sort [Expr]
+
+HoleMismatch.hs:24:22: error:
+    [Macrame] Wrong sort for 't'
+        expected: Expr, Var, Con or Str
+        found:    't', a variable of sort Ty
+
+HoleMismatch.hs:27:32: error:
+    [Macrame] Wrong sort for 'e'
+        expected: Ty, Var or Con
+        found:    'e', a variable of sort Expr
+
+HoleMismatch.hs:30:22: error:
+    [Macrame] Wrong sort for 'e'
+        expected: Var
+        found:    'e', a variable of sort Expr
+
+HoleMismatch.hs:33:19: error:
+    [Macrame] Wrong sort for 'e'
+        expected: Var or Str
+        found:    'e', a variable of sort Expr
+
+HoleMismatch.hs:36:22: error:
+    [Macrame] Wrong sort for 'e'
+        expected: Var
+        found:    'e', a variable of sort Expr
+
+HoleMismatch.hs:39:25: error:
+    [Macrame] Wrong sort for 'c'
+        expected: Var
+        found:    'c', a variable of sort Con
+
+HoleMismatch.hs:42:18: error:
+    [Macrame] Wrong sort for 's'
+        expected: Var
+        found:    's', a variable of sort Str
+
+HoleMismatch.hs:45:18: error:
+    [Macrame] Wrong sort for 'e'
+        expected: Var
+        found:    'e', a variable of sort Expr
+
+HoleMismatch.hs:48:14: error:
+    [Macrame] Wrong sort in the result of 'counter'
+        expected: Expr, Var, Con or Str
+        found:    'expand counter foo', a use of sort Decls

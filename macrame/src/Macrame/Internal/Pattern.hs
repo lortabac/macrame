@@ -26,6 +26,16 @@ module Macrame.Internal.Pattern
 
     -- * Printing
     pprPattern,
+
+    -- * Internal
+
+    -- | For the checker of bodies and uses, which reads terms the
+    -- same way.
+    Reading,
+    andThen,
+    lookupThen,
+    reject,
+    badTag,
   )
 where
 
@@ -71,6 +81,7 @@ import GHC.Utils.Outputable
     (<+>),
     (<>),
   )
+import Macrame.Internal.Clause (loopWordOf)
 import Macrame.Internal.Compat (ConArgs (..), conPatArgs)
 import Macrame.Internal.Diagnostic
   ( Alternatives (..),
@@ -380,25 +391,9 @@ loopWord at w u = reject (ReservedName MkReservedName {at, use = LoopWordMisused
 
 -- | A variable bound at a sort. @each@ and @spread@ can't be.
 variable :: (Applicative m) => Sort -> LocatedN RdrName -> Reading m Variable
-variable s n = case lowerLoopWord (unLoc n) of
+variable s n = case loopWordOf (unLoc n) of
   Just w -> loopWord (getLocA n) w LoopBound
   Nothing -> pure Variable {name = n, sort = s}
-
-lowerLoopWord :: RdrName -> Maybe LoopWord
-lowerLoopWord r = case r of
-  Unqual o -> case occNameString o of
-    "each" -> Just Each
-    "spread" -> Just Spread
-    _ -> Nothing
-  _ -> Nothing
-
-upperLoopWord :: RdrName -> Maybe LoopWord
-upperLoopWord r = case r of
-  Unqual o -> case occNameString o of
-    "Each" -> Just EachCon
-    "Spread" -> Just SpreadCon
-    _ -> Nothing
-  _ -> Nothing
 
 -- | Drop parentheses.
 stripParPat :: LPat GhcPs -> LPat GhcPs
@@ -535,7 +530,7 @@ prefix ::
   [LPat GhcPs] ->
   Reading m Pattern
 prefix env s lp shownP n ps
-  | Just w <- upperLoopWord (unLoc n) = case (s, ps) of
+  | Just w <- loopWordOf (unLoc n) = case (s, ps) of
       (Sort.Leaf ConSort, []) -> loopWord at w LoopBound
       (Sort.Shape _, _) -> loopWord at w LoopAsTag
       _ -> loopWord at w LoopAsName
@@ -723,7 +718,7 @@ tagUse lp = case unLoc lp of
 metadataTag ::
   (Monad m) => Env m -> LocatedN RdrName -> [LPat GhcPs] -> Reading m PiecePattern
 metadataTag env n ps
-  | Just w <- upperLoopWord (unLoc n) = loopWord (getLocA n) w LoopAsTag
+  | Just w <- loopWordOf (unLoc n) = loopWord (getLocA n) w LoopAsTag
   | otherwise =
       env.lookups.tag n `lookupThen` \l -> case l of
         IsTag c t ->

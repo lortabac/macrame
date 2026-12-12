@@ -21,12 +21,15 @@ library
   hs-source-dirs:  src
   exposed-modules:
     Macrame
+    Macrame.Internal.Bodies
+    Macrame.Internal.Check
     Macrame.Internal.Clause
     Macrame.Internal.Compat
     Macrame.Internal.Coverage
     Macrame.Internal.Declared
     Macrame.Internal.Diagnostic
     Macrame.Internal.Heads
+    Macrame.Internal.Lookup
     Macrame.Internal.Match
     Macrame.Internal.Options
     Macrame.Internal.Pattern
@@ -59,6 +62,7 @@ test-suite spec
   main-is:        Main.hs
   other-modules:
     Spec.Body
+    Spec.Check
     Spec.Coverage
     Spec.Diff
     Spec.Fixture

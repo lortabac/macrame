@@ -1,0 +1,9 @@
+TyInExpression.hs:18:5: error:
+    [Macrame] Wrong sort in the result of 'typeOf'
+        expected: Expr, Var, Con or Str
+        found:    'expand typeOf (userAge :: Int)', a use of sort Ty
+
+TyInExpression.hs:20:6: error:
+    [Macrame] Wrong sort in the result of 'swap'
+        expected: Ty, Var or Con
+        found:    'expand swap (1, 2)', a use of sort Expr

@@ -1,0 +1,5 @@
+Use.hs:6:5: error:
+    [Macrame] 'L.swap' takes 1 argument, but is given 2
+
+Use.hs:8:12: error:
+    [Macrame] 'L.nope' is not in scope; 'expand' needs the name of a macro

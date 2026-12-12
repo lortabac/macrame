@@ -8,6 +8,8 @@ module Macrame.Internal.Sort
     MacroSort (..),
     Result (..),
     arity,
+    hasVariables,
+    macroHasVariables,
 
     -- * Shapes
     ShapeDecl (..),
@@ -71,6 +73,26 @@ data Result = Returns Sort | ReturnsDecls
 -- | The number of parameters.
 arity :: MacroSort -> Int
 arity m = length m.parameters
+
+-- | Whether a sort has a sort variable anywhere.
+hasVariables :: Sort -> Bool
+hasVariables s = case s of
+  Leaf _ -> False
+  List x -> hasVariables x
+  Tuple a b cs -> any hasVariables (a : b : cs)
+  Unit -> False
+  Annotated a b -> hasVariables a || hasVariables b
+  Macro m -> macroHasVariables m
+  Shape _ -> False
+  Variable _ -> True
+
+-- | Whether a macro's sort has a sort variable anywhere.
+macroHasVariables :: MacroSort -> Bool
+macroHasVariables m = any hasVariables m.parameters || inResult
+  where
+    inResult = case m.result of
+      Returns r -> hasVariables r
+      ReturnsDecls -> False
 
 -- | A data type read as a shape: its constructors are the tags.
 data ShapeDecl = ShapeDecl {name :: Entity, tags :: [Tag]}

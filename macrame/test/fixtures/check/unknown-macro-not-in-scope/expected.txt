@@ -1,0 +1,8 @@
+UnknownMacroNotInScope.hs:6:12: error:
+    [Macrame] 'nope' is not in scope; 'expand' needs the name of a macro
+
+UnknownMacroNotInScope.hs:8:13: error:
+    [Macrame] 'nope2' is not in scope; 'expand' needs the name of a macro
+
+UnknownMacroNotInScope.hs:12:18: error:
+    [Macrame] 'nope3' is not in scope; 'expand' needs the name of a macro

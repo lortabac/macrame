@@ -78,7 +78,7 @@ variables :: Macro (a -> Macro (a -> b) -> b)
 macro variables _x _k = 1
 
 qualified :: M.Macro (M.Expr -> M.Macro M.Expr)
-macro qualified _x = 1
+macro qualified _x = expr
 
 synonyms :: M (E -> Twice E -> Twice (Twice Expr) -> Id (Id Expr) -> First Expr Ty -> Ignore Int -> Apply [] -> R)
 macro synonyms _a _b _c _d _e _f _g _h = 1

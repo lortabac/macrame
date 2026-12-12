@@ -22,6 +22,7 @@ module Macrame.Internal.Clause
     BadHead (..),
     clauseHead,
     keywordOf,
+    loopWordOf,
     clauseBlock,
     isClauseBlock,
     wholeBodyQuotation,
@@ -241,6 +242,18 @@ keywordOf n = case n of
   Unqual o | isVarOcc o || isTvOcc o -> case occNameString o of
     "macro" -> Just MacroWord
     "expand" -> Just ExpandWord
+    _ -> Nothing
+  _ -> Nothing
+
+-- | Which loop word a name is: @each@, @spread@, @Each@ or @Spread@,
+-- unqualified, in any namespace.
+loopWordOf :: RdrName -> Maybe LoopWord
+loopWordOf n = case n of
+  Unqual o -> case occNameString o of
+    "each" -> Just Each
+    "spread" -> Just Spread
+    "Each" -> Just EachCon
+    "Spread" -> Just SpreadCon
     _ -> Nothing
   _ -> Nothing
 

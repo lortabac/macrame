@@ -1,0 +1,4 @@
+ExpressionInType.hs:11:16: error:
+    [Macrame] Wrong sort in the first argument of 'k'
+        expected: Expr
+        found:    'Maybe Int', a type

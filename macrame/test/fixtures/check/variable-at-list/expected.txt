@@ -1,0 +1,9 @@
+VariableAtList.hs:13:18: error:
+    [Macrame] Wrong sort in the first argument of 'allOf'
+        expected: [Expr]
+        found:    'xs', an expression
+
+VariableAtList.hs:16:29: error:
+    [Macrame] Wrong sort in the first argument of 'allOf'
+        expected: [Expr]
+        found:    'xs', a variable of sort Expr

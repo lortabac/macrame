@@ -1,0 +1,29 @@
+BodyMismatch.hs:11:14: error:
+    [Macrame] Wrong sort in the body of a clause of 'user'
+        expected: RecordDesc
+        found:    '1', an expression
+
+BodyMismatch.hs:14:14: error:
+    [Macrame] Wrong sort in the body of a clause of 'pair'
+        expected: (Expr, Expr)
+        found:    '(1, 2, 3)', an expression
+
+BodyMismatch.hs:17:13: error:
+    [Macrame] Wrong sort in the body of a clause of 'fld'
+        expected: Var ::: Ty
+        found:    '[1]', an expression
+
+BodyMismatch.hs:20:12: error:
+    [Macrame] Wrong sort in the body of a clause of 'k2'
+        expected: Macro Expr
+        found:    '1', an expression
+
+BodyMismatch.hs:23:15: error:
+    [Macrame] Wrong sort in the body of a clause of 'other'
+        expected: RecordDesc
+        found:    'Sum T []', an expression
+
+BodyMismatch.hs:26:17: error:
+    [Macrame] Wrong sort in the body of a clause of 'm'
+        expected: [Expr]
+        found:    'x', a variable of sort Expr

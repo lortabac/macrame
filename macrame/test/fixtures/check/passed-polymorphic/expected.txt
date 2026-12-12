@@ -1,0 +1,2 @@
+PassedPolymorphic.hs:18:22: error:
+    [Macrame] The macro 'same' has sort variables, so it cannot be passed by name

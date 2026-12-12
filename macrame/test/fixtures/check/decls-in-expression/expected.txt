@@ -1,0 +1,19 @@
+DeclsInExpression.hs:15:5: error:
+    [Macrame] Wrong sort in the result of 'counter'
+        expected: Expr, Var, Con or Str
+        found:    'expand counter foo', a use of sort Decls
+
+DeclsInExpression.hs:17:3: error:
+    [Macrame] Wrong sort in the result of 'counter'
+        expected: Expr, Var, Con or Str
+        found:    'expand counter foo', a use of sort Decls
+
+DeclsInExpression.hs:19:1: error:
+    [Macrame] Wrong sort in the result of 'swap'
+        expected: Decls
+        found:    'expand swap (1, 2)', a use of sort Expr
+
+DeclsInExpression.hs:21:16: error:
+    [Macrame] Wrong sort in the first argument of 'counter'
+        expected: Var
+        found:    '1', an expression

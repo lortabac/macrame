@@ -1,0 +1,54 @@
+ArgumentMismatch.hs:42:18: error:
+    [Macrame] Wrong sort in the first argument of 'swap'
+        expected: (Expr, Expr)
+        found:    '(1, 2, 3)', an expression
+
+ArgumentMismatch.hs:44:20: error:
+    [Macrame] Wrong sort in the first argument of 'typeOf'
+        expected: Expr ::: Ty
+        found:    'x', a type
+
+ArgumentMismatch.hs:47:19: error:
+    [Macrame] Wrong sort in the first argument of 'greet'
+        expected: Str
+        found:    '1', an expression
+
+ArgumentMismatch.hs:49:16: error:
+    [Macrame] Wrong sort in the result of 'counter'
+        expected: Expr, Var, Con or Str
+        found:    'expand counter foo', a use of sort Decls
+
+ArgumentMismatch.hs:51:20: error:
+    [Macrame] Wrong sort in the first argument of 'allOf'
+        expected: [Expr]
+        found:    '1 : x', an expression
+
+ArgumentMismatch.hs:53:24: error:
+    [Macrame] Wrong sort in the result of 'answer'
+        expected: [Expr]
+        found:    'expand answer', a use of sort Expr
+
+ArgumentMismatch.hs:55:16: error:
+    [Macrame] Wrong sort in the first argument of 'record'
+        expected: RecordDesc
+        found:    'Sum T []', an expression
+
+ArgumentMismatch.hs:57:12: error:
+    [Macrame] Wrong sort in the first argument of 'def'
+        expected: Var
+        found:    'Foo', an uppercase name
+
+ArgumentMismatch.hs:59:12: error:
+    [Macrame] Wrong sort in the first argument of 'def'
+        expected: Var
+        found:    '(+)', an operator
+
+ArgumentMismatch.hs:61:13: error:
+    [Macrame] Wrong sort in the first argument of 'enum'
+        expected: Con
+        found:    'foo', a lowercase name
+
+ArgumentMismatch.hs:63:16: error:
+    [Macrame] Wrong sort in the result of 'answer'
+        expected: RecordDesc
+        found:    'expand answer', a use of sort Expr

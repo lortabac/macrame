@@ -23,6 +23,7 @@ module Spec.Pattern
     sortVariable,
     tagRef,
     shapeDecls,
+    lookups,
   )
 where
 
