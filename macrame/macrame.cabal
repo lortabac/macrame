@@ -44,6 +44,7 @@ library
     Macrame.Internal.Sort
     Macrame.Internal.Sorts
     Macrame.Internal.Stub
+    Macrame.Internal.Suspend
     Macrame.Internal.Tags
     Macrame.Internal.Term
     Macrame.Internal.Uses
@@ -73,6 +74,7 @@ test-suite spec
     Spec.Plugins
     Spec.Samples
     Spec.Session
+    Spec.Suspend
     Spec.Term
     Spec.Test
     Spec.Unit

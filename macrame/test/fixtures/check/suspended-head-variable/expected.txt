@@ -1,0 +1,5 @@
+SuspendedHeadVariable.hs:10:33: error:
+    [Macrame] 'nope' is not in scope; 'expand' needs the name of a macro
+
+SuspendedHeadVariable.hs:12:41: error:
+    [Macrame] 'nope2' is not in scope; 'expand' needs the name of a macro

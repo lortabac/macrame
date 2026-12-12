@@ -13,6 +13,7 @@ import Data.IORef (readIORef)
 import Data.List (partition)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (isJust, mapMaybe)
+import Data.Set (Set)
 import Data.Set qualified as Set
 import GHC.Data.FastString (fsLit)
 import GHC.Driver.Config.Diagnostic (initDiagOpts)
@@ -33,6 +34,7 @@ import GHC.Plugins
   )
 import GHC.Tc.Types (TcGblEnv (..), TcM)
 import GHC.Types.Error (isEmptyMessages)
+import GHC.Types.Name.Occurrence (OccName)
 import GHC.Types.SrcLoc
   ( GenLocated (..),
     SrcSpan (..),
@@ -44,14 +46,21 @@ import GHC.Types.SrcLoc
     srcSpanFileName_maybe,
   )
 import GHC.Unit.Module (moduleName)
-import Macrame.Internal.Bodies (ReadBodies (..), readBodies)
-import Macrame.Internal.Clause (Collection (..), Group (..), Status (..), collect)
+import Macrame.Internal.Bodies (MacroBody (..), ReadBodies (..), readBodies)
+import Macrame.Internal.Clause
+  ( Collection (..),
+    Definition (..),
+    Group (..),
+    Status (..),
+    collect,
+  )
 import Macrame.Internal.Diagnostic
   ( BadPluginOption (..),
     Diagnostic (..),
     isError,
   )
-import Macrame.Internal.Heads (ReadHeads (..), readHeads)
+import Macrame.Internal.Heads (MacroHeads (..), ReadHeads (..), readHeads)
+import Macrame.Internal.Lookup (localMacroName)
 import Macrame.Internal.Options (Options (..), defaultOptions, parseOptions)
 import Macrame.Internal.Pending (Key (..), Pending (..), forget, recall, remember)
 import Macrame.Internal.Report (addToParsed, addToRenamed)
@@ -62,6 +71,7 @@ import Macrame.Internal.Resolve
     compareWith,
     groupSegment,
     resolveAll,
+    segmentOf,
     segments,
     uniqueNames,
   )
@@ -69,10 +79,12 @@ import Macrame.Internal.Scan (Owned (..), scan)
 import Macrame.Internal.Signature
   ( Macros (..),
     Reading (..),
+    ReadyMacro (..),
     SuspendedMacro (..),
     readModule,
   )
-import Macrame.Internal.Tags (TagTable (..), newTagTable, tagContext)
+import Macrame.Internal.Suspend (clauseEdges, closure, heldUses)
+import Macrame.Internal.Tags (TagContext (..), TagTable (..), newTagTable, tagContext)
 import Macrame.Internal.Uses
   ( CheckedUses (..),
     ReadUses (..),
@@ -80,7 +92,7 @@ import Macrame.Internal.Uses
     isOutermostUse,
     readUses,
   )
-import Macrame.Internal.Walk (Owner (..), walk)
+import Macrame.Internal.Walk (Owner (..), Use (..), walk)
 
 -- | The plugin. Users load it with @-fplugin=Macrame@.
 --
@@ -154,35 +166,69 @@ macros ms opts result = do
       let cx = tagContext env ms r split collection.decls
       ref <- newTagTable r
       heads <- readHeads cx ref ms r.macros
-      let suspended =
-            Set.fromList (map (.name) (r.macros.suspended ++ heads.suspended))
-      bodies <-
-        readBodies cx ref ms r.macros collection.groups suspended scanned heads
+      -- Bodies are read against the macros already suspended. Then
+      -- suspension spreads: see Note [Suspension] in
+      -- "Macrame.Internal.Signature".
+      let seeds = names (r.macros.suspended ++ heads.suspended)
+      bodies <- readBodies cx ref ms r.macros collection.groups seeds scanned heads
+      let resolveIn at = localMacroName cx (segmentOf cx.splices at)
+          checkedNames =
+            Set.fromList [b.heads.macro.definition.name | b <- bodies.macros]
+          edges =
+            bodies.edges ++ clauseEdges resolveIn checkedNames collection.groups events
+          suspended = closure (seeds <> names bodies.suspended) edges
+          unsuspended b = not (Set.member b.heads.macro.definition.name suspended)
+          held = heldUses resolveIn suspended events
       used <- readUses cx ref events
       checked <-
-        checkUses cx ref ms r.macros collection.groups suspended collection.decls used
+        checkUses
+          cx
+          ref
+          ms
+          r.macros
+          collection.groups
+          suspended
+          held
+          collection.decls
+          used
       table <- readIORef ref
-      pure (Just Parts {heads, bodies, used, checked, resolved = reverse table.resolved})
+      pure . Just $
+        Parts
+          { heads,
+            bodies =
+              ReadBodies
+                { macros = filter unsuspended bodies.macros,
+                  suspended = bodies.suspended,
+                  diagnostics = bodies.diagnostics,
+                  edges = bodies.edges
+                },
+            used,
+            checked,
+            suspended,
+            heldUseSpans = held,
+            resolved = reverse table.resolved
+          }
     Nothing -> pure Nothing
-  let held =
-        [s.name | Just r <- [reading], s <- r.macros.suspended]
-          ++ [s.name | Just p <- [parts], s <- p.heads.suspended]
-      kept g = g `notElem` held
+  let suspended = maybe Set.empty (.suspended) parts
+      held = maybe [] (.heldUseSpans) parts
+      kept o = case o of
+        InClausesOf g -> not (Set.member g suspended)
+        InUse u -> u.at `notElem` held
+        InModule -> True
       ds =
         concat
           [ NonEmpty.toList ps
           | Group {name, status = Broken ps} <- collection.groups,
-            kept name
+            kept (InClausesOf name)
           ]
           ++ collection.stray
-          ++ [o.diagnostic | o <- scanned, ownedBy kept o.owner]
-          ++ maybe [] (.diagnostics) reading
+          ++ [o.diagnostic | o <- scanned, kept o.owner]
+          ++ [o.diagnostic | Just r <- [reading], o <- r.diagnostics, kept o.owner]
           ++ concat
             [ [ o.diagnostic
-              | o <- p.heads.diagnostics ++ p.bodies.diagnostics,
-                ownedBy kept o.owner
+              | o <- p.heads.diagnostics ++ p.bodies.diagnostics ++ p.used.diagnostics,
+                kept o.owner
               ]
-                ++ p.used.diagnostics
                 ++ p.checked.diagnostics
             | Just p <- [parts]
             ]
@@ -221,9 +267,7 @@ macros ms opts result = do
     file = srcSpanFileName_maybe (moduleStart ms result)
     changed = hpm {hpm_module = L l m {hsmodDecls = collection.decls}}
     signed g = isJust g.signature
-    ownedBy kept o = case o of
-      InClausesOf g -> kept g
-      _ -> True
+    names = Set.fromList . map (.name)
 
 -- | The heads, bodies and uses of a module, read and checked.
 data Parts = Parts
@@ -231,6 +275,10 @@ data Parts = Parts
     bodies :: ReadBodies,
     used :: ReadUses,
     checked :: CheckedUses,
+    -- | Every suspended macro, after spreading.
+    suspended :: Set OccName,
+    -- | The outermost uses that involve a suspended macro.
+    heldUseSpans :: [SrcSpan],
     -- | Every tag resolved, to compare with GHC.
     resolved :: [Resolved]
   }

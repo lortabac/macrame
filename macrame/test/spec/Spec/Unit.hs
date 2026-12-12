@@ -158,6 +158,7 @@ import Spec.Pattern (patternTests)
 import Spec.Plugins (Agree (..), Agreement (..), agreePlugin, noAgree, termsPlugin)
 import Spec.Samples (nameOf, samples, warningPlugin)
 import Spec.Session (Captured (..), Toolchain (..), compileWith, showSessionError)
+import Spec.Suspend (suspendTests)
 import Spec.Term (termTests)
 import Spec.Test (Test (..), Verdict (..))
 import System.Directory (removePathForcibly)
@@ -237,6 +238,7 @@ tests tc root buildRoot =
     ++ coverageTests tc
     ++ bodyTests tc
     ++ checkTests tc
+    ++ suspendTests tc
     ++ [agreement, termsRead]
   where
     termsRead = Test "terms: the plugin reads uses" $ do

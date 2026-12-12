@@ -39,6 +39,7 @@ import Macrame.Internal.Lookup (macroLookup)
 import Macrame.Internal.Pattern (Lookups (..))
 import Macrame.Internal.Reader (Got (..), readExprUse, readTypeUse, stripPar)
 import Macrame.Internal.Resolve (segmentOf)
+import Macrame.Internal.Scan (Owned (..))
 import Macrame.Internal.Scope (Entity)
 import Macrame.Internal.Signature (Macros, Verdict (..), readShape)
 import Macrame.Internal.Sort (ShapeDecl)
@@ -73,7 +74,8 @@ import Macrame.Internal.Walk
 data ReadUses = ReadUses
   { -- | One term per use read without errors.
     uses :: [Term],
-    diagnostics :: [Diagnostic],
+    -- | Owned by the use.
+    diagnostics :: [Owned],
     -- | The shapes of the tags, and what their fields reach.
     shapes :: Map Entity ShapeDecl
   }
@@ -93,16 +95,17 @@ readUses :: TagContext -> IORef TagTable -> [Event] -> IO ReadUses
 readUses cx ref events = do
   let tags n = tagLookup cx ref (segmentOf cx.splices (getLocA n)) n
       readOne e = case e.what of
-        ExprUseEvent u -> Just <$> readExprUse tags cx.here u
-        TypeUseEvent u -> Just <$> readTypeUse tags cx.here u
+        ExprUseEvent u -> Just . (e.context.owner,) <$> readExprUse tags cx.here u
+        TypeUseEvent u -> Just . (e.context.owner,) <$> readTypeUse tags cx.here u
         _ -> pure Nothing
   results <- traverse readOne (filter isOutermostUse events)
   table <- readIORef ref
-  let terms = [t | Just (Got t) <- results]
+  let terms = [t | Just (_, Got t) <- results]
   pure
     ReadUses
       { uses = terms,
-        diagnostics = concat [toList ds | Just (Rejected ds) <- results],
+        diagnostics =
+          [Owned o d | Just (o, Rejected ds) <- results, d <- toList ds],
         shapes = shapesOf table (concatMap tagsIn terms)
       }
 
@@ -116,7 +119,8 @@ data CheckedUses = CheckedUses
 -- | Check each use read: its macro, its arguments, and its result
 -- against where it stands. Names and tags resolve in the scope where
 -- the use is written. A use that names a suspended macro (in the set
--- given) is left to GHC, with no message.
+-- given) is left to GHC, with no message. So is a use whose span is in
+-- the list given: it is not checked at all.
 --
 -- A naked line of declarations (a use as a top-level line, or as a
 -- line of a @[d| |]@ quotation) must give declarations.
@@ -127,11 +131,12 @@ checkUses ::
   Macros ->
   [Group] ->
   Set OccName ->
+  [SrcSpan] ->
   [LHsDecl GhcPs] ->
   ReadUses ->
   IO CheckedUses
-checkUses cx ref ms macros groups held decls used = do
-  verdicts <- traverse one used.uses
+checkUses cx ref ms macros groups held heldAt decls used = do
+  verdicts <- traverse one [t | t <- used.uses, t.at `notElem` heldAt]
   pure
     CheckedUses
       { uses = [s | Readable s <- verdicts],

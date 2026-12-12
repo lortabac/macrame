@@ -146,6 +146,7 @@ import Macrame.Internal.Resolve
     segmentOf,
     uniqueNames,
   )
+import Macrame.Internal.Scan (Owned (..))
 import Macrame.Internal.Scope (Entity (..), Resolution (..), Scope, staged)
 import Macrame.Internal.Sort
   ( Leaf (..),
@@ -159,6 +160,7 @@ import Macrame.Internal.Sort
     pprResult,
   )
 import Macrame.Internal.Stub (sortsModule)
+import Macrame.Internal.Walk (Owner (..))
 
 {- Note [Reading sorts]
 
@@ -283,15 +285,27 @@ Wrong kinds and cycles are met while reading. If reading meets both a reason
 to suspend and an error, suspension wins: the bad name may cause the
 error.
 
-A suspended macro's diagnostics are dropped: those of its group, and
-those the walk found in its clauses. If GHC resolves the name after
-all, the check of names after renaming reports it.
+A suspended macro's diagnostics are dropped: those of its signature,
+of its group, of its clauses, and those the walk found in them. If GHC
+resolves the name after all, the check of names after renaming reports
+it.
 
-A clause or an outermost use that names a suspended macro (after
-expand, or passed by name) is blocked too: it reports nothing. A use
-in ordinary code is left to GHC. A clause that is blocked gets no
-checked body, but its macro is not suspended for that: its other
-clauses and its uses are still checked against its signature.
+A macro is suspended too when its clauses expand a suspended macro, or
+name one where a macro is needed, or when a body has a metadata tag
+whose type GHC will reject. This spreads: if b names a and c names b,
+a, b and c are all suspended. A variable bound in the clause is not a
+macro. Macros passed as arguments are found while checking a body. In
+a clause that is not checked, or whose macro has errors, any name of a
+local macro counts.
+
+A body that names an imported macro whose type can't be loaded
+suspends its macro too. That one is less sure: GHC may load it and
+report nothing.
+
+The outermost uses are checked against the whole set. A use that
+expands or names a suspended macro, as its own macro, in a nested use
+or anywhere in its arguments, is not checked: it reports nothing and is
+left to GHC.
 -}
 
 -- Verdicts
@@ -1006,8 +1020,8 @@ data Reading = Reading
     scopes :: NonEmpty Scope,
     known :: Known,
     macros :: Macros,
-    -- | The errors found while reading.
-    diagnostics :: [Diagnostic],
+    -- | The errors found while reading, each about one macro.
+    diagnostics :: [Owned],
     -- | The names written in signatures, and in the local declarations
     -- they reach, to compare with GHC.
     resolved :: [Resolved]
@@ -1026,7 +1040,7 @@ data Outcome
   | Suspended SuspendedMacro
   | -- | With the errors found while reading. The group's own errors
     -- are reported elsewhere.
-    NotReady [Diagnostic]
+    NotReady [Owned]
 
 -- | Load the imports, resolve and read every signature, and check
 -- each macro against its signature.
@@ -1091,13 +1105,14 @@ localDeclared here res decls e
 outcome :: Known -> Maybe String -> SignedMacro -> Outcome
 outcome known source sm = case verdictOf known macro sm.written of
   Blocked bs -> Suspended SuspendedMacro {name = sm.group.name, blockers = bs}
-  Unreadable ds -> NotReady (toList ds)
+  Unreadable ds -> notReady (toList ds)
   Readable ms -> case sm.group.status of
     Broken _ -> NotReady []
     Checked d -> case arityCheck d ms ++ kindCheck d ms of
       [] -> Ready ReadyMacro {definition = d, sort = ms}
-      ds -> NotReady ds
+      ds -> notReady ds
   where
+    notReady ds = NotReady [Owned (InClausesOf sm.group.name) d | d <- ds]
     macro = unLoc sm.signature.name
     arityCheck d ms
       | arity ms == d.arity = []

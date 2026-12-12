@@ -3,6 +3,7 @@
 module Macrame.Internal.Lookup
   ( -- * Macro names
     macroLookup,
+    localMacroName,
 
     -- * Internal
     asValue,
@@ -73,6 +74,17 @@ macroLookup cx ref ms groups held seg (L l r) = do
       | m : _ <- [m | m <- ms.ready, m.definition.name == e.occ] = IsMacro m.sort
       | any (\g -> g.name == e.occ) groups = MacroSkipped
       | otherwise = NotMacro
+
+-- | The local name a macro name resolves to, in the scope of a
+-- segment, as 'macroLookup' resolves it. Nothing for an imported name
+-- or one not found. Records nothing in the table.
+--
+-- An uppercase name resolves as a data constructor, so it never gives
+-- the name of a macro.
+localMacroName :: TagContext -> Segment -> LocatedN RdrName -> Maybe OccName
+localMacroName cx seg (L l r) = case (resolveAt cx.scopes seg (L l (asValue r))).found of
+  Found e | e.home == cx.here -> Just e.occ
+  _ -> Nothing
 
 -- | The same name in a value namespace: an uppercase one as a data
 -- constructor, any other as a variable. A name after @expand@ in a type

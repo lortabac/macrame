@@ -9,7 +9,7 @@ import Macrame (plugin)
 import Spec.Diff (render)
 import Spec.Fixture (Fixture (..), discover, loadFixture)
 import Spec.Golden (Outcome (..), check)
-import Spec.Plugins (definingPlugin, leftoverPlugin)
+import Spec.Plugins (checkOnlyPlugin, definingPlugin, leftoverPlugin)
 import Spec.Samples (samplesPlugin)
 import Spec.Session
   ( SessionError (..),
@@ -132,6 +132,7 @@ pluginFor name = case name of
   "resolve/mismatch" -> definingPlugin
   "sorts/suspended-unseen" -> definingPlugin
   "resolve/leftover" -> leftoverPlugin
+  "check/positive-uses" -> checkOnlyPlugin
   _ -> plugin
 
 -- | A fixture and the plugin to compile it with.
