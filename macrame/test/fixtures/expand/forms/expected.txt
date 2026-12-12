@@ -1,0 +1,53 @@
+==================== Macrame: expansion of Forms ====================
+
+module Forms where
+import Macrame ( Con, Expr, Macro, Str, Var )
+import qualified Prelude as P
+import Prelude ( Bool(..), Int, Maybe(..), String )
+data Meta = Opt
+unitM :: Macro Expr
+unitM = Macro
+emptyM :: Macro Expr
+emptyM = Macro
+consOf :: Macro (Expr -> Expr -> Expr)
+consOf = Macro
+u :: ()
+u = ()
+e :: [Int]
+e = []
+ys :: [Int]
+ys = [2]
+cs :: [Int]
+cs = (1 : ys)
+isLit :: Macro (Str -> Expr)
+isLit = Macro
+isCon :: Macro (Con -> Expr)
+isCon = Macro
+inf :: Macro (Var -> Expr)
+inf = Macro
+l :: String -> Bool
+l = (\case
+       "a" -> True
+       _ -> False)
+n :: Maybe Int -> Bool
+n = (\case
+       Nothing -> True
+       _ -> False)
+m :: Int
+m = (1 `P.max` 2)
+drop1 :: Macro (Expr -> Expr)
+drop1 = Macro
+t :: Int
+t = 0
+double :: Macro (Expr -> Expr)
+double = Macro
+applyTo :: Macro (Expr -> Macro (Expr -> Expr) -> Expr)
+applyTo = Macro
+k :: Int
+k = (3 P.* 2)
+idE :: Macro (Expr -> Expr)
+idE = Macro
+one :: Int
+one = 1
+o :: Int
+o = one

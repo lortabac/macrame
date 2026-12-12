@@ -1,5 +1,5 @@
 -- | A line diff for golden files. Files are small, so a plain LCS table
--- is enough and no external tool is needed.
+-- over the changed middle is enough.
 module Spec.Diff
   ( -- * Types
     DiffLine (..),
@@ -21,9 +21,24 @@ data DiffLine
     Added String
   deriving (Eq, Show)
 
--- | Diff the expected lines against the actual ones.
+-- | Diff the expected lines against the actual ones. The common
+-- prefix and suffix are cut off first, so the LCS table covers only
+-- the lines in between.
 diff :: [String] -> [String] -> [DiffLine]
-diff old new = go 0 0
+diff old new =
+  map Same (take p old)
+    ++ lcsDiff (take (length old' - q) old') (take (length new' - q) new')
+    ++ map Same (drop (length old' - q) old')
+  where
+    p = same old new
+    old' = drop p old
+    new' = drop p new
+    q = same (reverse old') (reverse new')
+    same xs ys = length (takeWhile id (zipWith (==) xs ys))
+
+-- | A plain LCS diff.
+lcsDiff :: [String] -> [String] -> [DiffLine]
+lcsDiff old new = go 0 0
   where
     n = length old
     m = length new
@@ -45,10 +60,27 @@ diff old new = go 0 0
       | lcs (i + 1, j) >= lcs (i, j + 1) = Removed (oldAt i) : go (i + 1) j
       | otherwise = Added (newAt j) : go i (j + 1)
 
--- | Show a diff with @-@, @+@ and space prefixes.
+-- | Show a diff with @-@, @+@ and space prefixes: the changed lines,
+-- with 'context' lines around them. A @  ...@ line stands for the
+-- lines left out.
 render :: [DiffLine] -> [String]
-render = map line
+render ds = go True (zip [0 :: Int ..] ds)
   where
+    changed = [i | (i, d) <- zip [0 ..] ds, not (isSame d)]
+    near i = any (\c -> abs (c - i) <= context) changed
+    go shown xs = case xs of
+      [] -> []
+      (i, d) : rest
+        | near i -> line d : go True rest
+        | shown -> "  ..." : go False rest
+        | otherwise -> go False rest
+    isSame d = case d of
+      Same _ -> True
+      _ -> False
     line (Same s) = "  " ++ s
     line (Removed s) = "- " ++ s
     line (Added s) = "+ " ++ s
+
+-- | How many unchanged lines 'render' shows around a change.
+context :: Int
+context = 3

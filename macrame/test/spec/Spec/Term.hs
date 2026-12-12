@@ -20,18 +20,20 @@ module Spec.Term
     shown,
     describe,
     testModule,
+    binderSpans,
     moduleNamed,
     baseExtensions,
   )
 where
 
-import Data.Data (Data, gmapT)
+import Data.Data (Data, gmapQ, gmapT)
 import Data.Foldable (toList)
 import Data.Functor.Identity (Identity (..))
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Type.Equality ((:~:) (..))
-import Data.Typeable (eqT)
-import GHC.Hs (GhcPs, HsExpr (..), HsType (..), LHsExpr)
+import Data.Typeable (cast, eqT)
+import GHC.Data.FastString (fsLit)
+import GHC.Hs (GhcPs, HsExpr (..), HsType (..), LHsExpr, Pat (..))
 import GHC.Parser.Annotation (LocatedN, getLocA)
 import GHC.Types.Name.Occurrence
   ( isDataOcc,
@@ -43,7 +45,14 @@ import GHC.Types.Name.Occurrence
     varName,
   )
 import GHC.Types.Name.Reader (RdrName (..), mkRdrUnqual, rdrNameOcc)
-import GHC.Types.SrcLoc (GenLocated (..), noSrcSpan, unLoc)
+import GHC.Types.SrcLoc
+  ( GenLocated (..),
+    SrcSpan,
+    mkSrcLoc,
+    mkSrcSpan,
+    noSrcSpan,
+    unLoc,
+  )
 import GHC.Unit.Module (Module, mkModule, mkModuleName, moduleNameString, stringToUnit)
 import GHC.Utils.Outputable (Outputable, defaultSDocContext, ppr, showSDocOneLine)
 import Macrame.Internal.Diagnostic
@@ -62,6 +71,7 @@ import Macrame.Internal.Term
     Hole (..),
     Identifier (..),
     Literal (..),
+    LiteralValue (..),
     Node (..),
     SiteKind (..),
     Syntax (..),
@@ -588,7 +598,15 @@ writerTests tc =
             case at [name "y"] of
               Just w -> expect (oneLine w == "\\ y -> 1") ("wrote " ++ oneLine w)
               Nothing -> Left "not written"
+            case at [str] of
+              Just w -> expect (oneLine w == "\\ \"s\" -> 1") ("wrote " ++ oneLine w)
+              Nothing -> Left "a string not written"
+            -- The name goes where the argument was written.
+            case at [(name "y") {node = Ident (identAt argAt "y")}] of
+              Just w -> expect (binderSpans w == [argAt]) "the name moved"
+              Nothing -> Left "not written"
             expect (isNothing' (at [listOf []])) "a list written as a binder"
+            expect (isNothing' (at [applied])) "an application written as a binder"
             expect (isNothing' (at [])) "a placeholder with no hole"
           _ -> Left ("got " ++ shown t),
     termTest "write: asOneExpr" $ do
@@ -638,19 +656,22 @@ writerTests tc =
     -- GHC prints a tuple it did not parse with two spaces after each
     -- comma.
     spaced = unwords . words
-    name s =
+    name s = Term {at = noSrcSpan, metadata = [], node = Ident (identAt noSrcSpan s)}
+    identAt sp s =
+      Identifier
+        { name = mkRdrUnqual (mkVarOcc s),
+          at = sp,
+          writtenIn = testModule,
+          referent = Nothing
+        }
+    str =
       Term
         { at = noSrcSpan,
           metadata = [],
-          node =
-            Ident
-              Identifier
-                { name = mkRdrUnqual (mkVarOcc s),
-                  at = noSrcSpan,
-                  writtenIn = testModule,
-                  referent = Nothing
-                }
+          node = Lit Literal {written = fsLit "\"s\"", value = StringLit (fsLit "s")}
         }
+    applied = Term {at = noSrcSpan, metadata = [], node = App (name "f") (name "y" :| [])}
+    argAt = mkSrcSpan (mkSrcLoc (fsLit "A.hs") 3 4) (mkSrcLoc (fsLit "A.hs") 3 5)
     withX t = case t.node of
       Code c -> writeExpr t {node = Code c {holes = [Hole ExprSite (name "x")]}}
       _ -> Nothing
@@ -660,6 +681,12 @@ writerTests tc =
     exprOcc t p = case fmap unLoc (writeExpr t) of
       Just (HsVar _ (L _ r)) -> p (rdrNameOcc r)
       _ -> False
+
+-- | The spans of the pattern variables' names.
+binderSpans :: (Data a) => a -> [SrcSpan]
+binderSpans x = case cast x of
+  Just (p :: Pat GhcPs) | VarPat _ n <- p -> [getLocA n]
+  _ -> concat (gmapQ binderSpans x)
 
 -- | Make the variable z a placeholder, everywhere.
 binderToPlaceholder :: LHsExpr GhcPs -> LHsExpr GhcPs

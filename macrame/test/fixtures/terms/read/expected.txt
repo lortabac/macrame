@@ -1,2 +1,50 @@
-Read.hs:47:28: error: [GHC-76037]
-    Not in scope: type constructor or class ‘:@’
+==================== Macrame: expansion of Tags ====================
+
+module Tags where
+import Macrame ( Expr, Str )
+data Opt = Opt
+data Meta = Key Str | Default Expr
+==================== Macrame: expansion of Read ====================
+
+module Read where
+import Macrame ( Expr, Macro, Ty )
+import Tags ( Meta(..), Opt(..) )
+import qualified Tags as T
+data Local = Local | Named Expr
+f :: Macro (Expr -> Expr)
+f = Macro
+g :: Macro (Ty -> Ty)
+g = Macro
+drop1 :: Macro (Expr -> Expr)
+drop1 = Macro
+x, y, z, v :: Int
+x = 1
+y = 2
+z = 3
+v = 4
+local :: Int
+local = x
+imported :: Int
+imported = x
+qualified :: Int
+qualified = x
+fields :: Int
+fields = x
+list :: [Int]
+list = [y, z]
+tuple :: (Int, Int)
+tuple = (y, z)
+annotated :: Int
+annotated = (y :: Int)
+lambda :: Int -> Int
+lambda = (\ w -> w)
+operand :: Int
+operand = (v + 1)
+signature :: Int
+signature = 1
+nested :: Int
+nested = x
+typeForm :: Int
+typeForm = 0
+cons :: [Int]
+cons = [x, y]

@@ -1,0 +1,12 @@
+==================== Macrame: expansion of TypeOf ====================
+
+module TypeOf where
+import Macrame ( Expr, Macro, Ty, (:::) )
+typeOf :: Macro ((Expr ::: Ty) -> Ty)
+typeOf = Macro
+userAge :: Int
+userAge = 30
+x :: Int
+x = userAge
+z :: Int
+z = (userAge :: Int)

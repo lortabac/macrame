@@ -15,6 +15,8 @@ module Macrame.Internal.Term
     Piece (..),
     TagRef (..),
     Use (..),
+    useWithMacro,
+    useWithArguments,
     WrittenAs (..),
     Bound (..),
     Sorted (..),
@@ -189,7 +191,8 @@ data Identifier = Identifier
     name :: RdrName,
     at :: SrcSpan,
     writtenIn :: Module,
-    -- | What it refers to. The readers leave it empty.
+    -- | What it refers to. The readers leave it empty; the checker
+    -- fills it for macro names.
     referent :: Maybe Entity
   }
 
@@ -241,6 +244,14 @@ data Use = MkUse
     -- way and not the other.
     written :: WrittenAs
   }
+
+-- | The use, with another macro name.
+useWithMacro :: Identifier -> Use -> Use
+useWithMacro i u = u {macro = i}
+
+-- | The use, with other arguments.
+useWithArguments :: [Term] -> Use -> Use
+useWithArguments as u = u {arguments = as}
 
 -- | How a use was written: in an expression or in a type.
 data WrittenAs = AsExpression | AsType

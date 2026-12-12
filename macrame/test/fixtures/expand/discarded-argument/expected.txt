@@ -1,0 +1,11 @@
+Discarded.hs:10:1: warning: [-Wincomplete-patterns]
+    [Macrame] The clauses of 'area' do not cover every argument its signature allows
+        not matched: (Square _)
+
+Discarded.hs:19:19: error:
+    [Macrame] No clause of 'area' matches its arguments
+      in the expansion of Discarded.area, used at Discarded.hs:19:19
+
+Discarded.hs:22:22: error:
+    [Macrame] No clause of 'area' matches its arguments
+      in the expansion of Discarded.area, used at Discarded.hs:22:22

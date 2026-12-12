@@ -65,13 +65,13 @@ macroLookup cx ref ms groups held seg (L l r) = do
           i <- importedMacroSort cx.env table.known e
           modifyIORef' ref (\t -> TagTable {known = i.known, resolved = t.resolved})
           pure $ case i.verdict of
-            Readable s -> IsMacro s
+            Readable s -> IsMacro e s
             Unreadable _ -> NotMacro
             Blocked _ -> MacroHeld e.occ
   where
     local e
       | Set.member e.occ held = MacroHeld e.occ
-      | m : _ <- [m | m <- ms.ready, m.definition.name == e.occ] = IsMacro m.sort
+      | m : _ <- [m | m <- ms.ready, m.definition.name == e.occ] = IsMacro e m.sort
       | any (\g -> g.name == e.occ) groups = MacroSkipped
       | otherwise = NotMacro
 

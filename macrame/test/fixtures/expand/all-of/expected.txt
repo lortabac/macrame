@@ -1,0 +1,18 @@
+==================== Macrame: expansion of AllOf ====================
+
+module AllOf where
+import Macrame ( Expr, Macro )
+allOf :: Macro ([Expr] -> Expr)
+allOf = Macro
+nil :: Macro [Expr]
+nil = Macro
+p, q, x0 :: Bool
+p = True
+q = False
+x0 = True
+ok :: Bool
+ok = (p && (q && True))
+none :: Bool
+none = True
+chain :: Bool
+chain = (x0 && True)

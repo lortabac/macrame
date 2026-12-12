@@ -1,0 +1,10 @@
+==================== Macrame: expansion of TypeMacro ====================
+
+module TypeMacro where
+import Macrame ( Macro, Ty )
+pairOf :: Macro (Ty -> Ty)
+pairOf = Macro
+x :: (Int, Int)
+x = (1, 2)
+y :: Maybe ((Bool, Bool))
+y = Nothing

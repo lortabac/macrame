@@ -1,0 +1,11 @@
+==================== Macrame: expansion of Parens ====================
+
+module Parens where
+import Macrame ( Expr, Macro )
+double :: Macro (Expr -> Expr)
+double = Macro
+a, y, z, w :: Int
+a = 1
+y = ((a + 1) * 2)
+z = ((negate a) * 2)
+w = ((- 1) * 2)
