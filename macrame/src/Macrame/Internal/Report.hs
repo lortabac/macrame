@@ -375,6 +375,14 @@ message d = case d of
         text "The macro"
           <+> q v.name
           <+> text "has sort variables, so it cannot be passed by name"
+    DeclsVariable v ->
+      line $
+        quoted (shown v.term)
+          <+> text "returns Decls, but the sort variable"
+          <+> q v.variable
+          <+> text "of"
+          <+> q v.macro
+          <+> text "cannot be Decls"
     DeclsNotAResult _ -> line (text "'Decls' can only be the result of a signature")
     TwoSorts t ->
       lines'

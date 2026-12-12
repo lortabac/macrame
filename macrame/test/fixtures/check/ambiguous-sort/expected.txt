@@ -1,0 +1,17 @@
+AmbiguousSort.hs:18:6: error:
+    [Macrame] No argument of 'pair' fixes its sort variable 'a'
+
+AmbiguousSort.hs:20:6: error:
+    [Macrame] No argument of 'same' fixes its sort variable 'a'
+
+AmbiguousSort.hs:22:6: error:
+    [Macrame] No argument of 'both' fixes its sort variable 'a'
+
+AmbiguousSort.hs:22:6: error:
+    [Macrame] No argument of 'both' fixes its sort variable 'b'
+
+AmbiguousSort.hs:24:23: error:
+    [Macrame] The second argument of 'applyTo' must be the name of a macro, but 'foo' is not in scope
+
+AmbiguousSort.hs:27:18: error:
+    [Macrame] No argument of 'same' fixes its sort variable 'a'

@@ -9,7 +9,7 @@ where
 
 import Data.Foldable (toList)
 import Data.Functor.Identity (Identity (..))
-import Data.List (intercalate)
+import Data.List (intercalate, sort)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
 import GHC.Data.FastString (LexicalFastString (..), fsLit)
@@ -36,6 +36,7 @@ import Macrame.Internal.Check
 import Macrame.Internal.Clause (Body (..), snippet, wholeBodyQuotation)
 import Macrame.Internal.Diagnostic (Argument (..), Diagnostic, Place (..), Shown (..))
 import Macrame.Internal.Lookup (asValue)
+import Macrame.Internal.Pattern (Lookups (..))
 import Macrame.Internal.Reader (Got (..), readBodyDecls, readBodyExpr, readBodyType)
 import Macrame.Internal.Report (message)
 import Macrame.Internal.Scope (Entity (..))
@@ -63,8 +64,17 @@ macroOf ps r = MacroSort {parameters = ps, result = Returns r}
 pairS :: Sort
 pairS = Tuple expr expr []
 
-sortA :: Sort
-sortA = Variable (SortVariable (LexicalFastString (fsLit "a")))
+sortA, sortB, sortC, sortD :: Sort
+sortA = variable "a"
+sortB = variable "b"
+sortC = variable "c"
+sortD = variable "d"
+
+variable :: String -> Sort
+variable v = Variable (SortVariable (LexicalFastString (fsLit v)))
+
+decls :: [Sort] -> MacroSort
+decls ps = MacroSort {parameters = ps, result = ReturnsDecls}
 
 swapS, allOfS, sameS, tyOnlyS :: MacroSort
 swapS = macroOf [pairS] expr
@@ -78,7 +88,7 @@ macros =
   [ ("swap", swapS),
     ("allOf", allOfS),
     ("user", macroOf [] desc),
-    ("counter", MacroSort {parameters = [varS], result = ReturnsDecls}),
+    ("counter", decls [varS]),
     ("typeOf", macroOf [Annotated expr tyS] tyS),
     ("f", macroOf [expr] expr),
     ("g", macroOf [tyS] tyS),
@@ -86,7 +96,22 @@ macros =
     ("same", sameS),
     ("answer", macroOf [] expr),
     ("tyOnly", tyOnlyS),
-    ("applyTo", macroOf [expr, Macro (macroOf [expr] expr)] expr)
+    ("applyTo", macroOf [expr, Macro (macroOf [expr] expr)] expr),
+    ("applyPoly", macroOf [sortA, Macro (macroOf [sortA] sortB)] sortB),
+    ("pair", macroOf [sortA, sortA] (Tuple sortA sortA [])),
+    ("both", macroOf [sortA, sortB] (Tuple sortA sortB [])),
+    ("pick", macroOf [sortA, sortA] sortA),
+    ("listy", macroOf [listOf sortA] expr),
+    ("fstP", macroOf [Tuple sortA expr []] sortA),
+    ("swapAB", macroOf [sortA, sortB] (Tuple sortB sortA [])),
+    ("toTy", macroOf [expr] tyS),
+    ("toPair", macroOf [expr, expr] expr),
+    ("callWith", macroOf [Macro (macroOf [expr] expr)] expr),
+    ("useMacro", macroOf [sortA, Macro (macroOf [sortA] expr)] expr),
+    ("hof", macroOf [Macro (macroOf [Macro (macroOf [varS] sortB)] sortC)] expr),
+    ("dd", decls [Macro (decls [varS])]),
+    ("forEach", decls [sortA, Macro (decls [sortA])]),
+    ("withEndo", macroOf [Macro (macroOf [sortA] sortA)] expr)
   ]
 
 -- | Look a macro name up by its spelling.
@@ -244,6 +269,9 @@ checkTests tc =
     ++ holeTests tc
     ++ useTests tc
     ++ bodyTests tc
+    ++ polymorphicUseTests tc
+    ++ rigidTests tc
+    ++ lookupTests tc
     ++ [respelling]
 
 structureTests :: Toolchain -> [Test]
@@ -310,8 +338,8 @@ structureTests tc =
     gives tc [] (ex "Key \"a\"") (At desc) (inArg "Desc" "'Key \"a\"', an expression"),
     gives tc [] (ty "Record T []") (At desc) (ok "Record T []"),
     gives tc [] (ty "Record T '[]") (At desc) (inArg "[Var ::: Ty]" "''[]', a type"),
-    gives tc [] (ex "1") (At sortA) (ok "1"),
-    gives tc [] (ex "[1]") (At (listOf sortA)) (ok "[1]"),
+    gives tc [] (ex "1") (At sortA) (inArg "a" "'1', an expression"),
+    gives tc [] (ex "[1]") (At (listOf sortA)) (inArg "a" "'1', an expression"),
     gives tc [] (ex "1") (At (listOf sortA)) (inArg "[a]" "'1', an expression"),
     gives tc [] (ex "x :@ Key \"a\"") (At expr) (ok "x :@ Key \"a\""),
     gives tc [] (ex "x :@ Key 1") (At expr) (inArg "Str" "'1', an expression"),
@@ -420,7 +448,16 @@ macroTests tc =
       (At swapSort)
       (inArg "Macro ((Expr, Expr) -> Expr)" "'f g', an expression"),
     gives tc [("k", swapSort)] (ex "k") (At swapSort) (ok "<k>"),
-    gives tc [] (ex "swap") (At (Macro sameS)) (ok "swap"),
+    gives
+      tc
+      []
+      (ex "swap")
+      (At (Macro sameS))
+      ( mismatchIn
+          "in the macro 'swap', passed by name"
+          "Macro (a -> a)"
+          "'swap', a macro of sort Macro ((Expr, Expr) -> Expr)"
+      ),
     gives tc [] (ex "skipped") (At swapSort) (ok "skipped"),
     gives tc [] (ex "held") (At swapSort) "blocked InvolvesSuspended held col 6"
   ]
@@ -586,7 +623,12 @@ useTests tc =
       (At expr)
       (inResult "user" exprHole "'expand user', a use of sort Desc"),
     gives tc [] (ex "expand macro x") inExpr (ok "expand macro x"),
-    gives tc [("k", Macro swapS)] (ex "expand k 1 2") inExpr (ok "expand k 1 2"),
+    gives
+      tc
+      [("k", Macro swapS)]
+      (ex "expand k 1 2")
+      inExpr
+      "'k' takes 1 argument, but is given 2",
     gives tc [] (ex "expand skipped 1") inExpr (ok "expand skipped 1"),
     gives tc [] (ex "expand held 1") inExpr "blocked InvolvesSuspended held col 13",
     gives
@@ -626,6 +668,354 @@ bodyTests tc =
       (Body (Returns expr))
       (mismatchIn "in the body of a clause of 'm'" "Expr" "'Maybe Int', a type")
   ]
+
+-- | Uses of macros with sort variables.
+polymorphicUseTests :: Toolchain -> [Test]
+polymorphicUseTests tc =
+  [ gives
+      tc
+      []
+      (ex "expand applyPoly (1, 2) swap")
+      inExpr
+      (ok "expand applyPoly (1, 2) swap"),
+    gives
+      tc
+      []
+      (ex "expand applyPoly [1] swap")
+      inExpr
+      (inArgOf "applyPoly" "(Expr, Expr)" "'[1]', an expression"),
+    gives tc [] (ex "expand pair x y") inExpr (ambiguous "pair" "a"),
+    gives
+      tc
+      []
+      (ex "expand both x y")
+      inExpr
+      (ambiguous "both" "a" ++ " | " ++ ambiguous "both" "b"),
+    gives tc [] (ex "expand same 1") inExpr (ambiguous "same" "a"),
+    gives tc [] (ex "expand listy [1, 2]") inExpr (ambiguous "listy" "a"),
+    gives
+      tc
+      []
+      (ex "expand listy [1, expand answer]")
+      inExpr
+      (ok "expand listy [1, expand answer]"),
+    gives tc [("x", expr)] (ex "expand fstP (x, 1)") inExpr (ok "expand fstP (<x>, 1)"),
+    gives
+      tc
+      [("x", expr), ("y", varS)]
+      (ex "expand pick x y")
+      inExpr
+      (ok "expand pick <x> <y>"),
+    -- The first term wins.
+    gives
+      tc
+      [("x", expr), ("y", varS)]
+      (ex "expand pick y x")
+      inExpr
+      ( mismatchIn
+          "in the second argument of 'pick'"
+          "Var"
+          "'x', a variable of sort Expr"
+      ),
+    gives tc [("v", varS)] (ex "expand same v") inExpr (ok "expand same <v>"),
+    gives
+      tc
+      []
+      (ex "expand applyPoly foo counter")
+      inExpr
+      (declsIn "'counter'" "b" "applyPoly"),
+    gives
+      tc
+      []
+      (ex "expand same (expand counter foo)")
+      inExpr
+      (declsIn "'expand counter foo'" "a" "same"),
+    -- One message for the term, though it fixes two variables.
+    gives tc [] (ex "expand hof dd") inExpr (declsIn "'dd'" "b" "hof"),
+    -- A Decls value that loses is checked against the first one.
+    gives
+      tc
+      []
+      (ex "expand pick (expand answer) (expand counter foo)")
+      inExpr
+      (inResult "counter" exprHole "'expand counter foo', a use of sort Decls"),
+    gives
+      tc
+      []
+      (ex "expand forEach foo counter")
+      (Outermost UseAsLine)
+      (ok "expand forEach foo counter"),
+    gives
+      tc
+      []
+      (ex "expand applyPoly 1 same")
+      inExpr
+      "The macro 'same' has sort variables, so it cannot be passed by name",
+    gives
+      tc
+      []
+      (ex "expand applyPoly 1 toTy")
+      inExpr
+      (inResult "applyPoly" exprHole "'expand applyPoly 1 toTy', a use of sort Ty"),
+    gives
+      tc
+      []
+      (ex "expand applyPoly 1 toPair")
+      inExpr
+      ( mismatchIn
+          "in the macro 'toPair', passed by name"
+          "Macro (a -> b)"
+          "'toPair', a macro of sort Macro (Expr -> Expr -> Expr)"
+      ),
+    gives
+      tc
+      []
+      (ex "expand listy (expand answer)")
+      inExpr
+      (inResult "answer" "[a]" "'expand answer', a use of sort Expr"),
+    gives
+      tc
+      []
+      (ex "expand listy 1")
+      inExpr
+      (inArgOf "listy" "[a]" "'1', an expression"),
+    gives
+      tc
+      []
+      (ex "expand useMacro f callWith")
+      inExpr
+      (ok "expand useMacro f callWith"),
+    gives
+      tc
+      []
+      (ex "expand useMacro swap callWith")
+      inExpr
+      ( mismatchIn
+          "in the macro 'swap', passed by name"
+          "Macro (Expr -> Expr)"
+          "'swap', a macro of sort Macro ((Expr, Expr) -> Expr)"
+      ),
+    -- A macro whose sort conflicts with itself: the first value wins.
+    gives
+      tc
+      []
+      (ex "expand withEndo toTy")
+      inExpr
+      ( mismatchIn
+          "in the macro 'toTy', passed by name"
+          "Macro (Expr -> Expr)"
+          "'toTy', a macro of sort Macro (Expr -> Ty)"
+      ),
+    gives
+      tc
+      []
+      (ex "expand same (expand skipped 1)")
+      inExpr
+      (ok "expand same (expand skipped 1)"),
+    gives
+      tc
+      []
+      (ex "expand applyPoly 1 skipped")
+      inExpr
+      (ok "expand applyPoly 1 skipped"),
+    -- A clash is reported even when some term was taken as it is.
+    gives
+      tc
+      []
+      (ex "expand applyPoly (expand skipped 1) toPair")
+      inExpr
+      ( mismatchIn
+          "in the macro 'toPair', passed by name"
+          "Macro (a -> b)"
+          "'toPair', a macro of sort Macro (Expr -> Expr -> Expr)"
+      ),
+    -- A term taken as it is, but every variable fixed: checked as usual.
+    gives
+      tc
+      []
+      (ex "expand applyPoly (expand skipped 1) f")
+      inExpr
+      (ok "expand applyPoly (expand skipped 1) f"),
+    gives
+      tc
+      []
+      (ex "expand applyPoly (expand skipped 1) toTy")
+      inExpr
+      ( inResult
+          "applyPoly"
+          exprHole
+          "'expand applyPoly (expand skipped 1) toTy', a use of sort Ty"
+      ),
+    gives
+      tc
+      []
+      (ex "expand same (expand held 1)")
+      inExpr
+      "blocked InvolvesSuspended held col 26",
+    gives
+      tc
+      []
+      (ex "expand same (expand f 1 2)")
+      inExpr
+      "'f' takes 1 argument, but is given 2",
+    gives
+      tc
+      []
+      (ty "expand applyPoly Int g")
+      (Outermost UseInType)
+      (ok "expand applyPoly Int g")
+  ]
+  where
+    inExpr = Outermost UseInExpression
+
+-- | Bodies, where the clause's own sort variables are rigid.
+rigidTests :: Toolchain -> [Test]
+rigidTests tc =
+  [ gives
+      tc
+      [("x", sortA)]
+      (ex "x + 1")
+      (Body (Returns expr))
+      (forName "x" exprHole "'x', a variable of sort a"),
+    gives
+      tc
+      [("x", sortA)]
+      (ex "(x, 1)")
+      (Body (Returns (Tuple sortA sortA [])))
+      (inBody "a" "'1', an expression"),
+    gives tc [("x", sortA)] (ex "x") (Body (Returns sortA)) (ok "<x>"),
+    gives
+      tc
+      [("x", sortA)]
+      (ex "expand same x")
+      (Body (Returns sortA))
+      (ok "expand same <x>"),
+    gives
+      tc
+      [("x", sortA)]
+      (ex "expand same x")
+      (Body (Returns expr))
+      (inResult "same" exprHole "'expand same x', a use of sort a"),
+    gives
+      tc
+      [("x", sortA)]
+      (ex "expand same x")
+      (Body (Returns (listOf expr)))
+      (inResult "same" "[Expr]" "'expand same x', a use of sort a"),
+    gives
+      tc
+      [("x", sortA)]
+      (ex "expand swap x")
+      (Body (Returns expr))
+      (inArgOf "swap" "(Expr, Expr)" "'x', a variable of sort a"),
+    gives
+      tc
+      [("k", Macro (macroOf [sortA] sortB)), ("x", sortA)]
+      (ex "expand k x")
+      (Body (Returns sortB))
+      (ok "expand k <x>"),
+    gives
+      tc
+      [("k", Macro (macroOf [sortA] sortB)), ("x", sortA)]
+      (ex "expand applyPoly x k")
+      (Body (Returns sortB))
+      (ok "expand applyPoly <x> <k>"),
+    gives
+      tc
+      [("x", sortA)]
+      (ex "expand applyPoly x swap")
+      (Body (Returns expr))
+      ( mismatchIn
+          "in the macro 'swap', passed by name"
+          "Macro (a -> Expr)"
+          "'swap', a macro of sort Macro ((Expr, Expr) -> Expr)"
+      ),
+    gives
+      tc
+      [("x", sortC), ("y", sortD)]
+      (ex "expand applyPoly x y")
+      (Body (Returns expr))
+      ( mismatchIn
+          "in the second argument of 'applyPoly'"
+          "Macro (c -> b)"
+          "'y', a variable of sort d"
+      ),
+    gives
+      tc
+      [("k", Macro (decls [varS]))]
+      (ex "expand applyPoly foo k")
+      (Body (Returns expr))
+      (declsIn "'k'" "b" "applyPoly"),
+    gives
+      tc
+      [("x", expr)]
+      (ex "expand x 1")
+      (Body (Returns expr))
+      (forName "x" "Macro (...)" "'x', a variable of sort Expr"),
+    -- Values are put in all at once.
+    gives
+      tc
+      [("x", sortB), ("y", sortA)]
+      (ex "expand swapAB x y")
+      (Body (Returns (Tuple sortA sortB [])))
+      (ok "expand swapAB <x> <y>")
+  ]
+  where
+    inBody = mismatchIn "in the body of a clause of 'm'"
+
+-- | Each name is looked up once, in one pass or the other.
+lookupTests :: Toolchain -> [Test]
+lookupTests tc =
+  [ looksUp tc [] "expand applyPoly (expand answer) f" ["answer", "applyPoly", "f"],
+    looksUp tc [] "expand same (expand f 1)" ["f", "same"],
+    looksUp tc [] "expand useMacro f callWith" ["callWith", "f", "useMacro"],
+    looksUp tc [] "expand applyPoly (1, 2) swap" ["applyPoly", "swap"],
+    looksUp tc [] "expand applyTo 1 f" ["applyTo", "f"],
+    looksUp tc [("k", Macro (macroOf [expr] expr))] "expand k 1" []
+  ]
+
+-- | Check a use, and compare the names it looks up, sorted.
+looksUp :: Toolchain -> Vars -> String -> [String] -> Test
+looksUp tc vs src want = Test ("check: names looked up by " ++ src) $ do
+  r <- readText tc vs (ex src)
+  pure $ case r of
+    Left e -> FailedWith e
+    Right (env, t) ->
+      let counting =
+            Env
+              { lookups =
+                  Lookups
+                    { tag = none . env.lookups.tag,
+                      constructor = none . env.lookups.constructor,
+                      shape = \n e -> none (env.lookups.shape n e)
+                    },
+                macro = \n -> ([spelling n], runIdentity (macroLookup n)),
+                variables = env.variables,
+                shown = env.shown
+              }
+          (names, _) = checkUse counting UseInExpression t
+       in if sort names == want then Passed else FailedWith ("got " ++ show (sort names))
+  where
+    none x = ([], runIdentity x)
+    spelling n = occNameString (rdrNameOcc (unLoc n))
+
+-- | A mismatch in the first argument of a macro.
+inArgOf :: String -> String -> String -> String
+inArgOf m = mismatchIn ("in the first argument of '" ++ m ++ "'")
+
+-- | A sort variable that nothing fixes.
+ambiguous :: String -> String -> String
+ambiguous m v = "No argument of '" ++ m ++ "' fixes its sort variable '" ++ v ++ "'"
+
+-- | A term that would make a sort variable Decls.
+declsIn :: String -> String -> String -> String
+declsIn t v m =
+  t
+    ++ " returns Decls, but the sort variable '"
+    ++ v
+    ++ "' of '"
+    ++ m
+    ++ "' cannot be Decls"
 
 -- | A name after expand in a type is looked up as a value.
 respelling :: Test

@@ -25,6 +25,7 @@ module Macrame.Internal.Reader
     readBodyType,
     readBodyDecls,
     isBound,
+    boundSort,
 
     -- * Names
     isTagName,

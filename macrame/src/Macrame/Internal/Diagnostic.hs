@@ -75,6 +75,7 @@ module Macrame.Internal.Diagnostic
     Mismatch (..),
     Place (..),
     PassedMacroHasSortVariables (..),
+    DeclsVariable (..),
     TwoSorts (..),
     SortAt (..),
     WrongFieldCount (..),
@@ -564,6 +565,8 @@ data SortProblem
   = Mismatch Mismatch
   | -- | A macro passed by name that has sort variables.
     PassedMacroHasSortVariables PassedMacroHasSortVariables
+  | -- | A term that would make a sort variable @Decls@.
+    DeclsVariable DeclsVariable
   | -- | @Decls@ anywhere but as the result of a signature.
     DeclsNotAResult SrcSpan
   | -- | The positions of a repeated variable have different sorts.
@@ -604,6 +607,16 @@ data Place
 data PassedMacroHasSortVariables = MkPassedMacroHasSortVariables
   { at :: SrcSpan,
     name :: RdrName
+  }
+
+-- | At the term that fixes the variable.
+data DeclsVariable = MkDeclsVariable
+  { at :: SrcSpan,
+    -- | The term, as written.
+    term :: Shown,
+    -- | The macro used.
+    macro :: RdrName,
+    variable :: RdrName
   }
 
 -- | Reported at the 'second' position.
@@ -835,6 +848,7 @@ location d = case d of
   SortMismatch p -> case p.problem of
     Mismatch m -> m.at
     PassedMacroHasSortVariables v -> v.at
+    DeclsVariable v -> v.at
     DeclsNotAResult s -> s
     TwoSorts t -> t.second.at
     AnnotationNotAVariable s -> s

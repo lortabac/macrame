@@ -565,7 +565,19 @@ builders =
     \h -> ordinalAt h 111,
     \h ->
       MacroNameCaptured
-        MkMacroNameCaptured {expansion = plain h, name = var "x", binder = noSrcSpan}
+        MkMacroNameCaptured {expansion = plain h, name = var "x", binder = noSrcSpan},
+    \h ->
+      SortMismatch
+        MkSortMismatch
+          { problem =
+              DeclsVariable
+                MkDeclsVariable
+                  { at = h,
+                    term = shown "counter",
+                    macro = var "applyTo",
+                    variable = var "b"
+                  }
+          }
   ]
   where
     malformedEach h p = MalformedEach MkMalformedEach {at = h, problem = p}

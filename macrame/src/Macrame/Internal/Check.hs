@@ -16,21 +16,28 @@ module Macrame.Internal.Check
   )
 where
 
+import Data.Foldable (traverse_)
 import Data.Functor.Compose (Compose (..))
 import Data.List (find)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
+import Data.Map.Strict (Map)
+import Data.Map.Strict qualified as Map
+import Data.Maybe (listToMaybe)
+import GHC.Data.FastString (LexicalFastString (..))
 import GHC.Parser.Annotation (LocatedN, getLocA, noAnnSrcSpan)
-import GHC.Types.Name.Occurrence (OccName, occNameFS)
-import GHC.Types.Name.Reader (RdrName, rdrNameOcc)
+import GHC.Types.Name.Occurrence (OccName, mkTyVarOccFS, occNameFS)
+import GHC.Types.Name.Reader (RdrName, mkRdrUnqual, rdrNameOcc)
 import GHC.Types.SrcLoc (GenLocated (..), SrcSpan, unLoc)
 import GHC.Utils.Lexeme (isLexConId, isLexVarId)
-import GHC.Utils.Outputable (SDoc, ppr)
+import GHC.Utils.Outputable (SDoc, ppr, text)
 import Macrame.Internal.Clause (keywordOf)
 import Macrame.Internal.Diagnostic
   ( Alternatives (..),
     AmbiguousMacro (..),
+    AmbiguousSort (..),
     Argument (..),
+    DeclsVariable (..),
     Diagnostic (..),
     Mismatch (..),
     PassedMacroHasSortVariables (..),
@@ -53,20 +60,28 @@ import Macrame.Internal.Pattern
     lookupThen,
     reject,
   )
-import Macrame.Internal.Reader (TagLookup (..), Variables, isBound, isTagName, toData)
+import Macrame.Internal.Reader (TagLookup (..), Variables, boundSort, isTagName, toData)
 import Macrame.Internal.Report (sortsOr, termFound)
 import Macrame.Internal.Scope (Entity, toGlobal)
 import Macrame.Internal.Signature (BlockReason (..), Blocker (..), Verdict (..))
 import Macrame.Internal.Sort
-  ( Leaf (..),
+  ( Fixed (..),
+    Leaf (..),
     MacroSort (..),
+    Match (..),
     Result (..),
     Sort (Leaf, Macro, Shape, Variable),
+    SortVariable (..),
     Tag (..),
     hasVariables,
     macroHasVariables,
+    macroVariables,
+    matchResult,
+    matchSort,
     pprResult,
     pprSort,
+    substitute,
+    substituteMacro,
   )
 import Macrame.Internal.Sort qualified as Sort
 import Macrame.Internal.Term
@@ -104,9 +119,9 @@ Structure: what each sort takes.
 - Macro (...): the name of a macro of that sort.
 
 A head variable of the same sort, or a use whose result is that sort,
-fits there too. Anything else is a mismatch. A sort with a variable
-fits any sort, and a use of a macro whose sort has a variable fits
-anywhere: variables are not solved.
+fits there too. Anything else is a mismatch. A sort variable of the
+clause is a sort like any other: only a head variable or a use of that
+sort fits it. See Note [Sort variables].
 
 Code: at Expr and Ty, a term is code. How it may look depends on how it
 was written. In an expression, Expr takes any term (type (..) too) and
@@ -130,8 +145,9 @@ Uses: the name must be a macro, then the number of arguments must be
 right (else nothing more is checked), then each argument is checked
 against its parameter, and the result against where the use stands.
 A use named macro or expand is reported by the walk. A use named by a
-head variable, or by a macro with errors of its own, is taken as it
-is, arguments included.
+macro with errors of its own is taken as it is, arguments included. A
+use named by a head variable is checked against the variable's sort,
+which must be Macro (...).
 
 Metadata: the fields of each piece are checked against the tag's
 fields. Metadata never changes the sort of a term.
@@ -246,11 +262,7 @@ holeTakes :: HoleKind -> Result -> Bool
 holeTakes k r = case r of
   ReturnsDecls | LineHole <- k -> True
   ReturnsDecls -> False
-  Returns s -> hasVariables s || s `elem` holeSorts k
-
--- | Two sorts that may be the same: equal, or one has a variable.
-sameSort :: Sort -> Sort -> Bool
-sameSort a b = hasVariables a || hasVariables b || a == b
+  Returns s -> s `elem` holeSorts k
 
 -- | The kind of a term of the wrong sort, by how it was written.
 byWriting :: WrittenAs -> TermKind
@@ -337,7 +349,7 @@ bare env w s t = case s of
   Leaf TySort -> codeAt env w TyCode t
   _ -> case t.node of
     Bound b
-      | sameSort b.sort s -> pure t
+      | b.sort == s -> pure t
       | otherwise -> mismatch env w.place expected (VariableTerm (sortShown b.sort)) t
     Use u -> (.term) <$> use env t u (useResult env s t u)
     _ -> structure env w s t
@@ -347,15 +359,14 @@ bare env w s t = case s of
 -- | The result of a use, at a sort.
 useResult :: (Applicative m) => Env m -> Sort -> Term -> Use -> MacroSort -> Reading m ()
 useResult env s t u m = case m.result of
-  _ | macroHasVariables m -> pure ()
-  Returns r | sameSort r s -> pure ()
+  Returns r | r == s -> pure ()
   r -> mismatch env (InResult u.macro.name) (sortShown s) (useTerm r) t
 
 -- | The result of a use, at a hole.
 holeResult ::
   (Applicative m) => Env m -> HoleKind -> Term -> Use -> MacroSort -> Reading m ()
 holeResult env k t u m
-  | macroHasVariables m || holeTakes k m.result = pure ()
+  | holeTakes k m.result = pure ()
   | otherwise =
       mismatch
         env
@@ -368,23 +379,8 @@ holeResult env k t u m
 -- use.
 structure :: (Monad m) => Env m -> Where -> Sort -> Term -> Reading m Term
 structure env w s t = case (s, t.node) of
-  (Variable _, _) -> pure t
-  (Sort.List e, List ts) -> node List <$> traverse (sorted env w' e) ts
-  (Sort.List e, ConsChain xs tl) ->
-    (\ys u -> t {node = ConsChain ys u})
-      <$> traverse (sorted env w' e) xs
-      <*> sorted env w' s tl
-  (Sort.Tuple a b cs, Tuple x y zs)
-    | length cs == length zs ->
-        (\x' y' zs' -> t {node = Tuple x' y' zs'})
-          <$> sorted env w' a x
-          <*> sorted env w' b y
-          <*> sequenceA (zipWith (sorted env w') cs zs)
+  _ | Just r <- walkParts (sorted env) w s t -> r
   (Sort.Unit, Unit) -> pure t
-  (Sort.Annotated s1 s2, Annotated e ty) ->
-    (\e' ty' -> t {node = Annotated e' ty'})
-      <$> sorted env w' s1 e
-      <*> sorted env w' {writtenAs = AsType} s2 ty
   (Shape e, _) | Just g <- tagged t -> shapeTag env w' e t g.tag g.fields
   (Leaf VarSort, Ident i) -> case nameForm i.name of
     LowerName -> pure t
@@ -399,8 +395,41 @@ structure env w s t = case (s, t.node) of
   _ -> wrong (byWriting w.writtenAs)
   where
     w' = part w
-    node f xs = t {node = f xs}
     wrong k = mismatch env w.place (sortShown s) k t
+
+-- | The parts of a list, a ':' chain, a tuple or an annotated term, each
+-- at its sort. Nothing for other terms, or a tuple of the wrong size.
+--
+-- Shared by 'structure' and 'pending', so both read the same parts.
+walkParts ::
+  (Applicative f) =>
+  (Where -> Sort -> Term -> f Term) ->
+  Where ->
+  Sort ->
+  Term ->
+  Maybe (f Term)
+walkParts go w s t = case (s, t.node) of
+  (Sort.List e, List ts) -> Just ((\ys -> t {node = List ys}) <$> traverse (go w' e) ts)
+  (Sort.List e, ConsChain xs tl) ->
+    Just $
+      (\ys u -> t {node = ConsChain ys u})
+        <$> traverse (go w' e) xs
+        <*> go w' s tl
+  (Sort.Tuple a b cs, Tuple x y zs)
+    | length cs == length zs ->
+        Just $
+          (\x' y' zs' -> t {node = Tuple x' y' zs'})
+            <$> go w' a x
+            <*> go w' b y
+            <*> sequenceA (zipWith (go w') cs zs)
+  (Sort.Annotated s1 s2, Annotated e ty) ->
+    Just $
+      (\e' ty' -> t {node = Annotated e' ty'})
+        <$> go w' s1 e
+        <*> go w' {writtenAs = AsType} s2 ty
+  _ -> Nothing
+  where
+    w' = part w
 
 -- | A tag and its fields, as written.
 data Tagged = Tagged {tag :: Identifier, fields :: [Term]}
@@ -455,8 +484,16 @@ nameForm r
 macroName ::
   (Monad m) => Env m -> Where -> MacroSort -> Term -> Identifier -> Reading m Term
 macroName env w sig t i =
-  named env place i.at i.name `andThen` \found -> case found of
+  passedName env w sig i `andThen` \found -> case found of
     Nothing -> pure t
+    Just m -> t <$ passed env t i sig m
+
+-- | Look up a name at @Macro sig@. It must be a macro with no sort
+-- variables. Nothing: a macro taken as it is.
+passedName ::
+  (Monad m) => Env m -> Where -> MacroSort -> Identifier -> Reading m (Maybe MacroSort)
+passedName env w sig i =
+  named env place i.at i.name `andThen` \found -> case found of
     Just m
       | macroHasVariables m ->
           reject . SortMismatch $
@@ -465,16 +502,22 @@ macroName env w sig t i =
                   PassedMacroHasSortVariables
                     MkPassedMacroHasSortVariables {at = i.at, name = i.name}
               }
-      | macroHasVariables sig || m == sig -> pure t
-      | otherwise ->
-          mismatch
-            env
-            (PassedByName i.name)
-            (sortShown (Macro sig))
-            (MacroTerm (sortShown (Macro m)))
-            t
+    _ -> pure found
   where
     place = maybe (AtSort (sortShown (Macro sig))) AtParameter w.argument
+
+-- | A macro passed by name, of sort @m@, where @Macro sig@ is needed.
+passed ::
+  (Applicative m) => Env m -> Term -> Identifier -> MacroSort -> MacroSort -> Reading m ()
+passed env t i sig m
+  | m == sig = pure ()
+  | otherwise =
+      mismatch
+        env
+        (PassedByName i.name)
+        (sortShown (Macro sig))
+        (MacroTerm (sortShown (Macro m)))
+        t
 
 -- | Look a macro name up. Nothing: a macro taken as it is.
 named ::
@@ -515,30 +558,249 @@ use ::
   Reading m Used
 use env t u result
   | Just _ <- keywordOf name = taken
-  | isBound env.variables name = taken
+  | Just s <- boundSort env.variables name = case s of
+      -- Its variables are the clause's: none to fix.
+      Macro m -> applied [] m
+      _ ->
+        mismatchAt
+          (ForName name)
+          (Shown (text "Macro (...)"))
+          (VariableTerm (sortShown s))
+          u.macro.at
+          (Shown (ppr name))
   | otherwise =
       named env AfterExpand u.macro.at name `andThen` \found -> case found of
         Nothing -> taken
-        Just m
-          | length m.parameters /= length u.arguments ->
-              reject . WrongNumberOfArguments $
-                MkWrongNumberOfArguments
-                  { at = t.at,
-                    macro = name,
-                    arity = length m.parameters,
-                    given = length u.arguments
-                  }
-          | otherwise ->
-              (\as () -> Used {term = t {node = Use u {arguments = as}}, sort = Just m})
-                <$> sequenceA (zipWith3 checkArg [1 ..] m.parameters u.arguments)
-                <*> result m
+        Just m -> applied (macroVariables m) m
   where
     name = u.macro.name
     taken = pure Used {term = t, sort = Nothing}
-    checkArg n s a =
+    applied vs m
+      | length m.parameters /= length u.arguments =
+          reject . WrongNumberOfArguments $
+            MkWrongNumberOfArguments
+              { at = t.at,
+                macro = name,
+                arity = length m.parameters,
+                given = length u.arguments
+              }
+      | null vs =
+          (\as () -> Used {term = t {node = Use u {arguments = as}}, sort = Just m})
+            <$> sequenceA (zipWith3 checkArg [1 ..] m.parameters u.arguments)
+            <*> result m
+      | otherwise =
+          getCompose (sequenceA (zipWith3 laterArg [1 ..] m.parameters u.arguments))
+            `andThen` decide t u m result
+    checkArg n = sorted env (argAt n)
+    laterArg n = pending env (argAt n)
+    argAt n =
       let arg = Argument {macro = name, position = n}
-          at = Where {place = InArgument arg, writtenAs = u.written, argument = Just arg}
-       in sorted env at s a
+       in Where {place = InArgument arg, writtenAs = u.written, argument = Just arg}
+
+{- Note [Sort variables]
+
+In a clause, the clause's own sort variables are rigid: they compare by
+name like any other sort. A term of such a sort can only be passed on.
+
+At a use of a macro with sort variables, the variables are fixed from
+the arguments in two passes.
+
+First pass: check the terms that can fix a variable: head variables,
+uses and macro names at Macro (...). Each one gives values, or a clash
+(a sort that can't match, or a term that can never fit, like 1 at [a]).
+Other terms at a variable wait.
+
+Second pass: the first value of each variable wins. Then:
+
+- a winning Decls value: report its term once, and stop;
+- an unfixed variable: check the clashing terms, else take the use as
+  it is if some term was taken as it is, else AmbiguousSort;
+- else check the waiting terms, every fixing term and the result, with
+  the values put in.
+
+Each name is looked up once. Values are put in all at once, since a
+value can hold a rigid variable with the same name.
+-}
+
+-- | Terms of a use, checked once the sort variables are known.
+data Pending m a = Pending
+  { -- | The terms that fix variables, in reading order.
+    terms :: [Fixing m],
+    taken :: Taken,
+    -- | The rest of the check, given the values.
+    rest :: Map SortVariable Sort -> Reading m a
+  }
+
+instance (Functor m) => Functor (Pending m) where
+  fmap f p = Pending {terms = p.terms, taken = p.taken, rest = fmap f . p.rest}
+
+instance (Applicative m) => Applicative (Pending m) where
+  pure x = Pending {terms = [], taken = NoneTaken, rest = \_ -> pure x}
+  p <*> q =
+    Pending
+      { terms = p.terms ++ q.terms,
+        taken = p.taken <> q.taken,
+        rest = \vs -> p.rest vs <*> q.rest vs
+      }
+
+-- | Whether some term was taken as it is. Such a term fixes nothing.
+data Taken = NoneTaken | SomeTaken
+
+instance Semigroup Taken where
+  a <> b = case a of
+    NoneTaken -> b
+    SomeTaken -> SomeTaken
+
+-- | A term that fixes variables.
+data Fixing m = Fixing
+  { match :: Match,
+    -- | Check the term once the values are known.
+    check :: Map SortVariable Sort -> Reading m (),
+    at :: SrcSpan,
+    -- | The term, as written.
+    term :: Shown
+  }
+
+-- | The first pass, then the second.
+type Later m = Compose (Reading m) (Pending m)
+
+-- | Done in the first pass.
+now :: (Applicative m) => Reading m a -> Later m a
+now x = Compose (pure <$> x)
+
+-- | The first pass on a term at a parameter. See Note [Sort variables].
+pending :: (Monad m) => Env m -> Where -> Sort -> Term -> Later m Term
+pending env w s t
+  | not (hasVariables s) = now (sorted env w s t)
+  | otherwise =
+      (\ps r -> r {metadata = r.metadata ++ ps})
+        <$> now (traverse (piece env (part w)) t.metadata)
+        <*> pendingBare env w s t {metadata = []}
+
+-- | 'pending' on a term with no metadata.
+pendingBare :: (Monad m) => Env m -> Where -> Sort -> Term -> Later m Term
+pendingBare env w s t = case t.node of
+  Bound b -> Compose (pure (fixing (matchSort s b.sort) again t))
+  Use u ->
+    Compose $
+      ( \used -> case used.sort of
+          Just r ->
+            fixing
+              (matchResult (Returns s) r.result)
+              (\vs -> usedAt env (s' vs) t u r)
+              used.term
+          Nothing -> asItIs used.term
+      )
+        <$> use env t u (\_ -> pure ())
+  Ident i
+    | Macro sig <- s ->
+        Compose $
+          ( \found -> case found of
+              Just m ->
+                fixing
+                  (matchSort s (Macro m))
+                  (\vs -> passed env t i (substituteMacro vs sig) m)
+                  t
+              Nothing -> asItIs t
+          )
+            <$> passedName env w sig i
+  _
+    | Just r <- walkParts (pending env) w s t -> r
+    | Variable _ <- s ->
+        Compose $
+          pure
+            Pending {terms = [], taken = NoneTaken, rest = \vs -> sorted env w (s' vs) t}
+    -- A structure that can never fit: report it, but only once.
+    | otherwise -> Compose (pure (fixing Clash again t))
+  where
+    s' vs = substitute vs s
+    again vs = () <$ sorted env w (s' vs) t
+    fixing m c x =
+      Pending
+        { terms = [Fixing {match = m, check = c, at = t.at, term = written}],
+          taken = NoneTaken,
+          rest = \_ -> pure x
+        }
+    written = env.shown t.at (pprTerm t)
+    asItIs x = Pending {terms = [], taken = SomeTaken, rest = \_ -> pure x}
+
+-- | The result of a use at a sort, as 'bare' and 'hole' check it.
+usedAt :: (Applicative m) => Env m -> Sort -> Term -> Use -> MacroSort -> Reading m ()
+usedAt env s t u r = case s of
+  Leaf ExprSort -> holeResult env ExprHole t u r
+  Leaf TySort -> holeResult env TypeHole t u r
+  _ -> useResult env s t u r
+
+-- | The winning value of a variable, and the term that gave it, by
+-- its place in reading order.
+data Win = Win {by :: Int, value :: Result}
+  deriving (Eq)
+
+-- | The second pass of a use. See Note [Sort variables].
+decide ::
+  (Monad m) =>
+  Term ->
+  Use ->
+  MacroSort ->
+  (MacroSort -> Reading m ()) ->
+  Pending m [Term] ->
+  Reading m Used
+decide t u m result p
+  | d : ds <- declsTerms = failWith (d :| ds)
+  | v : vs <- unfixed = case clashes of
+      [] -> unsettled (v :| vs)
+      _ -> checks clashes `andThen` \() -> unsettled (v :| vs)
+  | otherwise =
+      (\as () () -> Used {term = t {node = Use u {arguments = as}}, sort = Just m'})
+        <$> p.rest values
+        <*> checks p.terms
+        <*> result m'
+  where
+    checks = traverse_ (\f -> f.check values)
+    numbered = zip [0 :: Int ..] p.terms
+    -- The first value of each variable, and the term that gave it.
+    winners =
+      Map.fromListWith
+        (\_ first -> first)
+        [(x.variable, Win {by = i, value = x.value}) | (i, f) <- numbered, x <- fixes f]
+    fixes f = case f.match of
+      Matched xs -> xs
+      Clash -> []
+    values = Map.mapMaybe (\v -> sortOf v.value) winners
+    sortOf r = case r of
+      Returns s -> Just s
+      ReturnsDecls -> Nothing
+    m' = substituteMacro values m
+    unfixed = filter (`Map.notMember` winners) (macroVariables m)
+    clashes = [f | f <- p.terms, f.match == Clash]
+    -- One message per term, for its first variable that is Decls.
+    declsTerms =
+      [ declsVariable f v
+      | (i, f) <- numbered,
+        Just v <- [listToMaybe [x.variable | x <- fixes f, declsBy i x]]
+      ]
+    -- The winning value of the variable is Decls, from this term.
+    declsBy i x = Map.lookup x.variable winners == Just Win {by = i, value = ReturnsDecls}
+    declsVariable f v =
+      SortMismatch
+        MkSortMismatch
+          { problem =
+              DeclsVariable
+                MkDeclsVariable
+                  { at = f.at,
+                    term = f.term,
+                    macro = u.macro.name,
+                    variable = varName v
+                  }
+          }
+    unsettled vs
+      | SomeTaken <- p.taken = pure Used {term = t, sort = Nothing}
+      | otherwise = failWith (fmap ambiguous vs)
+    ambiguous v =
+      AmbiguousSort
+        MkAmbiguousSort {at = t.at, macro = u.macro.name, variable = varName v}
+    varName (SortVariable (LexicalFastString v)) = mkRdrUnqual (mkTyVarOccFS v)
+    failWith ds = Compose (pure (Unreadable ds))
 
 -- | Which code: expression or type.
 data CodeSort = ExprCode | TyCode
@@ -623,7 +885,7 @@ hole env w k t =
   where
     inner x = case x.node of
       Bound b
-        | hasVariables b.sort || b.sort `elem` holeSorts k -> pure x
+        | b.sort `elem` holeSorts k -> pure x
         | otherwise ->
             -- Shown by its name: the source of an operator site has
             -- backticks.

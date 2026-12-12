@@ -11,6 +11,15 @@ module Macrame.Internal.Sort
     hasVariables,
     macroHasVariables,
 
+    -- * Sort variables
+    macroVariables,
+    substitute,
+    substituteMacro,
+    Fixed (..),
+    Match (..),
+    matchSort,
+    matchResult,
+
     -- * Shapes
     ShapeDecl (..),
     Tag (..),
@@ -22,6 +31,9 @@ module Macrame.Internal.Sort
   )
 where
 
+import Data.List (nub)
+import Data.Map.Strict (Map)
+import Data.Map.Strict qualified as Map
 import GHC.Data.FastString (LexicalFastString (..))
 import GHC.Utils.Outputable
   ( SDoc,
@@ -93,6 +105,101 @@ macroHasVariables m = any hasVariables m.parameters || inResult
     inResult = case m.result of
       Returns r -> hasVariables r
       ReturnsDecls -> False
+
+-- * Sort variables
+
+-- | The variables of a macro's sort, in order of first appearance
+-- (parameters, then result), each once.
+macroVariables :: MacroSort -> [SortVariable]
+macroVariables m = nub (concatMap variablesOf m.parameters ++ inResult)
+  where
+    inResult = case m.result of
+      Returns r -> variablesOf r
+      ReturnsDecls -> []
+
+variablesOf :: Sort -> [SortVariable]
+variablesOf s = case s of
+  Leaf _ -> []
+  List x -> variablesOf x
+  Tuple a b cs -> concatMap variablesOf (a : b : cs)
+  Unit -> []
+  Annotated a b -> variablesOf a ++ variablesOf b
+  Macro m -> macroVariables m
+  Shape _ -> []
+  Variable v -> [v]
+
+-- | Put values in for variables, all at once: a value is never
+-- substituted again, so it can hold a variable spelled like one in the
+-- map. Variables not in the map stay.
+substitute :: Map SortVariable Sort -> Sort -> Sort
+substitute vs s = case s of
+  Leaf _ -> s
+  List x -> List (go x)
+  Tuple a b cs -> Tuple (go a) (go b) (map go cs)
+  Unit -> s
+  Annotated a b -> Annotated (go a) (go b)
+  Macro m -> Macro (substituteMacro vs m)
+  Shape _ -> s
+  Variable v -> Map.findWithDefault s v vs
+  where
+    go = substitute vs
+
+-- | 'substitute' on a macro's sort.
+substituteMacro :: Map SortVariable Sort -> MacroSort -> MacroSort
+substituteMacro vs m =
+  MacroSort
+    { parameters = map (substitute vs) m.parameters,
+      result = case m.result of
+        Returns r -> Returns (substitute vs r)
+        ReturnsDecls -> ReturnsDecls
+    }
+
+-- | A variable and the value a term gives it.
+data Fixed = Fixed {variable :: SortVariable, value :: Result}
+  deriving (Eq)
+
+-- | What matching a parameter sort with a known sort gives: the values
+-- of the variables, or a clash.
+data Match = Matched [Fixed] | Clash
+  deriving (Eq)
+
+-- | Both matches. One clash makes the whole a clash.
+instance Semigroup Match where
+  a <> b = case (a, b) of
+    (Matched xs, Matched ys) -> Matched (xs ++ ys)
+    _ -> Clash
+
+instance Monoid Match where
+  mempty = Matched []
+
+-- | Match a parameter sort (left) with a known sort (right). On the
+-- left, every variable is one to fix. On the right, variables are
+-- values like any other sort.
+--
+-- Variables compare by name, so use this only on the sorts of one
+-- signature.
+matchSort :: Sort -> Sort -> Match
+matchSort p k = case (p, k) of
+  (Variable v, _) -> Matched [Fixed v (Returns k)]
+  (List a, List b) -> matchSort a b
+  (Tuple a b cs, Tuple x y zs)
+    | length cs == length zs -> mconcat (zipWith matchSort (a : b : cs) (x : y : zs))
+  (Annotated a b, Annotated x y) -> matchSort a x <> matchSort b y
+  (Macro m, Macro n)
+    | length m.parameters == length n.parameters ->
+        mconcat (zipWith matchSort m.parameters n.parameters)
+          <> matchResult m.result n.result
+  _
+    | p == k -> Matched []
+    | otherwise -> Clash
+
+-- | 'matchSort' on results. A bare variable can be fixed to @Decls@.
+matchResult :: Result -> Result -> Match
+matchResult p k = case (p, k) of
+  (Returns a, Returns b) -> matchSort a b
+  (Returns (Variable v), ReturnsDecls) -> Matched [Fixed v ReturnsDecls]
+  (ReturnsDecls, ReturnsDecls) -> Matched []
+  _ -> Clash
 
 -- | A data type read as a shape: its constructors are the tags.
 data ShapeDecl = ShapeDecl {name :: Entity, tags :: [Tag]}

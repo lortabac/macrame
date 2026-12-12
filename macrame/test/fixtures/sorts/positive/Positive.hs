@@ -75,7 +75,7 @@ nested :: Macro (Macro (Expr -> Expr) -> Macro (Expr -> Decls) -> Decls)
 macro nested _f _g = [d| |]
 
 variables :: Macro (a -> Macro (a -> b) -> b)
-macro variables _x _k = 1
+macro variables x k = expand k x
 
 qualified :: M.Macro (M.Expr -> M.Macro M.Expr)
 macro qualified _x = expr

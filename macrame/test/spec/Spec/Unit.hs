@@ -17,7 +17,7 @@ import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
-import GHC.Data.FastString (LexicalFastString (..), fsLit)
+import GHC.Data.FastString (LexicalFastString (..), fsLit, unpackFS)
 import GHC.Driver.Plugins (Plugin)
 import GHC.Hs
   ( GhcPs,
@@ -137,13 +137,20 @@ import Macrame.Internal.Signature
   )
 import Macrame.Internal.Signature qualified as Signature
 import Macrame.Internal.Sort
-  ( Leaf (..),
+  ( Fixed (..),
+    Leaf (..),
     MacroSort (..),
+    Match (..),
     Result (..),
     Sort (..),
     SortVariable (..),
+    macroVariables,
+    matchResult,
+    matchSort,
     pprMacroSort,
+    pprResult,
     pprSort,
+    substitute,
   )
 import Macrame.Internal.Stub (sortsModule, stub)
 import Spec.Body (bodyTests)
@@ -228,6 +235,7 @@ tests tc root buildRoot =
     ++ resolveTests
     ++ syntaxTests tc
     ++ sortTests
+    ++ variableTests
     ++ readerTests tc
     ++ recordedTests tc
     ++ judgeTests
@@ -933,6 +941,63 @@ sortTests =
 
 oneLine :: SDoc -> String
 oneLine = showSDocOneLine defaultSDocContext
+
+-- | The operations on sort variables.
+variableTests :: [Test]
+variableTests =
+  [ Test "sort variables: in order of first appearance" . pure $
+      case macroVariables (macroOf [a, Macro (macroOf [a] (Returns b))] (Returns b)) of
+        [x, y] | x == va, y == vb -> Passed
+        vs -> FailedWith ("got " ++ show (length vs) ++ " variables"),
+    Test "sort variables: substitution is done all at once" . pure $
+      let got = substitute (Map.fromList [(va, b), (vb, a)]) (Tuple a b [])
+       in if got == Tuple b a []
+            then Passed
+            else FailedWith ("got " ++ oneLine (pprSort got)),
+    matches
+      "a macro"
+      (matchSort (macro [a] b) (macro [pair] expr'))
+      (Matched [Fixed va (Returns pair), Fixed vb (Returns expr')]),
+    matches
+      "a macro of another arity"
+      (matchSort (macro [a] b) (macro [expr', expr'] expr'))
+      Clash,
+    matches "a list and a leaf" (matchSort (List a) expr') Clash,
+    matches
+      "a clash anywhere"
+      (matchSort (macro [List a] b) (macro [expr'] expr'))
+      Clash,
+    matches "two leaves" (matchSort expr' expr') (Matched []),
+    matches
+      "two Decls results"
+      ( matchSort
+          (Macro (macroOf [a] ReturnsDecls))
+          (Macro (macroOf [Leaf VarSort] ReturnsDecls))
+      )
+      (Matched [Fixed va (Returns (Leaf VarSort))]),
+    matches
+      "a variable result and Decls"
+      (matchResult (Returns b) ReturnsDecls)
+      (Matched [Fixed vb ReturnsDecls]),
+    matches "a list result and Decls" (matchResult (Returns (List b)) ReturnsDecls) Clash
+  ]
+  where
+    matches n got want =
+      Test ("sort variables: match " ++ n) . pure $
+        if got == want then Passed else FailedWith ("got " ++ showMatch got)
+    showMatch m = case m of
+      Clash -> "Clash"
+      Matched xs -> unwords [showVar x.variable ++ " := " ++ showResult x.value | x <- xs]
+    showResult r = oneLine (pprResult r)
+    showVar (SortVariable (LexicalFastString v)) = unpackFS v
+    macroOf ps r = MacroSort {parameters = ps, result = r}
+    macro ps r = Macro (macroOf ps (Returns r))
+    expr' = Leaf ExprSort
+    pair = Tuple expr' expr' []
+    va = SortVariable (LexicalFastString (fsLit "a"))
+    vb = SortVariable (LexicalFastString (fsLit "b"))
+    a = Variable va
+    b = Variable vb
 
 -- | Tests of the reader, on signatures parsed from snippets. Imports
 -- are made by hand: see 'libraries'.

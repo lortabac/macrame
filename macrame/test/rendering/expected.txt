@@ -502,3 +502,6 @@ Empty.hs:133:1: error:
 Empty.hs:134:1: error:
     [Macrame] The name 'x' from a clause lands inside the scope of a local variable of the same name, bound at <no location info>
       in the expansion of Lib.swap, used at Empty.hs:134:1
+
+Empty.hs:135:1: error:
+    [Macrame] 'counter' returns Decls, but the sort variable 'b' of 'applyTo' cannot be Decls
