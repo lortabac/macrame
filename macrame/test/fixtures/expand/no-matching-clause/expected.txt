@@ -1,0 +1,12 @@
+NoMatch.hs:8:1: warning: [-Wincomplete-patterns]
+    [Macrame] The clauses of 'area' do not cover every argument its signature allows
+        not matched: (Square _)
+
+NoMatch.hs:11:5: error:
+    [Macrame] No clause of 'area' matches its arguments
+      in the expansion of NoMatch.area, used at NoMatch.hs:11:5
+
+NoMatch.hs:17:5: error:
+    [Macrame] No clause of 'area' matches its arguments
+      in the expansion of NoMatch.area, used at NoMatch.hs:14:11
+      in the expansion of NoMatch.c, used at NoMatch.hs:17:5

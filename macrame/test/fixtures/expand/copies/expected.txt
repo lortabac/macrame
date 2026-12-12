@@ -1,0 +1,10 @@
+==================== Macrame: expansion of Copies ====================
+
+module Copies where
+import Macrame ( Expr, Macro )
+addTwice :: Macro (Expr -> Expr)
+addTwice = Macro
+expensive :: Int -> Int
+expensive n = n * 1000
+y :: Int
+y = ((expensive 1) + (expensive 1))

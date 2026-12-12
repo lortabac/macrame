@@ -1,0 +1,16 @@
+==================== Macrame: expansion of Metadata ====================
+
+module Metadata where
+import Macrame ( Expr, Macro )
+data Meta = Optional
+x :: Int
+x = 1
+opt :: Macro Expr
+opt = Macro
+check :: Macro (Expr -> Expr)
+check = Macro
+outer :: Macro Expr
+outer = Macro
+a, b :: Bool
+a = True
+b = True

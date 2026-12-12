@@ -232,26 +232,32 @@ fill hs x
   | Just Refl <- eqT @a @(LHsType GhcPs) = case unLoc x of
       HsTyVar _ _ (L _ r) | Just n <- placeholderIndex r -> asOneType =<< hole n
       _ -> gmapM (fill hs) x
-  -- A pattern variable takes only a name (the name case below puts it
-  -- in). Any other term gives Nothing.
+  -- A pattern variable takes a name (the name case below puts it in)
+  -- or a string. Any other term gives Nothing.
   | Just Refl <- eqT @a @(LPat GhcPs) = case unLoc x of
       VarPat _ (L _ r) | Just n <- placeholderIndex r -> do
         t <- hole n
         case t.node of
           Ident _ -> gmapM (fill hs) x
+          Lit l | StringLit s <- l.value -> Just (L (noAnnSrcSpan t.at) (stringPat l s))
           _ -> Nothing
       _ -> gmapM (fill hs) x
+  -- The name keeps the argument's location.
   | Just Refl <- eqT @a @(LocatedN RdrName) = case x of
-      L l r | Just n <- placeholderIndex r -> do
+      L _ r | Just n <- placeholderIndex r -> do
         t <- hole n
         case t.node of
-          Ident i -> Just (L l (inPlaceOf r i.name))
+          Ident i -> Just (L (noAnnSrcSpan i.at) (inPlaceOf r i.name))
           _ -> Nothing
       _ -> Just x
   | noSyntaxInside x = Just x
   | otherwise = gmapM (fill hs) x
   where
     hole n = (.term) <$> listToMaybe (drop n hs)
+
+-- | A string as a pattern.
+stringPat :: Literal -> FastString -> Pat GhcPs
+stringPat l s = LitPat noExtField (HsString (SourceText l.written) s)
 
 -- | A name put where a placeholder was: in its namespace's syntax.
 inPlaceOf :: RdrName -> RdrName -> RdrName

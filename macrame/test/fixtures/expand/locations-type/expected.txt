@@ -1,0 +1,5 @@
+LocationsType.hs:11:6: error: [GHC-83865]
+    • Expecting one more argument to ‘Maybe’
+      Expected a type, but ‘Maybe’ has kind ‘* -> *’
+    • In the first argument of ‘Maybe’, namely ‘Maybe’
+      In the type signature: x :: (Maybe Maybe)

@@ -121,7 +121,7 @@ macroLookup n = Identity $ case occNameString (rdrNameOcc (unLoc n)) of
   "alias" -> NotMacro
   "amb" -> MacroAmbiguous (other "A") (other "B" :| [])
   "skipped" -> MacroSkipped
-  s -> maybe MacroNotInScope IsMacro (lookup s macros)
+  s -> maybe MacroNotInScope (IsMacro (Entity testModule (mkVarOcc s))) (lookup s macros)
   where
     other m = Entity (moduleNamed m) (mkVarOcc "swap")
 

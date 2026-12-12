@@ -7,18 +7,21 @@ module Macrame.Internal.Plugin
   )
 where
 
+import Control.Monad (when)
 import Control.Monad.IO.Class (liftIO)
 import Data.Either (fromRight)
 import Data.IORef (readIORef)
 import Data.List (partition)
 import Data.List.NonEmpty qualified as NonEmpty
+import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust, mapMaybe)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import GHC.Data.FastString (fsLit)
 import GHC.Driver.Config.Diagnostic (initDiagOpts)
+import GHC.Driver.Env (hsc_logger)
 import GHC.Driver.Main (getHscEnv)
-import GHC.Hs (GhcRn, HsGroup, HsModule (..), HsParsedModule (..))
+import GHC.Hs (GhcPs, GhcRn, HsGroup, HsModule (..), HsParsedModule (..))
 import GHC.Plugins
   ( CommandLineOption,
     Hsc,
@@ -33,7 +36,7 @@ import GHC.Plugins
     ml_hs_file,
   )
 import GHC.Tc.Types (TcGblEnv (..), TcM)
-import GHC.Types.Error (isEmptyMessages)
+import GHC.Types.Error (MessageClass (..), isEmptyMessages)
 import GHC.Types.Name.Occurrence (OccName)
 import GHC.Types.SrcLoc
   ( GenLocated (..),
@@ -45,7 +48,9 @@ import GHC.Types.SrcLoc
     srcSpanFile,
     srcSpanFileName_maybe,
   )
-import GHC.Unit.Module (moduleName)
+import GHC.Unit.Module (ModuleName, moduleName)
+import GHC.Utils.Logger (Logger, logMsg)
+import GHC.Utils.Outputable (ppr, text, vcat, (<+>))
 import Macrame.Internal.Bodies (MacroBody (..), ReadBodies (..), readBodies)
 import Macrame.Internal.Clause
   ( Collection (..),
@@ -58,6 +63,13 @@ import Macrame.Internal.Diagnostic
   ( BadPluginOption (..),
     Diagnostic (..),
     isError,
+  )
+import Macrame.Internal.Expand
+  ( ExpandEnv (..),
+    Rewritten (..),
+    bindingSpans,
+    clauseTable,
+    expandModule,
   )
 import Macrame.Internal.Heads (MacroHeads (..), ReadHeads (..), readHeads)
 import Macrame.Internal.Lookup (localMacroName)
@@ -143,10 +155,12 @@ parsed opts ms result
     start = moduleStart ms result
     forgetting r = liftIO (forget (keyOf ms)) >> pure r
 
--- | Collect the macro clauses, read the signatures and check the
--- module. On any error, the module stays as it is and GHC stops after
--- parsing. Otherwise the clauses are swapped for stubs, and the names
--- the plugin resolved are kept for the renamer hook.
+-- | Collect the macro clauses, read the signatures, check the module
+-- and expand the uses. On any error, the module stays as it is and GHC
+-- stops after parsing. Otherwise the clauses are swapped for stubs, the
+-- uses for what they expand to, and the names the plugin resolved are
+-- kept for the renamer hook. With dump-expansions, the expanded module
+-- is printed.
 --
 -- A suspended macro reports nothing: see Note [Suspension] in
 -- "Macrame.Internal.Signature".
@@ -215,7 +229,7 @@ macros ms opts result = do
         InClausesOf g -> not (Set.member g suspended)
         InUse u -> u.at `notElem` held
         InModule -> True
-      ds =
+      checkDiagnostics =
         concat
           [ NonEmpty.toList ps
           | Group {name, status = Broken ps} <- collection.groups,
@@ -242,6 +256,20 @@ macros ms opts result = do
                   then resolveAll r.scopes split.splices collection.groups events
                   else []
             )
+      -- Expansion runs only on a module with no error so far. Its own
+      -- errors stop the module too.
+      rewritten
+        | any isError checkDiagnostics = Nothing
+        | otherwise = Just (expandModule expansionEnv uses collection.decls)
+      ds = checkDiagnostics ++ maybe [] (.diagnostics) rewritten
+      expanded = m {hsmodDecls = maybe collection.decls (.decls) rewritten}
+      changed = hpm {hpm_module = L l expanded}
+      expansionEnv =
+        ExpandEnv
+          { table = maybe Map.empty (clauseTable ms.ms_mod . (.bodies.macros)) parts,
+            binders = bindingSpans events
+          }
+      uses = maybe [] (.checked.uses) parts
   if any isError ds
     then do
       liftIO (forget key)
@@ -254,6 +282,8 @@ macros ms opts result = do
             remember
               key
               Pending {file, splices = split.splices, resolved, compared = Nothing}
+      when opts.dumpExpansions $
+        liftIO (dumpExpansion (hsc_logger env) (moduleName ms.ms_mod) expanded)
       pure (addToParsed diagOpts opts ds result {parsedResultModule = changed})
   where
     key = keyOf ms
@@ -265,9 +295,19 @@ macros ms opts result = do
     scanned = scan events
     split = segments collection.decls
     file = srcSpanFileName_maybe (moduleStart ms result)
-    changed = hpm {hpm_module = L l m {hsmodDecls = collection.decls}}
     signed g = isJust g.signature
     names = Set.fromList . map (.name)
+
+-- | Print a module after expansion, as GHC prints its own dumps.
+dumpExpansion :: Logger -> ModuleName -> HsModule GhcPs -> IO ()
+dumpExpansion logger name m =
+  logMsg logger MCOutput noSrcSpan $
+    vcat [header, text "", ppr m, text ""]
+  where
+    header =
+      text "==================== Macrame: expansion of"
+        <+> ppr name
+        <+> text "===================="
 
 -- | The heads, bodies and uses of a module, read and checked.
 data Parts = Parts

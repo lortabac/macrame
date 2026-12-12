@@ -101,6 +101,8 @@ import Macrame.Internal.Term
     Use (..),
     WrittenAs (..),
     pprTerm,
+    useWithArguments,
+    useWithMacro,
   )
 
 {- Note [Checking sorts]
@@ -163,7 +165,8 @@ name is reported once.
 
 -- | What a name turned out to be, where a macro is needed.
 data MacroLookup
-  = IsMacro MacroSort
+  = -- | A macro, and what it refers to.
+    IsMacro Entity MacroSort
   | MacroNotInScope
   | MacroAmbiguous Entity (NonEmpty Entity)
   | -- | A value that is not a macro.
@@ -486,15 +489,20 @@ macroName ::
 macroName env w sig t i =
   passedName env w sig i `andThen` \found -> case found of
     Nothing -> pure t
-    Just m -> t <$ passed env t i sig m
+    Just (e, m) -> t {node = Ident i {referent = Just e}} <$ passed env t i sig m
 
 -- | Look up a name at @Macro sig@. It must be a macro with no sort
 -- variables. Nothing: a macro taken as it is.
 passedName ::
-  (Monad m) => Env m -> Where -> MacroSort -> Identifier -> Reading m (Maybe MacroSort)
+  (Monad m) =>
+  Env m ->
+  Where ->
+  MacroSort ->
+  Identifier ->
+  Reading m (Maybe (Entity, MacroSort))
 passedName env w sig i =
   named env place i.at i.name `andThen` \found -> case found of
-    Just m
+    Just (_, m)
       | macroHasVariables m ->
           reject . SortMismatch $
             MkSortMismatch
@@ -519,19 +527,20 @@ passed env t i sig m
         (MacroTerm (sortShown (Macro m)))
         t
 
--- | Look a macro name up. Nothing: a macro taken as it is.
+-- | Look a macro name up: what it refers to, and its sort. Nothing: a
+-- macro taken as it is.
 named ::
   (Functor m) =>
   Env m ->
   UnknownPlace ->
   SrcSpan ->
   RdrName ->
-  Reading m (Maybe MacroSort)
+  Reading m (Maybe (Entity, MacroSort))
 named env place at r = Compose (judge <$> env.macro (L (noAnnSrcSpan at) r))
   where
     unknown reason = Unreadable (UnknownMacro MkUnknownMacro {at, name = r, reason} :| [])
     judge l = case l of
-      IsMacro m -> Readable (Just m)
+      IsMacro e m -> Readable (Just (e, m))
       MacroSkipped -> Readable Nothing
       MacroNotInScope -> unknown (NotInScope place)
       NotMacro -> unknown NotAMacro
@@ -560,7 +569,7 @@ use env t u result
   | Just _ <- keywordOf name = taken
   | Just s <- boundSort env.variables name = case s of
       -- Its variables are the clause's: none to fix.
-      Macro m -> applied [] m
+      Macro m -> applied Nothing [] m
       _ ->
         mismatchAt
           (ForName name)
@@ -571,11 +580,13 @@ use env t u result
   | otherwise =
       named env AfterExpand u.macro.at name `andThen` \found -> case found of
         Nothing -> taken
-        Just m -> applied (macroVariables m) m
+        Just (e, m) -> applied (Just e) (macroVariables m) m
   where
     name = u.macro.name
     taken = pure Used {term = t, sort = Nothing}
-    applied vs m
+    -- The checker fills in what the name refers to. A head variable
+    -- refers to nothing yet: the argument it gets does.
+    applied e vs m
       | length m.parameters /= length u.arguments =
           reject . WrongNumberOfArguments $
             MkWrongNumberOfArguments
@@ -585,12 +596,14 @@ use env t u result
                 given = length u.arguments
               }
       | null vs =
-          (\as () -> Used {term = t {node = Use u {arguments = as}}, sort = Just m})
+          (\as () -> Used {term = rebuilt as e, sort = Just m})
             <$> sequenceA (zipWith3 checkArg [1 ..] m.parameters u.arguments)
             <*> result m
       | otherwise =
           getCompose (sequenceA (zipWith3 laterArg [1 ..] m.parameters u.arguments))
-            `andThen` decide t u m result
+            `andThen` decide t (u' e) m result
+    u' e = useWithMacro u.macro {referent = e} u
+    rebuilt as e = t {node = Use (useWithArguments as (u' e))}
     checkArg n = sorted env (argAt n)
     laterArg n = pending env (argAt n)
     argAt n =
@@ -696,11 +709,11 @@ pendingBare env w s t = case t.node of
     | Macro sig <- s ->
         Compose $
           ( \found -> case found of
-              Just m ->
+              Just (e, m) ->
                 fixing
                   (matchSort s (Macro m))
                   (\vs -> passed env t i (substituteMacro vs sig) m)
-                  t
+                  t {node = Ident i {referent = Just e}}
               Nothing -> asItIs t
           )
             <$> passedName env w sig i

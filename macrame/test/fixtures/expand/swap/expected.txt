@@ -1,0 +1,8 @@
+==================== Macrame: expansion of Swap ====================
+
+module Swap where
+import Macrame ( Expr, Macro )
+swap :: Macro ((Expr, Expr) -> Expr)
+swap = Macro
+x :: (Char, Int)
+x = ('c', 1)

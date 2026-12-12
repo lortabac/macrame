@@ -168,11 +168,11 @@ everything:
   does.
 - Anything else (MCOutput, MCDump, MCInfo, ...) goes to the output
   bucket, rendered without a header. This is where the expansion dump
-  will land.
+  lands.
 
 So everything the plugin reports must go through the session Logger
-(diagnostics via parsedResultMessages, the dump via logOutput), never
-putStrLn. Otherwise the runner doesn't see it.
+(diagnostics via parsedResultMessages, the dump via logMsg with
+MCOutput), never putStrLn. Otherwise the runner doesn't see it.
 
 Plugin options come from -fplugin-opt=Macrame:key=value in a fixture's
 opts file. GHC keeps them in pluginModNameOpts even without -fplugin.

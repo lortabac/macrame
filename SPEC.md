@@ -2536,10 +2536,10 @@ once.
 
 ### Locations
 
-Generated code carries the source location of the outermost use that
-produced it. Arguments keep their own locations. An error GHC reports in
-generated code therefore points at the use, and an error in an argument
-points into the argument.
+Generated code carries the source location of the use written in the
+module that produced it. Arguments keep their own locations. An error
+GHC reports in generated code therefore points at the use, and an error
+in an argument points into the argument.
 
 An error that arises during expansion is reported at a use written in
 the code of the module, and carries the expansion chain, innermost

@@ -156,7 +156,8 @@ import Macrame.Internal.Stub (sortsModule, stub)
 import Spec.Body (bodyTests)
 import Spec.Check (checkTests)
 import Spec.Coverage (coverageTests)
-import Spec.Diff (DiffLine (..), diff)
+import Spec.Diff (DiffLine (..), diff, render)
+import Spec.Expand (expandTests)
 import Spec.Fixture (Fixture (..), loadFixture)
 import Spec.Golden (Outcome (..), judge)
 import Spec.Match (matchTests)
@@ -188,6 +189,24 @@ tests tc root buildRoot =
     pureTest "diff: changed line" $
       diff ["a", "b", "c"] ["a", "x", "c"]
         == [Same "a", Removed "b", Added "x", Same "c"],
+    pureTest "diff: long equal prefix and suffix" $
+      let ls = map show [1 :: Int .. 50]
+          old = ls ++ ["a", "b", "c"] ++ ls
+          new = ls ++ ["a", "x", "c"] ++ ls
+       in diff old new
+            == map Same (ls ++ ["a"]) ++ [Removed "b", Added "x"] ++ map Same ("c" : ls),
+    pureTest "diff: lines only added at the end" $
+      diff ["a", "b"] ["a", "b", "c", "d"] == [Same "a", Same "b", Added "c", Added "d"],
+    pureTest "diff: render shows the change with context" $
+      let ls = map show [1 :: Int .. 30]
+       in render (diff ls (take 15 ls ++ ["new"] ++ drop 15 ls))
+            == ["  ..."]
+              ++ map ("  " ++) ["13", "14", "15"]
+              ++ ["+ new"]
+              ++ map ("  " ++) ["16", "17", "18"]
+              ++ ["  ..."],
+    pureTest "diff: render shows every line near a change" $
+      render (diff ["a", "b"] ["a", "c"]) == ["  a", "- b", "+ c"],
     pureTest "judge: wrong golden" $ case judge ["a"] ["b"] of
       Mismatch d -> Removed "a" `elem` d && Added "b" `elem` d
       _ -> False,
@@ -247,6 +266,7 @@ tests tc root buildRoot =
     ++ bodyTests tc
     ++ checkTests tc
     ++ suspendTests tc
+    ++ expandTests tc
     ++ [agreement, termsRead]
   where
     termsRead = Test "terms: the plugin reads uses" $ do
@@ -1635,7 +1655,7 @@ expectedTerms =
     "use: expand f {e: Hole%0 + 1 | Hole%0 = v :@ Opt}",
     "use: expand g (Int :@ Opt)",
     "use: expand f (expand f (x :@ Opt))",
-    "use: expand f (type (Maybe Int))",
+    "use: expand drop1 (type (Maybe Int))",
     "use: expand f [x, y]",
     "shape: Local Local Named Expr",
     "shape: Meta Key Str Default Expr",
