@@ -5,12 +5,18 @@ module Macrame.Internal.Bodies
     MacroBody (..),
     ReadBodies (..),
     readBodies,
+
+    -- * Internal
+
+    -- | Exported for the unit tests.
+    Outcome (..),
+    judge,
   )
 where
 
 import Data.Data (Data, gmapQ)
 import Data.Foldable (toList)
-import Data.IORef (IORef, readIORef)
+import Data.IORef (IORef, modifyIORef', newIORef, readIORef)
 import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
 import Data.Maybe (isJust)
 import Data.Set (Set)
@@ -35,18 +41,27 @@ import Macrame.Internal.Clause
   )
 import Macrame.Internal.Diagnostic (Shown (..))
 import Macrame.Internal.Heads (MacroHeads (..), ReadHeads (..))
-import Macrame.Internal.Lookup (macroLookup)
+import Macrame.Internal.Lookup (localMacroName, macroLookup)
 import Macrame.Internal.Pattern (Head (..), Lookups (..), Variable (..))
-import Macrame.Internal.Reader (Got (..), readBodyDecls, readBodyExpr, readBodyType)
+import Macrame.Internal.Reader
+  ( Got (..),
+    TagLookup (..),
+    readBodyDecls,
+    readBodyExpr,
+    readBodyType,
+  )
 import Macrame.Internal.Resolve (segmentOf)
 import Macrame.Internal.Scan (Owned (..))
 import Macrame.Internal.Signature
-  ( Macros,
+  ( Blocker,
+    Macros,
     ReadyMacro (..),
+    SuspendedMacro (..),
     Verdict (..),
     readShape,
   )
 import Macrame.Internal.Sort (MacroSort (..))
+import Macrame.Internal.Suspend (Edge (..))
 import Macrame.Internal.Tags
   ( TagContext (..),
     TagTable (..),
@@ -67,17 +82,40 @@ data MacroBody = MacroBody
 -- | What reading the bodies gives.
 data ReadBodies = ReadBodies
   { macros :: [MacroBody],
-    diagnostics :: [Owned]
+    -- | Macros with a body that is blocked. See Note [Suspension] in
+    -- "Macrame.Internal.Signature".
+    suspended :: [SuspendedMacro],
+    diagnostics :: [Owned],
+    -- | Local macros that each body expands or names, as seen by the
+    -- check.
+    edges :: [Edge]
   }
 
 -- | What became of one equation.
-data Outcome = Checked Sorted | Skipped | Held | Failed [Owned]
+data Outcome
+  = Checked Sorted
+  | -- | Not read: it has a loop word or a @where@ part.
+    Skipped
+  | -- | Its macro is suspended, for these reasons.
+    Suspends (NonEmpty Blocker)
+  | Failed [Owned]
+
+-- | What a check gives. A blocked check suspends the macro.
+judge :: OccName -> Verdict Sorted -> Outcome
+judge m v = case v of
+  Readable s -> Checked s
+  Blocked bs -> Suspends bs
+  Unreadable ds -> Failed [Owned (InClausesOf m) d | d <- toList ds]
 
 -- | What became of one macro.
 data MacroResult = MacroResult
   { diagnostics :: [Owned],
     -- | Only when every body was checked.
-    body :: Maybe MacroBody
+    body :: Maybe MacroBody,
+    -- | When some body is blocked.
+    suspended :: Maybe SuspendedMacro,
+    -- | Local macros the bodies expand or name, as seen by the check.
+    edges :: [Edge]
   }
 
 -- | Read and check the body of each equation of the macros whose heads
@@ -92,8 +130,8 @@ data MacroResult = MacroResult
 --   skipped;
 -- - a clause with a @where@ part: its names are not variables of the
 --   body, so they are skipped too;
--- - a body that names a suspended macro (in the set given): GHC
---   reports the signature.
+-- - a body that involves a suspended macro (in the set given), or has a
+--   metadata tag whose type GHC will reject: its macro is suspended.
 --
 -- A macro gets its bodies only when every body was checked.
 readBodies ::
@@ -111,7 +149,9 @@ readBodies cx ref ms macros groups held scanned heads = do
   pure
     ReadBodies
       { macros = [b | MacroResult {body = Just b} <- results],
-        diagnostics = concatMap (.diagnostics) results
+        suspended = [s | MacroResult {suspended = Just s} <- results],
+        diagnostics = concatMap (.diagnostics) results,
+        edges = concatMap (.edges) results
       }
   where
     source = (\b -> lexemeToString b (len b)) <$> ms.ms_hspp_buf
@@ -120,11 +160,11 @@ readBodies cx ref ms macros groups held scanned heads = do
       InClausesOf m -> m == n
       _ -> False
     one h = do
+      named <- newIORef []
       let r = h.macro
           name = r.definition.name
           seg = segmentOf cx.splices r.definition.signature.at
-          tags = tagLookup cx ref seg
-          env vars =
+          env tags vars =
             Env
               { lookups =
                   Lookups
@@ -134,7 +174,9 @@ readBodies cx ref ms macros groups held scanned heads = do
                         table <- readIORef ref
                         pure (readShape table.known (Just (tagAnchor n)) e)
                     },
-                macro = macroLookup cx ref macros groups held seg,
+                macro = \n -> do
+                  modifyIORef' named (n :)
+                  macroLookup cx ref macros groups held seg n,
                 variables = vars,
                 shown = \s d -> Shown (text (snippet source s d))
               }
@@ -144,27 +186,48 @@ readBodies cx ref ms macros groups held scanned heads = do
             | hasLoopWord eq.body = pure Skipped
             | not (eqEmptyLocalBinds eq.binds) = pure Skipped
             | otherwise = do
+                found <- newIORef []
                 let vars = fmap (.sort) hd.variables
+                    tags n = do
+                      l <- tagLookup cx ref seg n
+                      case l of
+                        IsTag _ t -> modifyIORef' found ((n, t) :)
+                        _ -> pure ()
+                      pure l
                 got <- case eq.body of
                   ExprBody e -> readBodyExpr tags cx.here vars e
                   TyBody _ t -> readBodyType tags cx.here vars t
                   DeclsBody at ds -> readBodyDecls tags cx.here vars at ds
-                case got of
-                  Rejected ds -> pure (Failed (map owned (toList ds)))
-                  Got t -> do
-                    v <- checkBody (env vars) (writing eq.body) macro r.sort.result t
-                    pure $ case v of
-                      Readable s -> Checked s
-                      Unreadable ds -> Failed (map owned (toList ds))
-                      Blocked _ -> Held
+                -- A tag whose type GHC will reject suspends the macro,
+                -- like in the head check.
+                table <- readIORef ref
+                tagged <- readIORef found
+                let blocked =
+                      [ b
+                      | (n, t) <- reverse tagged,
+                        Blocked bs <- [readShape table.known (Just (tagAnchor n)) t],
+                        b <- toList bs
+                      ]
+                case (nonEmpty blocked, got) of
+                  (Just bs, _) -> pure (Suspends bs)
+                  (Nothing, Rejected ds) -> pure (Failed (map owned (toList ds)))
+                  (Nothing, Got t) ->
+                    judge name <$> checkBody (env tags vars) w macro r.sort.result t
+                    where
+                      w = writing eq.body
       outcomes <-
         sequenceA (zipWith equation (toList r.definition.equations) (toList h.heads))
+      written <- readIORef named
       let checked = [s | Checked s <- outcomes]
           complete = length checked == length outcomes
+          blockers = concat [toList bs | Suspends bs <- outcomes]
       pure
         MacroResult
           { diagnostics = concat [ds | Failed ds <- outcomes],
-            body = if complete then MacroBody h <$> nonEmpty checked else Nothing
+            body = if complete then MacroBody h <$> nonEmpty checked else Nothing,
+            suspended = SuspendedMacro name <$> nonEmpty blockers,
+            edges =
+              [Edge name o | n <- reverse written, Just o <- [localMacroName cx seg n]]
           }
 
 -- | How a body is written.

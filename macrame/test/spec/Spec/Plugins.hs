@@ -1,3 +1,6 @@
+-- MonoLocalBinds: swap matches on Refl, a GADT, and GHC warns without it.
+{-# LANGUAGE MonoLocalBinds #-}
+
 -- | Test plugins built on the real one.
 module Spec.Plugins
   ( -- * Plugins
@@ -12,25 +15,50 @@ module Spec.Plugins
 
     -- * Terms
     termsPlugin,
+
+    -- * Checks only
+    checkOnlyPlugin,
   )
 where
 
 import Control.Monad.IO.Class (liftIO)
+import Data.Data (Data, gmapT)
 import Data.IORef (IORef, modifyIORef', readIORef)
 import Data.List (sort)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
+import Data.Typeable (eqT, (:~:) (..))
+import GHC.Builtin.Types (unitTyCon)
 import GHC.Data.FastString (fsLit)
 import GHC.Data.StringBuffer (stringToStringBuffer)
 import GHC.Driver.Config.Parser (initParserOpts)
 import GHC.Driver.Main (getHscEnv)
 import GHC.Driver.Plugins (ParsedResult (..), Plugin (..))
-import GHC.Hs (HsModule (..), HsParsedModule (..))
+import GHC.Hs
+  ( GhcPs,
+    HsDecl (..),
+    HsExpr (..),
+    HsModule (..),
+    HsParsedModule (..),
+    HsType (..),
+    HsUntypedSplice (..),
+    LHsDecl,
+    LHsExpr,
+    LHsType,
+    PromotionFlag (..),
+    SpliceDecl (..),
+    SpliceDecoration (..),
+    noExtField,
+  )
 import GHC.Parser (parseDeclaration)
+import GHC.Parser.Annotation (noAnn, noAnnSrcSpan)
 import GHC.Parser.Lexer (ParseResult (..), initParserState, unP)
-import GHC.Types.Name.Occurrence (OccName, occNameString)
-import GHC.Types.SrcLoc (GenLocated (..), mkRealSrcLoc)
-import GHC.Unit.Module (Module, moduleName, moduleNameString)
+import GHC.Plugins (PsMessages (..))
+import GHC.Types.Error (isEmptyMessages)
+import GHC.Types.Name.Occurrence (OccName, mkVarOcc, occNameString)
+import GHC.Types.Name.Reader (getRdrName, mkRdrQual)
+import GHC.Types.SrcLoc (GenLocated (..), SrcSpan, mkRealSrcLoc)
+import GHC.Unit.Module (Module, mkModuleName, moduleName, moduleNameString)
 import GHC.Unit.Module.ModSummary (ModSummary (..))
 import GHC.Utils.Outputable
   ( SDoc,
@@ -44,7 +72,9 @@ import GHC.Utils.Outputable
   )
 import Macrame (plugin)
 import Macrame.Internal.Clause (Collection (..), Definition (..), collect)
+import Macrame.Internal.Reader (stripPar)
 import Macrame.Internal.Resolve (segments)
+import Macrame.Internal.Scan (Owned (..))
 import Macrame.Internal.Scope (Entity (..))
 import Macrame.Internal.Signature
   ( Imported (..),
@@ -60,9 +90,9 @@ import Macrame.Internal.Signature
   )
 import Macrame.Internal.Sort (MacroSort, ShapeDecl (..), Tag (..), pprMacroSort, pprSort)
 import Macrame.Internal.Tags (newTagTable, tagContext)
-import Macrame.Internal.Term (pprTerm)
+import Macrame.Internal.Term (noSyntaxInside, pprTerm)
 import Macrame.Internal.Uses (ReadUses (..), readUses)
-import Macrame.Internal.Walk (walk)
+import Macrame.Internal.Walk (ExprUse (..), TypeUse (..), exprUse, typeUse, walk)
 import Spec.Samples (nameOf)
 
 -- | The plugin, plus a declaration @data Gen = Gen@ added to each
@@ -209,9 +239,67 @@ termsPlugin ref =
         let lines' =
               ["use: " ++ oneLine (pprTerm t) | t <- used.uses]
                 ++ sort ["shape: " ++ oneLine (pprShape d) | d <- Map.elems used.shapes]
-                ++ ["error: " ++ nameOf d | d <- used.diagnostics]
+                ++ ["error: " ++ nameOf o.diagnostic | o <- used.diagnostics]
         liftIO (modifyIORef' ref (++ lines'))
         parsedResultAction plugin opts ms r
     }
   where
     oneLine = showSDocOneLine defaultSDocContext
+
+-- | The plugin, then, when it reported no error, each outermost use
+-- swapped for something GHC compiles: @undefined@ in an expression,
+-- @()@ in a type. A bare line that is a use is dropped, at the top
+-- level or in a @[d| |]@. Used for positive fixtures, until uses are
+-- expanded.
+--
+-- A fixture for it needs the implicit Prelude, with @undefined@ in it.
+checkOnlyPlugin :: Plugin
+checkOnlyPlugin =
+  plugin
+    { parsedResultAction = \opts ms r -> do
+        r' <- parsedResultAction plugin opts ms r
+        pure $
+          if isEmptyMessages r'.parsedResultMessages.psErrors
+            then swapUses r'
+            else r'
+    }
+
+swapUses :: ParsedResult -> ParsedResult
+swapUses r = r {parsedResultModule = hpm {hpm_module = L l m'}}
+  where
+    m' = m {hsmodDecls = swap m.hsmodDecls}
+    hpm = r.parsedResultModule
+    L l m = hpm.hpm_module
+
+-- | Swap the uses anywhere in the module, with a generic walk, top
+-- down. A use is not walked into.
+swap :: forall a. (Data a) => a -> a
+swap x
+  | Just Refl <- eqT @a @(LHsExpr GhcPs), Just u <- exprUse x = undefinedAt u.at
+  | Just Refl <- eqT @a @(LHsType GhcPs), Just u <- typeUse x = unitAt u.at
+  | Just Refl <- eqT @a @[LHsDecl GhcPs] = map swap (filter (not . isUseLine) x)
+  | noSyntaxInside x = x
+  | otherwise = gmapT swap x
+
+undefinedAt :: SrcSpan -> LHsExpr GhcPs
+undefinedAt at =
+  L
+    (noAnnSrcSpan at)
+    ( HsVar
+        noExtField
+        (L (noAnnSrcSpan at) (mkRdrQual (mkModuleName "Prelude") (mkVarOcc "undefined")))
+    )
+
+unitAt :: SrcSpan -> LHsType GhcPs
+unitAt at =
+  L (noAnnSrcSpan at) (HsTyVar noAnn NotPromoted (L (noAnnSrcSpan at) unit))
+  where
+    unit = getRdrName unitTyCon
+
+-- | Whether a declaration is a bare line that is a use, as in
+-- "Macrame.Internal.Uses". Such a line has no stand-in: it is dropped.
+isUseLine :: LHsDecl GhcPs -> Bool
+isUseLine d = case d of
+  L _ (SpliceD _ (SpliceDecl _ (L _ (HsUntypedSpliceExpr _ e)) BareSplice))
+    | Just _ <- exprUse (stripPar e) -> True
+  _ -> False

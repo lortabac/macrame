@@ -1,0 +1,4 @@
+SuspendedKeepsOthers.hs:10:1: error:
+    [Macrame] A clause of 'ok' has 0 patterns, but its signature has 1 parameter
+      SuspendedKeepsOthers.hs:9:1: signature
+      SuspendedKeepsOthers.hs:10:1: clause
