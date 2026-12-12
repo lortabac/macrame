@@ -1,0 +1,42 @@
+SortVariableClauses.hs:19:14: error:
+    [Macrame] Wrong sort for 'x'
+        expected: Expr, Var, Con or Str
+        found:    'x', a variable of sort a
+
+SortVariableClauses.hs:22:26: error:
+    [Macrame] Wrong sort in the first argument of 'swap'
+        expected: (Expr, Expr)
+        found:    'x', a variable of sort a
+
+SortVariableClauses.hs:25:18: error:
+    [Macrame] Wrong sort in the body of a clause of 'm3'
+        expected: a
+        found:    '1', an expression
+
+SortVariableClauses.hs:28:21: error:
+    [Macrame] Wrong sort for 'x'
+        expected: Macro (...)
+        found:    'x', a variable of sort Expr
+
+SortVariableClauses.hs:31:31: error:
+    [Macrame] Wrong sort in the macro 'swap', passed by name
+        expected: Macro (a -> Expr)
+        found:    'swap', a macro of sort Macro ((Expr, Expr) -> Expr)
+
+SortVariableClauses.hs:34:14: error:
+    [Macrame] Wrong sort in the result of 'same'
+        expected: Expr, Var, Con or Str
+        found:    'expand same x', a use of sort a
+
+SortVariableClauses.hs:37:14: error:
+    [Macrame] 'k' takes 1 argument, but is given 2
+
+SortVariableClauses.hs:40:33: error:
+    [Macrame] Wrong sort in the second argument of 'applyTo'
+        expected: Macro (c -> b)
+        found:    'y', a variable of sort d
+
+SortVariableClauses.hs:43:14: error:
+    [Macrame] Wrong sort in the result of 'same'
+        expected: [Expr]
+        found:    'expand same x', a use of sort a

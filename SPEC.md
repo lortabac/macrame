@@ -587,9 +587,10 @@ component of a tuple. The rest of the arguments is then checked
 against the variable. At a position whose sort is a bare variable, an
 identifier determines nothing: it could be a `Var`, a `Con`, an
 `Expr`, a `Ty` or the name of a macro, and is read against the sort
-that the other terms determine. A sort variable that nothing
-determines is an error (`AmbiguousSort`), and so is a variable that
-would be `Decls` (`SortMismatch`).
+that the other terms determine. When several terms determine a
+variable, the first one does, and the others are checked against it.
+A sort variable that nothing determines is an error (`AmbiguousSort`),
+and so is a variable that would be `Decls` (`SortMismatch`).
 
 A macro that is passed by name has a signature without sort
 variables, which must be equal to the sort of the parameter once the

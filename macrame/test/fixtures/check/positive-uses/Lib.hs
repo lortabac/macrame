@@ -48,3 +48,9 @@ enum :: Macro (Con -> [Con] -> Decls)
 macro enum _c _cs = [d| |]
 tagged :: Macro (Expr -> Expr)
 macro tagged x = x
+applyPoly :: Macro (a -> Macro (a -> b) -> b)
+macro applyPoly x k = expand k x
+samePoly :: Macro (a -> a)
+macro samePoly x = x
+pairPoly :: Macro (a -> (a, a))
+macro pairPoly x = (x, x)

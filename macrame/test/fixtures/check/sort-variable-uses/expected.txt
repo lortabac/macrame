@@ -1,0 +1,33 @@
+SortVariableUses.hs:23:21: error:
+    [Macrame] Wrong sort in the first argument of 'applyTo'
+        expected: (Expr, Expr)
+        found:    '[1]', an expression
+
+SortVariableUses.hs:25:23: error:
+    [Macrame] The macro 'same' has sort variables, so it cannot be passed by name
+
+SortVariableUses.hs:27:25: error:
+    [Macrame] 'counter' returns Decls, but the sort variable 'b' of 'applyTo' cannot be Decls
+
+SortVariableUses.hs:29:19: error:
+    [Macrame] 'expand counter foo' returns Decls, but the sort variable 'a' of 'same' cannot be Decls
+
+SortVariableUses.hs:31:6: error:
+    [Macrame] Wrong sort in the result of 'applyTo'
+        expected: Expr, Var, Con or Str
+        found:    'expand applyTo 1 toTy', a use of sort Ty
+
+SortVariableUses.hs:42:23: error:
+    [Macrame] Wrong sort in the macro 'toPair', passed by name
+        expected: Macro (a -> b)
+        found:    'toPair', a macro of sort Macro (Expr -> Expr -> Expr)
+
+SortVariableUses.hs:44:20: error:
+    [Macrame] Wrong sort in the result of 'answer'
+        expected: [a]
+        found:    'expand answer', a use of sort Expr
+
+SortVariableUses.hs:52:22: error:
+    [Macrame] Wrong sort in the macro 'swap', passed by name
+        expected: Macro (Expr -> Expr)
+        found:    'swap', a macro of sort Macro ((Expr, Expr) -> Expr)

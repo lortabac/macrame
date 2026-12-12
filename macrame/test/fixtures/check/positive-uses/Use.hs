@@ -74,3 +74,11 @@ r = [d|
   |]
 expand counter limit
 expand enum Color [Red, Green]
+e19 :: (Int, Int)
+e19 = expand applyPoly (1, 2) swap
+e20 :: Int
+e20 = expand samePoly (expand answer)
+e21 :: (Int, Int)
+e21 = expand swap (expand pairPoly (expand answer))
+t11 :: expand applyPoly Int g
+t11 = undefined

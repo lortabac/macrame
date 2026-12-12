@@ -109,3 +109,31 @@ macro both a b = [d|
   |]
 p :: Macro (Macro (Expr -> Expr) -> Expr)
 macro p swap = expand swap 1
+applyPoly :: Macro (a -> Macro (a -> b) -> b)
+macro applyPoly x k = expand k x
+relayPoly :: Macro (a -> Macro (a -> b) -> b)
+macro relayPoly x k = expand applyPoly x k
+samePoly :: Macro (a -> a)
+macro samePoly x = x
+pairPoly :: Macro (a -> (a, a))
+macro pairPoly x = (x, x)
+consPoly :: Macro (a -> [a] -> [a])
+macro consPoly x xs = x : xs
+viaName :: Macro Expr
+macro viaName = expand applyPoly (1, 2) swap
+viaVar :: Macro (Var -> Var)
+macro viaVar v = expand samePoly v
+viaList :: Macro (Expr -> [Expr])
+macro viaList x = expand consPoly x [x, 2]
+viaPart :: Macro (Expr -> (Expr, Expr))
+macro viaPart x = expand pairPoly x
+viaType :: Macro Ty
+macro viaType = expand applyPoly Int g
+callWith :: Macro (Macro (Expr -> Expr) -> Expr)
+macro callWith m = expand m 1
+useMacro :: Macro (a -> Macro (a -> Expr) -> Expr)
+macro useMacro x k = expand k x
+viaMacro :: Macro Expr
+macro viaMacro = expand useMacro f callWith
+inHole :: Macro (Expr -> Expr)
+macro inHole x = expand f (expand samePoly x) + 1

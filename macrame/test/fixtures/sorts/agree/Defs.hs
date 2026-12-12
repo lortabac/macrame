@@ -92,7 +92,7 @@ nestedDecls :: Macro (Macro (Expr -> Decls) -> Decls)
 macro nestedDecls _f = [d| |]
 
 variables :: Macro (a -> Macro (a -> b) -> b)
-macro variables _x _k = 1
+macro variables x k = expand k x
 
 lists :: Macro ([Expr] -> [[Ty]] -> [Expr])
 macro lists _x _y = []
