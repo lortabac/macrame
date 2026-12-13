@@ -148,24 +148,27 @@ itself, after macro names, sorts and tags (section 11).
 - The answer is compared with GHC's after renaming, like every name
   the plugin resolves (`ResolutionMismatch`).
 
-**The declaration comes first.** The rule for segments applies
-(section 11): a name sees the definitions of its own segment and of
-the earlier ones, and every top-level splice ends a segment, a use of
-a declaration macro as a top-level line included. So the type must be
-declared above the line that uses it:
+**Order.** The use and the declaration can come in any order, as for
+any use (section 4):
 
 ```haskell
-data User = User { userName :: Text }
-expand jsonFor User             -- fine
-
-expand jsonFor Account          -- UnknownType
+expand jsonFor Account          -- fine
 data Account = Account { accountId :: Int }
 ```
 
-A use in an expression or in a type fails the same way if a top-level
-use line stands between it and a declaration further down. A built
-name takes the segment of its outermost use. Other uses do not depend
-on order (section 4); this one does.
+Only a Template Haskell splice divides the module, as it does for GHC
+(section 11): a use written before a top-level `$(…)` does not see a
+type declared after it. GHC would reject the generated code there
+anyway. A built name takes the segment of its outermost use.
+
+This relies on one point that is still to settle. A use of a
+declaration macro as a top-level line parses as a splice, and the
+code cuts a segment there today. Once such a line is expanded, GHC
+sees no splice, so the line must stop dividing the module, as the
+plan of the resolver already says. Section 11 says that a name inside
+such a line "belongs to the segment before the splice", which reads
+the other way and has to be reworded. Tags are concerned in the same
+way.
 
 The name can reach `descOf` in several ways:
 
@@ -321,12 +324,13 @@ consumers that exist by then.
   to `Field` and `Constr`, where `Macrame` "provides two
   definitions"; "when errors are reported" gets the cases of
   section 6 above.
-- **Section 4**: "uses do not depend on order" gets its exception.
 - **Section 9**: "a description is always written by hand" and "the
   specification fixes no shapes besides `Field` and `Constr`" no
   longer hold.
 - **Section 11**: the type name as a fourth kind of name that the
-  plugin resolves.
+  plugin resolves. The sentence about a name inside a use of a
+  declaration macro as a top-level line is reworded: such a line does
+  not divide the module (section 4 above).
 - **Section 12**: the errors of section 6 above. They are reported
   with a chain in some cases and without one in others, which no
   table has today. The row of `UnknownMacro` says "a value without
