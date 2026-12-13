@@ -147,7 +147,14 @@ import Macrame.Internal.Resolve
     uniqueNames,
   )
 import Macrame.Internal.Scan (Owned (..))
-import Macrame.Internal.Scope (Entity (..), Resolution (..), Scope, staged)
+import Macrame.Internal.Scope
+  ( Entity (..),
+    ImportSpec (..),
+    Resolution (..),
+    Scope,
+    importScope,
+    staged,
+  )
 import Macrame.Internal.Sort
   ( Leaf (..),
     MacroSort (..),
@@ -1018,6 +1025,10 @@ data SuspendedMacro = SuspendedMacro {name :: OccName, blockers :: NonEmpty Bloc
 data Reading = Reading
   { -- | One scope per segment.
     scopes :: NonEmpty Scope,
+    -- | The same, without the @{-# SOURCE #-}@ imports.
+    batchScopes :: NonEmpty Scope,
+    -- | What the @{-# SOURCE #-}@ imports bring.
+    sourceScope :: Scope,
     known :: Known,
     macros :: Macros,
     -- | The errors found while reading, each about one macro.
@@ -1047,7 +1058,9 @@ data Outcome
 readModule :: HscEnv -> ModSummary -> HsModule GhcPs -> Collection -> Split -> IO Reading
 readModule env ms m collection split = do
   imports <- loadImports env ms m
-  let scopes = staged ms.ms_mod split.parts imports
+  let batchScopes = staged ms.ms_mod split.parts [i | i <- imports, not i.source]
+      sourceScope = importScope [i | i <- imports, i.source]
+      scopes = fmap (<> sourceScope) batchScopes
       res n = resolveAt scopes (segmentOf split.splices (getLocA n)) n
       here = ms.ms_mod
       signed =
@@ -1069,6 +1082,8 @@ readModule env ms m collection split = do
   pure
     Reading
       { scopes,
+        batchScopes,
+        sourceScope,
         known,
         macros =
           Macros

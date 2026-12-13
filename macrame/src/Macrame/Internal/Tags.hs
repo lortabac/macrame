@@ -8,17 +8,25 @@ module Macrame.Internal.Tags
     TagTable (..),
     tagContext,
     newTagTable,
+    recordResolved,
+    learned,
+    fetched,
+    typeModules,
     tagLookup,
     constructorLookup,
+    tagLookupWith,
+    constructorLookupWith,
     tagAnchor,
     shapesOf,
   )
 where
 
-import Data.IORef (IORef, modifyIORef', newIORef, readIORef, writeIORef)
+import Data.IORef (IORef, modifyIORef', newIORef, readIORef)
 import Data.List.NonEmpty (NonEmpty)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
+import Data.Set (Set)
+import Data.Set qualified as Set
 import GHC.Core.ConLike (ConLike (..))
 import GHC.Core.DataCon (dataConTyCon)
 import GHC.Core.TyCon (isFamInstTyCon)
@@ -90,6 +98,10 @@ data TagContext = TagContext
     -- | The module being compiled.
     here :: Module,
     scopes :: NonEmpty Scope,
+    -- | The scopes without the @{-# SOURCE #-}@ imports.
+    batchScopes :: NonEmpty Scope,
+    -- | What the @{-# SOURCE #-}@ imports bring.
+    sourceScope :: Scope,
     -- | The spans of the top-level splices.
     splices :: [RealSrcSpan],
     decls :: [LHsDecl GhcPs],
@@ -102,7 +114,11 @@ data TagTable = TagTable
   { -- | Grows as tag types are looked up.
     known :: Known,
     -- | Every tag resolved, last first.
-    resolved :: [Resolved]
+    resolved :: [Resolved],
+    -- | Every module whose macro table was fetched.
+    tables :: Set Module,
+    -- | Every module whose constructors or types a tag lookup used.
+    typed :: Set Module
   }
 
 -- | The context of a module, for the lookups.
@@ -112,6 +128,8 @@ tagContext env ms reading split decls =
     { env,
       here = ms.ms_mod,
       scopes = reading.scopes,
+      batchScopes = reading.batchScopes,
+      sourceScope = reading.sourceScope,
       splices = split.splices,
       decls,
       origins = constructorOrigins decls
@@ -119,16 +137,70 @@ tagContext env ms reading split decls =
 
 -- | A table that starts with what reading the signatures learned.
 newTagTable :: Reading -> IO (IORef TagTable)
-newTagTable reading = newIORef TagTable {known = reading.known, resolved = []}
+newTagTable reading =
+  newIORef
+    TagTable {known = reading.known, resolved = [], tables = Set.empty, typed = Set.empty}
+
+-- | Add a name resolved, to compare with GHC.
+recordResolved :: IORef TagTable -> Resolved -> IO ()
+recordResolved ref r = modifyIORef' ref $ \t ->
+  TagTable
+    { known = t.known,
+      resolved = r : t.resolved,
+      tables = t.tables,
+      typed = t.typed
+    }
+
+-- | Replace what the reader knows.
+learned :: IORef TagTable -> Known -> IO ()
+learned ref k = modifyIORef' ref $ \t ->
+  TagTable {known = k, resolved = t.resolved, tables = t.tables, typed = t.typed}
+
+-- | Add a module whose macro table was fetched.
+fetched :: IORef TagTable -> Module -> IO ()
+fetched ref m = modifyIORef' ref $ \t ->
+  TagTable
+    { known = t.known,
+      resolved = t.resolved,
+      tables = Set.insert m t.tables,
+      typed = t.typed
+    }
+
+-- | Add modules whose constructors or types a tag lookup used.
+usedTypesOf :: IORef TagTable -> [Module] -> IO ()
+usedTypesOf ref ms = modifyIORef' ref $ \t ->
+  TagTable
+    { known = t.known,
+      resolved = t.resolved,
+      tables = t.tables,
+      typed = Set.union (Set.fromList ms) t.typed
+    }
+
+-- | Every module whose constructors or types the lookups used: the
+-- tags looked up, and every type met while reading shapes and sorts.
+typeModules :: TagTable -> Set Module
+typeModules t = t.typed <> Set.map (.home) (Map.keysSet t.known.declared)
 
 -- | Look up a tag, written in the data namespace, in the scope of a
 -- segment. See Note [Tags].
 tagLookup :: TagContext -> IORef TagTable -> Segment -> LocatedN RdrName -> IO TagLookup
-tagLookup cx ref seg n = do
-  found <- constructorLookup cx ref seg n
-  case found of
-    IsTag c t -> shaped cx ref n c t
-    other -> pure other
+tagLookup cx ref seg n = constructorLookup cx ref seg n >>= tagFrom cx ref n
+
+-- | Look up a tag with the resolver given, which records nothing. For
+-- clauses of another module, whose names were resolved there.
+tagLookupWith ::
+  TagContext ->
+  IORef TagTable ->
+  (LocatedN RdrName -> Resolution) ->
+  LocatedN RdrName ->
+  IO TagLookup
+tagLookupWith cx ref res n = constructorLookupWith cx ref res n >>= tagFrom cx ref n
+
+-- | Steps 3 and 4 of looking up a tag, after its constructor.
+tagFrom :: TagContext -> IORef TagTable -> LocatedN RdrName -> TagLookup -> IO TagLookup
+tagFrom cx ref n found = case found of
+  IsTag c t -> shaped cx ref n c t
+  other -> pure other
 
 -- | Steps 1 and 2 of looking up a tag: the constructor and its type,
 -- which is not read as a shape. See Note [Tags].
@@ -136,11 +208,29 @@ constructorLookup ::
   TagContext -> IORef TagTable -> Segment -> LocatedN RdrName -> IO TagLookup
 constructorLookup cx ref seg n = do
   let r = resolveAt cx.scopes seg n
-  modifyIORef' ref (\t -> TagTable {known = t.known, resolved = r : t.resolved})
-  case r.found of
-    NotInScope -> pure (TagRejected TagNotFound)
-    Ambiguous e es -> pure (TagAmbiguous e es)
-    Found c -> either id (IsTag c) <$> typeOf cx c
+  recordResolved ref r
+  constructorFrom cx ref r.found
+
+-- | 'constructorLookup' with the resolver given, which records
+-- nothing.
+constructorLookupWith ::
+  TagContext ->
+  IORef TagTable ->
+  (LocatedN RdrName -> Resolution) ->
+  LocatedN RdrName ->
+  IO TagLookup
+constructorLookupWith cx ref res n = constructorFrom cx ref (res n)
+
+-- | Step 2 of looking up a tag, once it is resolved. The modules of the
+-- constructor and its type go to the table.
+constructorFrom :: TagContext -> IORef TagTable -> Resolution -> IO TagLookup
+constructorFrom cx ref found = case found of
+  NotInScope -> pure (TagRejected TagNotFound)
+  Ambiguous e es -> pure (TagAmbiguous e es)
+  Found c -> do
+    t <- typeOf cx c
+    usedTypesOf ref (c.home : [e.home | Right e <- [t]])
+    pure (either id (IsTag c) t)
 
 -- | Resolve a name where it is written.
 resolve :: TagContext -> LocatedN RdrName -> Resolved
@@ -170,7 +260,7 @@ shaped ::
 shaped cx ref n c t = do
   table <- readIORef ref
   known <- learn table.known
-  writeIORef ref TagTable {known, resolved = table.resolved}
+  learned ref known
   pure $ case Map.lookup t known.declared of
     Just (DataType _) -> judge known
     Just SourceOnly -> judge known

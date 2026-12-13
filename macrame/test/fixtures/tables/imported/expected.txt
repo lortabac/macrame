@@ -1,0 +1,56 @@
+==================== Macrame: expansion of Lib ====================
+
+module Lib (
+        Meta(..), Desc(..), swap, allOf, double, dup, applyTo, pairOf,
+        check, describe
+    ) where
+import Macrame ( Con, Expr, Macro, Ty )
+data Meta = Opt
+data Desc = Desc Con Expr
+swap :: Macro ((Expr, Expr) -> Expr)
+swap = Macro
+allOf :: Macro ([Expr] -> Expr)
+allOf = Macro
+double :: Macro (Expr -> Expr)
+double = Macro
+dup :: Macro (Expr -> Expr)
+dup = Macro
+applyTo :: Macro (Expr -> Macro (Expr -> Expr) -> Expr)
+applyTo = Macro
+pairOf :: Macro (Ty -> Ty)
+pairOf = Macro
+check :: Macro (Expr -> Expr)
+check = Macro
+describe :: Macro (Desc -> Expr)
+describe = Macro
+==================== Macrame: expansion of Use ====================
+
+module Use where
+import Lib
+import qualified Lib as L
+import Macrame ( Expr, Macro )
+a :: (Char, Int)
+a = ('c', (1 :: Int))
+p, q :: Bool
+p = True
+q = 1 < (2 :: Int)
+b :: Bool
+b = (p && (q && True))
+x :: Int
+x = 3
+c :: Int
+c = ((x + x) + (x + x))
+t :: (Int, Int)
+t = (1, 2)
+m :: Bool
+m = True
+d :: Maybe Int
+d = (Just 1)
+mine :: Macro (Expr -> Expr)
+mine = Macro
+y :: (Int, Int)
+y = (1, 1)
+viaName :: Macro (Expr -> Expr)
+viaName = Macro
+z :: Int
+z = (2 + 2)

@@ -20,6 +20,8 @@ import GHC.Types.SourceFile (HscSource)
 import GHC.Types.SrcLoc (RealSrcSpan)
 import GHC.Unit.Module (Module)
 import Macrame.Internal.Resolve (Resolved, Segment (..))
+import Macrame.Internal.Scope (Entity)
+import Macrame.Internal.Table (Stored)
 import System.IO.Unsafe (unsafePerformIO)
 
 {- Note [State between hooks]
@@ -31,11 +33,14 @@ by module and source kind, as GHC keys modules (a boot file and its
 module share a Module). The IORef is changed atomically, for -j.
 
 parsedResultAction writes the key every time it runs: a new entry or a
-delete, on every path (parse errors, bad options, plugin errors,
-nothing to check). So an entry left by an earlier compile of the same
-module in the same process (a module that stopped before renaming, a
-test runner that compiles many modules of the same name, a GHCi
-reload) is never checked against another module's environment.
+delete, on every path (parse errors, bad options, plugin errors). So
+an entry left by an earlier compile of the same module in the same
+process (a module that stopped before renaming, a test runner that
+compiles many modules of the same name, a GHCi reload) is never
+checked against another module's environment.
+
+Every module that parses with no error leaves an entry, even with
+nothing to check: it carries the macro table to the typechecker hook.
 
 Entries hold no options: the later hooks parse their option list
 again.
@@ -55,7 +60,16 @@ data Pending = Pending
     -- | Names not yet compared with GHC.
     resolved :: [Resolved],
     -- | The last segment a group compared, if any.
-    compared :: Maybe Segment
+    compared :: Maybe Segment,
+    -- | This module's macro table, written to the interface. Every
+    -- module gets one.
+    table :: Stored,
+    -- | Names of this module to keep alive. See Note [Kept names] in
+    -- "Macrame.Internal.Plugin".
+    keep :: [Entity],
+    -- | Files the expansions depend on. See
+    -- Note [Table dependencies] in "Macrame.Internal.Plugin".
+    dependencies :: [FilePath]
   }
 
 store :: IORef (Map Key Pending)

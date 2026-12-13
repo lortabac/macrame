@@ -1,6 +1,12 @@
-module Main (main, answer, double, swap, allOf) where
+{-# OPTIONS_GHC -Wno-unused-imports #-}
+
+-- The imports are used only by macros; marking them used is the
+-- warnings bookkeeping task (T22).
+module Main (main, answer, double) where
 
 import Control.Monad (unless)
+import Examples.Lib (allOf, pub)
+import Examples.Shapes (swap)
 import Macrame (Expr, Macro)
 import System.Exit (exitFailure)
 
@@ -11,6 +17,7 @@ main = do
         expand swap (1 :: Int, 'c') == ('c', 1)
           && expand allOf [True, 1 < (2 :: Int)]
           && expand double (expand answer) == (84 :: Int)
+          && expand pub 40 == (42 :: Int)
   unless ok exitFailure
 
 -- | The answer.
@@ -22,14 +29,3 @@ macro answer = 42
 double :: Macro (Expr -> Expr)
 
 macro double x = x + x
-
--- | The two parts, the other way round.
-swap :: Macro ((Expr, Expr) -> Expr)
-
-macro swap (a, b) = (b, a)
-
--- | Whether every element holds.
-allOf :: Macro ([Expr] -> Expr)
-
-macro allOf [] = True
-macro allOf (x : xs) = x && expand allOf xs

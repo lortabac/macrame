@@ -30,6 +30,7 @@ library
     Macrame.Internal.Diagnostic
     Macrame.Internal.Expand
     Macrame.Internal.Heads
+    Macrame.Internal.Load
     Macrame.Internal.Lookup
     Macrame.Internal.Match
     Macrame.Internal.Options
@@ -46,6 +47,7 @@ library
     Macrame.Internal.Sorts
     Macrame.Internal.Stub
     Macrame.Internal.Suspend
+    Macrame.Internal.Table
     Macrame.Internal.Tags
     Macrame.Internal.Term
     Macrame.Internal.Uses
@@ -77,6 +79,7 @@ test-suite spec
     Spec.Samples
     Spec.Session
     Spec.Suspend
+    Spec.Table
     Spec.Term
     Spec.Test
     Spec.Unit
@@ -96,6 +99,8 @@ test-suite examples
   main-is:        Main.hs
   other-modules:
     Examples.FirstSplice
+    Examples.Lib
+    Examples.Shapes
     Examples.Sorts
     Examples.Splices
 

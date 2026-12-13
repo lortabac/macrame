@@ -2,6 +2,7 @@
 module Spec.Fixture
   ( -- * Types
     Fixture (..),
+    Stages (..),
 
     -- * Operations
     discover,
@@ -10,7 +11,7 @@ module Spec.Fixture
 where
 
 import Control.Monad (filterM, forM)
-import Data.List (sort)
+import Data.List (dropWhileEnd, sort)
 import System.Directory
   ( doesDirectoryExist,
     doesFileExist,
@@ -32,6 +33,14 @@ A fixture is a directory test/fixtures/<area>/<case>/ with:
   injects the plugin itself. It rejects the flag in opts, but can't see
   the pragma, and the plugin would run twice. Flags that make GHC warn
   (deprecated ones, say) fail the fixture.
+- first (optional): module paths, separated by spaces. The first line
+  lists the modules of a first session, together. The others go to a
+  second session that reads their interface files: see
+  Note [Staged sessions] in "Spec.Session". It compiles one module at
+  a time, in the order of the second line, if there is one: list them
+  in dependency order. With no second line, the others are compiled in
+  sorted order. The two lines must list every module once; a first
+  file that doesn't fit fails the fixture.
 - expected.txt: the golden. The diagnostics GHC reports, then the
   other output (the expansion dump), with a blank line between them.
   Empty means nothing was reported, warnings included.
@@ -55,9 +64,38 @@ data Fixture = Fixture
     modules :: [FilePath],
     -- | Words of the opts file.
     flags :: [String],
+    -- | How the modules are compiled: from the first file.
+    stages :: Stages,
     -- | The golden file to compare with. See Note [Fixture layout].
     golden :: FilePath
   }
+
+-- | How a fixture's modules are compiled. See Note [Fixture layout].
+data Stages
+  = -- | All together, in one session.
+    OneSession
+  | -- | In two sessions: the first modules together, then the others
+    -- one at a time, in order.
+    TwoSessions [FilePath] [FilePath]
+  | -- | The first file is wrong: why.
+    BadStages String
+
+-- | The stages a first file gives, for some modules. With no first
+-- file, one session.
+stagesOf :: [FilePath] -> Maybe String -> Stages
+stagesOf ms file = case dropWhileEnd null . map words . lines <$> file of
+  Nothing -> OneSession
+  Just ([] : _) -> BadStages "first: the first line is empty"
+  Just [one]
+    | all (`elem` ms) one, not (null rest) -> TwoSessions one rest
+    | otherwise ->
+        BadStages "first: the first line must list some of the modules, not all"
+    where
+      rest = [m | m <- ms, m `notElem` one]
+  Just [one, two]
+    | sort (one ++ two) == ms -> TwoSessions one two
+    | otherwise -> BadStages "first: the two lines must list every module once"
+  Just _ -> BadStages "first: needs one or two lines, none of them empty"
 
 -- | All fixtures under a root, sorted by name.
 discover ::
@@ -81,6 +119,9 @@ loadFixture major root n = do
   let optsFile = d </> "opts"
   hasOpts <- doesFileExist optsFile
   fs <- if hasOpts then words <$> readFile optsFile else pure []
+  let firstFile = d </> "first"
+  hasFirst <- doesFileExist firstFile
+  firstText <- if hasFirst then Just <$> readFile firstFile else pure Nothing
   let override = d </> ("expected." ++ major ++ ".txt")
   hasOverride <- doesFileExist override
   pure
@@ -89,6 +130,7 @@ loadFixture major root n = do
         dir = d,
         modules = ms,
         flags = fs,
+        stages = stagesOf ms firstText,
         golden = if hasOverride then override else d </> "expected.txt"
       }
 

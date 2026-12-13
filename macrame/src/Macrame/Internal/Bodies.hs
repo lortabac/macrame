@@ -5,6 +5,7 @@ module Macrame.Internal.Bodies
     MacroBody (..),
     ReadBodies (..),
     readBodies,
+    clauseTable,
 
     -- * Internal
 
@@ -14,19 +15,16 @@ module Macrame.Internal.Bodies
   )
 where
 
-import Data.Data (Data, gmapQ)
 import Data.Foldable (toList)
 import Data.IORef (IORef, modifyIORef', newIORef, readIORef)
 import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
-import Data.Maybe (isJust)
+import Data.List.NonEmpty qualified as NonEmpty
+import Data.Map.Strict qualified as Map
 import Data.Set (Set)
-import Data.Typeable (cast)
 import GHC.Data.StringBuffer (len, lexemeToString)
-import GHC.Hs (eqEmptyLocalBinds)
-import GHC.Parser.Annotation (LocatedN)
 import GHC.Types.Name.Occurrence (OccName)
-import GHC.Types.Name.Reader (RdrName, mkRdrUnqual)
-import GHC.Types.SrcLoc (unLoc)
+import GHC.Types.Name.Reader (mkRdrUnqual)
+import GHC.Unit.Module (Module)
 import GHC.Unit.Module.ModSummary (ModSummary (..))
 import GHC.Utils.Outputable (text)
 import Macrame.Internal.Check (Env (..), checkBody)
@@ -36,10 +34,11 @@ import Macrame.Internal.Clause
     Equation (..),
     Group,
     Signature (..),
-    loopWordOf,
+    readable,
     snippet,
   )
 import Macrame.Internal.Diagnostic (Shown (..))
+import Macrame.Internal.Expand (Clause (..), Clauses (..), Table)
 import Macrame.Internal.Heads (MacroHeads (..), ReadHeads (..))
 import Macrame.Internal.Lookup (localMacroName, macroLookup)
 import Macrame.Internal.Pattern (Head (..), Lookups (..), Variable (..))
@@ -52,6 +51,7 @@ import Macrame.Internal.Reader
   )
 import Macrame.Internal.Resolve (segmentOf)
 import Macrame.Internal.Scan (Owned (..))
+import Macrame.Internal.Scope (Entity (..), toGlobal)
 import Macrame.Internal.Signature
   ( Blocker,
     Macros,
@@ -60,7 +60,7 @@ import Macrame.Internal.Signature
     Verdict (..),
     readShape,
   )
-import Macrame.Internal.Sort (MacroSort (..))
+import Macrame.Internal.Sort (MacroSort (..), Result (..))
 import Macrame.Internal.Suspend (Edge (..))
 import Macrame.Internal.Tags
   ( TagContext (..),
@@ -69,7 +69,7 @@ import Macrame.Internal.Tags
     tagAnchor,
     tagLookup,
   )
-import Macrame.Internal.Term (Sorted, WrittenAs (..), noSyntaxInside)
+import Macrame.Internal.Term (Sorted (..), WrittenAs (..))
 import Macrame.Internal.Walk (Owner (..))
 
 -- | A macro whose bodies all read and check.
@@ -183,8 +183,7 @@ readBodies cx ref ms macros groups held scanned heads = do
           macro = mkRdrUnqual name
           owned d = Owned {owner = InClausesOf name, diagnostic = d}
           equation eq hd
-            | hasLoopWord eq.body = pure Skipped
-            | not (eqEmptyLocalBinds eq.binds) = pure Skipped
+            | not (readable eq) = pure Skipped
             | otherwise = do
                 found <- newIORef []
                 let vars = fmap (.sort) hd.variables
@@ -236,19 +235,16 @@ writing b = case b of
   TyBody _ _ -> AsType
   _ -> AsExpression
 
--- | Whether a body has a loop word anywhere.
-hasLoopWord :: Body -> Bool
-hasLoopWord b = case b of
-  ExprBody e -> any isLoopWord (names e)
-  TyBody _ t -> any isLoopWord (names t)
-  DeclsBody _ ds -> any isLoopWord (names ds)
+-- | The table of a module's macros. Only macros that return a term:
+-- declaration macros can't be expanded yet.
+clauseTable :: Module -> [MacroBody] -> Table
+clauseTable here bodies =
+  Map.fromList
+    [ (e, Clauses {macro = toGlobal e, clauses = NonEmpty.zipWith clause hs b.bodies})
+    | b <- bodies,
+      Returns _ <- [b.heads.macro.sort.result],
+      let e = Entity here b.heads.macro.definition.name
+          hs = b.heads.heads
+    ]
   where
-    isLoopWord n = isJust (loopWordOf (unLoc n))
-
--- | Every name inside.
-names :: (Data a) => a -> [LocatedN RdrName]
-names x = case cast x of
-  Just n -> [n]
-  Nothing
-    | noSyntaxInside x -> []
-    | otherwise -> concat (gmapQ names x)
+    clause h s = Clause {patterns = h.patterns, body = s.term}

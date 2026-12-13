@@ -1,0 +1,24 @@
+==================== Macrame: expansion of A ====================
+
+module A (
+        swap
+    ) where
+import Macrame ( Expr, Macro )
+swap :: Macro ((Expr, Expr) -> Expr)
+swap = Macro
+==================== Macrame: expansion of B ====================
+
+module B (
+        swap, other
+    ) where
+import A ( swap )
+other :: Int
+other = 1
+==================== Macrame: expansion of C ====================
+
+module C (
+        c
+    ) where
+import B ( swap )
+c :: (Char, Int)
+c = ('c', (1 :: Int))

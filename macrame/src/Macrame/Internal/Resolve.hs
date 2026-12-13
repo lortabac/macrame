@@ -86,7 +86,7 @@ import GHC.Types.SrcLoc
   )
 import GHC.Unit.Finder (findImportedModule)
 import GHC.Unit.Finder qualified as Finder
-import GHC.Unit.Module (ModuleName, moduleName)
+import GHC.Unit.Module (IsBootInterface (..), ModuleName, moduleName)
 import GHC.Unit.Module.ModIface (mi_exports)
 import GHC.Unit.Module.ModSummary (ModSummary (..))
 import GHC.Utils.Outputable (text)
@@ -176,7 +176,10 @@ importSpec d ex =
         NotQualified -> True
         _ -> False,
       items = list <$> d.ideclImportList,
-      exports = ex
+      exports = ex,
+      source = case d.ideclSource of
+        IsBoot -> True
+        NotBoot -> False
     }
   where
     list (how, L _ ies) =

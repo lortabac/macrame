@@ -2464,7 +2464,7 @@ marks)**:
 | An imported macro that the module expands, passes by name, or expands in a macro body | `-Wunused-imports`, for the item or for the import | Marks the name of the macro as used. |
 | An imported constructor that the module uses as a tag | `-Wunused-imports` | Marks the constructor as used. |
 | A macro that the module defines, does not export, and uses | `-Wunused-top-binds` | Keeps the name of the macro alive. |
-| A constructor that the module defines, does not export, and uses as a tag, of a shape or of metadata, in a head, a body or an argument | `-Wunused-top-binds`, for the constructor and, if nothing else mentions it, for its type | Keeps the constructor and its type alive **(to confirm; section 15.2)**. |
+| A constructor that the module defines, does not export, and uses as a tag, of a shape or of metadata, in a head, a body or an argument | `-Wunused-top-binds`, for the constructor and, if nothing else mentions it, for its type | Keeps the constructor alive, which covers its type **(verified)**. |
 | An import or a private definition that only macro bodies use | `-Wunused-imports`, `-Wunused-top-binds` | Marks the imported names as used and keeps the module's own names alive **(verified)**. |
 
 Each name is marked on its own, so GHC's warnings stay exact. With
@@ -2617,7 +2617,7 @@ the code of a module, at the use:
 | `MalformedShape` | A `data` or `newtype` declaration named in a signature, or whose constructor is used as a metadata tag, that has record syntax, type parameters, strictness marks, a context, a constructor in GADT syntax or with existential variables, an operator constructor, or a field that is not a sort, or that the module sees only through a `{-# SOURCE #-}` import whose boot file does not declare its constructors (sections 3 and 5). A field of sort `Decls` is a `SortMismatch` instead. Reported at the signature or at the tag. |
 | `QuotationInMacro` | A Template Haskell quotation in a body, other than `[d\| … \|]` or `[t\| … \|]` as the whole body, or in an argument of an `expand`. A name quotation (`'f`, `''T`) is not one. |
 | `MalformedExpand` | `expand`, written where an expression or a type goes, not applied to a name. |
-| `UnknownMacro` | A name written where the name of a macro is required, after `expand` or at a position of sort `Macro (…)`, is not the name of a macro: it is not in scope, or it is a value without `macro` clauses, a value of type `Macro …` included (section 3). |
+| `UnknownMacro` | A name written where the name of a macro is required, after `expand` or at a position of sort `Macro (…)`, is not the name of a macro: it is not in scope, or it is a value without `macro` clauses, a value of type `Macro …` included (section 3); or it is a macro that reaches the module only through a `{-# SOURCE #-}` import (section 11), or a macro whose module has no macro table because it was compiled without the plugin or without code generation (section 14). Each case has its own message. |
 | `AmbiguousMacro` | A name written where the name of a macro is required, after `expand` or at a position of sort `Macro (…)`, refers to two different values at the top level of its module. |
 | `WrongNumberOfArguments` | A use whose number of arguments is not the macro's arity. |
 | `SortMismatch` | A term that does not have the sort required of it: an argument, a body, a part of a structure, a hole in code, the list of a generator or of a `spread`, an operand of a name expression; a macro passed by name whose signature is not the one required, or has sort variables; a pattern that the sort of its position does not allow; a tag applied to the wrong number of fields; a use whose result sort its place does not accept; a body whose kind does not fit the result sort; the two positions of a repeated variable with different sorts; `Decls` anywhere but as the result of a signature, or as the value of a sort variable. |
@@ -2822,8 +2822,11 @@ import leads to is rejected on 9.10.3 and 9.12 and was accepted by
    ordinary names of the module's own macro clauses (below).
 4. `typeCheckResultAction` stores the module's macro table as a module
    annotation, which GHC writes to the interface file. No code runs to
-   produce it **(to confirm: the spike has no record of this;
-   section 15.2)**.
+   produce it. Settled: the annotation's value is the serialised table,
+   built by the plugin; GHC evaluates nothing, unlike an `ANN` pragma.
+   Every module the plugin compiles stores a table, empty when it
+   defines no macro, so a module with no table was compiled without the
+   plugin or without code generation (below).
 
 **Macro tables.** The table of a module holds the clauses of all its
 macros, exported or not, since an exported macro can expand an
@@ -2884,34 +2887,41 @@ modules of the same package, and from the `.hi` file otherwise
 environment; reading the annotation field of an already loaded external
 interface makes GHC panic **(verified)**.
 
-**Recompilation.** The plugin declares itself pure, so that unchanged
-modules need not be recompiled; that nothing is in fact recompiled
-when nothing changed is still to confirm (below). A module that uses
-macros of module `A` registers `A`'s interface file as a dependency;
-without this
-it is not recompiled when a macro body changes **(verified: correct
-with the dependency; to confirm: stale without it, since the spike has
-no switch that leaves it out; section 15.2)**. A module that GHCi interprets has no
-interface file, and registering a file that does not exist makes the
-load fail **(verified)**. In that case the dependency is on `A`'s
-source file, and on the source files of the modules of the same
-package whose tables are read without being imported, since no
-interface file carries their changes up the chain of imports
-**(verified: in GHCi, after editing a helper macro two imports away,
-`:reload` recompiles the using module, which sees the new clause)**.
-The interface-file scheme is coarse: any change to `A`'s interface
-recompiles the modules that use its macros. A finer scheme, such as a
-dependency on a hash of the macro table alone, is left to the
-implementation. With names resolved in the defining module, an
-expansion can read the table of a module that the using module does not
-import, and must be redone when that table changes. The coarse scheme
-already ensures this: the interface of each module on the chain of
-imports records the interface file it depends on, so a change travels
-up the chain **(verified: after editing a helper macro two imports
-away, the using modules are recompiled and see the new clause; to
-confirm: with no change, nothing is recompiled; section 15.2)**. A finer scheme has to provide it
-explicitly, for example by storing in each table a fingerprint of the
-tables it refers to, as the spike does.
+A module compiled without code generation (`-fno-code`, which is how
+HLS and `cabal repl --repl-options=-fno-code` work) has no table: on
+that path GHC drops module annotations with the rest of the module's
+details, in memory and in an interface written with
+`-fwrite-interface`. Its macros cannot be used from other modules; a
+use reports that the module has no macro table (section 12). The
+defining module must be compiled with code generation **(verified on
+9.10.3, 9.12.2, 9.12.4 and 9.14.1)**.
+
+**Recompilation.** The plugin asks GHC to recompile a module when its
+options change and otherwise leaves the decision to GHC, so that
+unchanged modules are not recompiled **(verified: a second build
+compiles nothing)**. A module that uses macros of module `A` registers
+`A`'s interface file and `A`'s source file as dependencies, each if it
+exists; without this it is not recompiled when a macro body changes,
+because a module's annotations do not take part in the hash GHC
+compares for an import **(verified both ways: with the dependency the
+user is recompiled and sees the new clause; without it, it is
+stale)**. The interface file alone is not enough: a module that GHCi
+or `-fbyte-code` interprets is recompiled from its source without
+rewriting its interface file, and a module that GHCi interprets may
+have no interface file at all; registering a file that does not exist
+makes the load fail **(verified)**. With both registered, an edit of
+the source recompiles the user in every mode **(verified in a batch
+build, and after switching to bytecode)**. The scheme is coarse: any
+change to `A`'s interface recompiles the modules that use its macros.
+A finer scheme, such as a dependency on a hash of the macro table
+alone, is left to the implementation. With names resolved in the
+defining module, an expansion can read the table of a module that the
+using module does not import, and must be redone when that table
+changes. The user registers the files of every module whose table it
+read, those it does not import included, so a change two imports away
+recompiles it directly, whether or not the modules in between are
+rewritten **(verified with two users of a chain of three modules, in a
+batch build and under bytecode)**.
 
 **Resolving ordinary names.** A name in a body cannot be resolved when
 the body is removed, at parse time. The plugin keeps the names that
@@ -3213,9 +3223,9 @@ open questions; they are listed in section 13.
 
 The mechanisms the plugin relies on have been tried in the two spikes
 (section 14), with the exceptions listed here. Eleven items are
-listed, and items 5 and 9 are settled. Of the nine that remain, the
-first six need an implementation; the last three can be settled with
-the spikes:
+listed; items 5 and 9 are settled, and item 11 is settled except for
+its first and last claims. Of the items that remain, the first six need
+an implementation; the others can be settled with the spikes:
 
 1. **The expansion rules and the sort rules themselves.** Everything
    marked "(verified)" about syntax means that it parses. No macro has
@@ -3264,8 +3274,7 @@ the spikes:
    alive get no "defined but not used" warning. That was tried for
    values and types. The first spike also keeps a constructor alive,
    but one that ordinary code uses, which shows nothing about the
-   warning; nor was it tried whether a type is covered by its
-   constructor or must be kept alive itself.
+   warning. Settled: a type is covered by its constructor.
 9. **A stub whose constructor is not exported.** Settled: the stub
    names the constructor in `Macrame.Internal.Sorts`, which exports
    it (section 14).
@@ -3283,19 +3292,20 @@ the spikes:
     plugin's resolver reports `ResolutionMismatch` before a stand-in
     is compiled, and can tell whether an expansion of the module
     defines the name.
-11. **Five claims to confirm.** Each was stated as verified in an earlier
+11. **Claims to confirm.** Each was stated as verified in an earlier
     revision, but the first spike's README has no record of the test;
     for the last, it records a test between two components of one
-    package only. They are marked "to confirm" where they occur, as are
-    the points of items 8 and 10:
+    package only. Three are settled by the implementation's tests
+    (section 14: the annotation is built as bytes and no code runs;
+    without the dependency on the interface file a using module is
+    stale; with no change nothing is recompiled). Two remain, marked
+    "to confirm" where they occur, as are the points of items 8 and 10:
     - GHC's serialiser for annotations fails on the types of the parsed
       tree (section 14, how a clause is stored);
-    - no code runs to produce the macro table (section 14, pipeline);
-    - without the dependency on the interface file a using module is
-      stale (section 14, recompilation);
-    - with no change nothing is recompiled (section 14, recompilation);
     - data constructors in patterns and classes in constraints resolve
-      at a use in another package (section 11).
+      at a use in another package (section 11). This needs a second
+      package: the task that resolves ordinary names, or the one that
+      adds the macro library package.
 
 ### 15.3 Set aside
 

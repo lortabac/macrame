@@ -7,13 +7,15 @@ import Data.List (isPrefixOf)
 import GHC.Driver.Plugins (Plugin)
 import Macrame (plugin)
 import Spec.Diff (render)
-import Spec.Fixture (Fixture (..), discover, loadFixture)
+import Spec.Fixture (Fixture (..), Stages (..), discover, loadFixture)
 import Spec.Golden (Outcome (..), check)
-import Spec.Plugins (checkOnlyPlugin, definingPlugin, leftoverPlugin)
+import Spec.Plugins (definingPlugin, dropLinesPlugin, leftoverPlugin)
 import Spec.Samples (samplesPlugin)
 import Spec.Session
-  ( SessionError (..),
+  ( Captured,
+    SessionError (..),
     Toolchain (..),
+    compileStaged,
     compileWith,
     findToolchain,
     showSessionError,
@@ -122,6 +124,7 @@ renderingFixture tc root = do
         dir = empty.dir,
         modules = empty.modules,
         flags = empty.flags,
+        stages = OneSession,
         golden = golden
       }
 
@@ -132,7 +135,7 @@ pluginFor name = case name of
   "resolve/mismatch" -> definingPlugin
   "sorts/suspended-unseen" -> definingPlugin
   "resolve/leftover" -> leftoverPlugin
-  "check/positive-uses" -> checkOnlyPlugin
+  "check/positive-uses" -> dropLinesPlugin
   _ -> plugin
 
 -- | A fixture and the plugin to compile it with.
@@ -144,8 +147,22 @@ runFixture opts tc runDir run = do
   let f = run.fixture
       buildDir = runDir </> map slash f.name
       slash c = if c == '/' then '-' else c
-  createDirectory buildDir
-  r <- compileWith run.injected tc f.dir buildDir f.flags f.modules
+  case f.stages of
+    BadStages why -> putStrLn ("FAIL " ++ f.name ++ ": " ++ why) >> pure False
+    OneSession -> compiled f buildDir $ \dir ->
+      compileWith run.injected tc f.dir dir f.flags f.modules
+    TwoSessions one two -> compiled f buildDir $ \dir ->
+      compileStaged run.injected tc f.dir dir f.flags one two
+  where
+    compiled f buildDir build = do
+      createDirectory buildDir
+      r <- build buildDir
+      judgeRun opts f buildDir r
+
+-- | Check what compiling a fixture gave, and clean up. True if it
+-- passed.
+judgeRun :: Options -> Fixture -> FilePath -> Either SessionError Captured -> IO Bool
+judgeRun opts f buildDir r = do
   outcome <- either (pure . Failed) (check opts.accept f) r
   let failWith msg = do
         putStrLn ("FAIL " ++ f.name ++ msg)

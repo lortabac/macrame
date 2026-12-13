@@ -1,0 +1,3 @@
+Use.hs:9:7: error:
+    [Macrame] 'P.id' is a binder or part of a name expression, so it cannot be qualified
+      in the expansion of Lib.letIn, used at Use.hs:9:7

@@ -16,8 +16,12 @@ module Spec.Plugins
     -- * Terms
     termsPlugin,
 
-    -- * Checks only
-    checkOnlyPlugin,
+    -- * Expansion without declaration lines
+    dropLinesPlugin,
+
+    -- * Dependencies
+    noDependencyPlugin,
+    missingDependencyPlugin,
   )
 where
 
@@ -28,7 +32,6 @@ import Data.List (sort)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Typeable (eqT, (:~:) (..))
-import GHC.Builtin.Types (unitTyCon)
 import GHC.Data.FastString (fsLit)
 import GHC.Data.StringBuffer (stringToStringBuffer)
 import GHC.Driver.Config.Parser (initParserOpts)
@@ -37,28 +40,22 @@ import GHC.Driver.Plugins (ParsedResult (..), Plugin (..))
 import GHC.Hs
   ( GhcPs,
     HsDecl (..),
-    HsExpr (..),
     HsModule (..),
     HsParsedModule (..),
-    HsType (..),
     HsUntypedSplice (..),
     LHsDecl,
-    LHsExpr,
-    LHsType,
-    PromotionFlag (..),
     SpliceDecl (..),
     SpliceDecoration (..),
-    noExtField,
   )
 import GHC.Parser (parseDeclaration)
-import GHC.Parser.Annotation (noAnn, noAnnSrcSpan)
 import GHC.Parser.Lexer (ParseResult (..), initParserState, unP)
 import GHC.Plugins (PsMessages (..))
+import GHC.Tc.Types (TcGblEnv (..))
+import GHC.Tc.Utils.Monad (updTcRef, writeTcRef)
 import GHC.Types.Error (isEmptyMessages)
-import GHC.Types.Name.Occurrence (OccName, mkVarOcc, occNameString)
-import GHC.Types.Name.Reader (getRdrName, mkRdrQual)
-import GHC.Types.SrcLoc (GenLocated (..), SrcSpan, mkRealSrcLoc)
-import GHC.Unit.Module (Module, mkModuleName, moduleName, moduleNameString)
+import GHC.Types.Name.Occurrence (OccName, occNameString)
+import GHC.Types.SrcLoc (GenLocated (..), mkRealSrcLoc)
+import GHC.Unit.Module (Module, moduleName, moduleNameString)
 import GHC.Unit.Module.ModSummary (ModSummary (..))
 import GHC.Utils.Outputable
   ( SDoc,
@@ -92,7 +89,7 @@ import Macrame.Internal.Sort (MacroSort, ShapeDecl (..), Tag (..), pprMacroSort,
 import Macrame.Internal.Tags (newTagTable, tagContext)
 import Macrame.Internal.Term (noSyntaxInside, pprTerm)
 import Macrame.Internal.Uses (ReadUses (..), readUses)
-import Macrame.Internal.Walk (ExprUse (..), TypeUse (..), exprUse, typeUse, walk)
+import Macrame.Internal.Walk (exprUse, walk)
 import Spec.Samples (nameOf)
 
 -- | The plugin, plus a declaration @data Gen = Gen@ added to each
@@ -246,55 +243,57 @@ termsPlugin ref =
   where
     oneLine = showSDocOneLine defaultSDocContext
 
--- | The plugin, then, when it reported no error, each outermost use
--- swapped for something GHC compiles: @undefined@ in an expression,
--- @()@ in a type. A bare line that is a use is dropped, at the top
--- level or in a @[d| |]@. Used for positive fixtures, until uses are
--- expanded.
---
--- A fixture for it needs the implicit Prelude, with @undefined@ in it.
-checkOnlyPlugin :: Plugin
-checkOnlyPlugin =
+-- | The plugin, then, when it reported no error, each bare line that
+-- is a use dropped, at the top level or in a @[d| |]@. Declaration
+-- macros are not expanded yet, so GHC can't compile those lines. Every
+-- other use is expanded by the plugin. Used for positive fixtures.
+dropLinesPlugin :: Plugin
+dropLinesPlugin =
   plugin
     { parsedResultAction = \opts ms r -> do
         r' <- parsedResultAction plugin opts ms r
         pure $
           if isEmptyMessages r'.parsedResultMessages.psErrors
-            then swapUses r'
+            then dropLines r'
             else r'
     }
 
-swapUses :: ParsedResult -> ParsedResult
-swapUses r = r {parsedResultModule = hpm {hpm_module = L l m'}}
+dropLines :: ParsedResult -> ParsedResult
+dropLines r = r {parsedResultModule = hpm {hpm_module = L l m'}}
   where
-    m' = m {hsmodDecls = swap m.hsmodDecls}
+    m' = m {hsmodDecls = dropped m.hsmodDecls}
     hpm = r.parsedResultModule
     L l m = hpm.hpm_module
 
--- | Swap the uses anywhere in the module, with a generic walk, top
--- down. A use is not walked into.
-swap :: forall a. (Data a) => a -> a
-swap x
-  | Just Refl <- eqT @a @(LHsExpr GhcPs), Just u <- exprUse x = undefinedAt u.at
-  | Just Refl <- eqT @a @(LHsType GhcPs), Just u <- typeUse x = unitAt u.at
-  | Just Refl <- eqT @a @[LHsDecl GhcPs] = map swap (filter (not . isUseLine) x)
+-- | Drop the use lines anywhere in the module, with a generic walk.
+dropped :: forall a. (Data a) => a -> a
+dropped x
+  | Just Refl <- eqT @a @[LHsDecl GhcPs] = map dropped (filter (not . isUseLine) x)
   | noSyntaxInside x = x
-  | otherwise = gmapT swap x
+  | otherwise = gmapT dropped x
 
-undefinedAt :: SrcSpan -> LHsExpr GhcPs
-undefinedAt at =
-  L
-    (noAnnSrcSpan at)
-    ( HsVar
-        noExtField
-        (L (noAnnSrcSpan at) (mkRdrQual (mkModuleName "Prelude") (mkVarOcc "undefined")))
-    )
+-- | The plugin, with every file dependency dropped after its
+-- typechecker hook: a user of another module's macros is then not
+-- compiled again when they change.
+noDependencyPlugin :: Plugin
+noDependencyPlugin =
+  plugin
+    { typeCheckResultAction = \opts ms env -> do
+        env' <- typeCheckResultAction plugin opts ms env
+        writeTcRef env'.tcg_dependent_files []
+        pure env'
+    }
 
-unitAt :: SrcSpan -> LHsType GhcPs
-unitAt at =
-  L (noAnnSrcSpan at) (HsTyVar noAnn NotPromoted (L (noAnnSrcSpan at) unit))
-  where
-    unit = getRdrName unitTyCon
+-- | The plugin, with a dependency on a file that does not exist added
+-- to every module.
+missingDependencyPlugin :: Plugin
+missingDependencyPlugin =
+  plugin
+    { typeCheckResultAction = \opts ms env -> do
+        env' <- typeCheckResultAction plugin opts ms env
+        updTcRef env'.tcg_dependent_files ("Missing.hs" :)
+        pure env'
+    }
 
 -- | Whether a declaration is a bare line that is a use, as in
 -- "Macrame.Internal.Uses". Such a line has no stand-in: it is dropped.

@@ -1,0 +1,36 @@
+==================== Macrame: expansion of T ====================
+
+module T (
+        Desc(..), n
+    ) where
+import Macrame ( Con, Expr )
+data Desc = Desc Con Expr
+n :: Int
+n = 1
+==================== Macrame: expansion of L ====================
+
+module L (
+        describe
+    ) where
+import Macrame ( Expr, Macro )
+import T ( Desc(..) )
+wrap :: Macro (Desc -> Expr)
+wrap = Macro
+describe :: Macro (Expr -> Expr)
+describe = Macro
+==================== Macrame: expansion of U1 ====================
+
+module U1 (
+        d
+    ) where
+import L ( describe )
+d :: Maybe Int
+d = (Just 1)
+==================== Macrame: expansion of U2 ====================
+
+module U2 (
+        d
+    ) where
+import L ( describe )
+d :: Maybe Int
+d = (Just 1)

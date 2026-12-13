@@ -167,6 +167,7 @@ import Spec.Plugins (Agree (..), Agreement (..), agreePlugin, noAgree, termsPlug
 import Spec.Samples (nameOf, samples, warningPlugin)
 import Spec.Session (Captured (..), Toolchain (..), compileWith, showSessionError)
 import Spec.Suspend (suspendTests)
+import Spec.Table (recompileTests, tableTests)
 import Spec.Term (termTests)
 import Spec.Test (Test (..), Verdict (..))
 import System.Directory (removePathForcibly)
@@ -267,6 +268,8 @@ tests tc root buildRoot =
     ++ checkTests tc
     ++ suspendTests tc
     ++ expandTests tc
+    ++ tableTests tc
+    ++ recompileTests tc root buildRoot
     ++ [agreement, termsRead]
   where
     termsRead = Test "terms: the plugin reads uses" $ do
@@ -731,7 +734,8 @@ spec m unq is =
     { qualifier = mkModuleName m,
       unqualified = unq,
       items = is,
-      exports = Just (Exports exportsA)
+      exports = Just (Exports exportsA),
+      source = False
     }
 
 -- | A plain import of a module with these exports.
@@ -1448,7 +1452,8 @@ libraries =
         { qualifier = mkModuleName m,
           unqualified = True,
           items = Nothing,
-          exports = Just (Exports (map Single es))
+          exports = Just (Exports (map Single es)),
+          source = False
         }
 
 sortEntity :: String -> Entity

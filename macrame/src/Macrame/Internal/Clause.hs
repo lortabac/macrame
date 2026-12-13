@@ -17,6 +17,8 @@ module Macrame.Internal.Clause
     Equation (..),
     Collection (..),
     collect,
+    equationOf,
+    readable,
 
     -- * Heads
     BadHead (..),
@@ -33,10 +35,12 @@ module Macrame.Internal.Clause
   )
 where
 
+import Data.Data (Data, gmapQ)
 import Data.List.NonEmpty (NonEmpty (..), appendList, nonEmpty, (<|))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (fromMaybe, isJust)
 import Data.Semigroup (sconcat)
+import Data.Typeable (cast)
 import GHC.Data.Strict qualified as Strict
 import GHC.Hs
   ( DocDecl (..),
@@ -59,6 +63,7 @@ import GHC.Hs
     MatchGroup (..),
     Pat (..),
     Sig (..),
+    eqEmptyLocalBinds,
   )
 import GHC.Parser.Annotation (LocatedN, getLocA, locA)
 import GHC.Types.Fixity (LexicalFixity (..))
@@ -88,6 +93,7 @@ import GHC.Utils.Outputable (SDoc, showPprUnsafe)
 import Macrame.Internal.Compat (matchPats, rhsList)
 import Macrame.Internal.Diagnostic
 import Macrame.Internal.Stub (stub)
+import Macrame.Internal.Term (noSyntaxInside)
 
 {- Note [Clause sequences]
 
@@ -389,6 +395,39 @@ entry lm@(L l m) = case clauseHead lm of
   where
     at = locA l
     bodyOf e = fromMaybe (ExprBody e) (wholeBodyQuotation e)
+
+-- | A clause of a block as an equation. Nothing if the clause is bad:
+-- no usable name, or guards.
+equationOf :: LMatch GhcPs (LHsExpr GhcPs) -> Maybe Equation
+equationOf lm = case entry lm of
+  Good c -> case equation (unLoc c.name) c of
+    Right eq -> Just eq
+    Left _ -> Nothing
+  Bad _ -> Nothing
+
+-- | Whether the plugin reads an equation's body. A body with a loop
+-- word (each, spread, Each, Spread) is not read: loops are skipped.
+-- Nor is a clause with a @where@ part: its names are not variables of
+-- the body.
+readable :: Equation -> Bool
+readable eq = not (hasLoopWord eq.body) && eqEmptyLocalBinds eq.binds
+
+-- | Whether a body has a loop word anywhere.
+hasLoopWord :: Body -> Bool
+hasLoopWord b = case b of
+  ExprBody e -> any isLoopWord (namesIn e)
+  TyBody _ t -> any isLoopWord (namesIn t)
+  DeclsBody _ ds -> any isLoopWord (namesIn ds)
+  where
+    isLoopWord n = isJust (loopWordOf (unLoc n))
+
+-- | Every name inside.
+namesIn :: (Data a) => a -> [LocatedN RdrName]
+namesIn x = case cast x of
+  Just n -> [n]
+  Nothing
+    | noSyntaxInside x -> []
+    | otherwise -> concat (gmapQ namesIn x)
 
 -- | Where a keyword head is reported: at its first pattern.
 nameSpan :: LMatch GhcPs (LHsExpr GhcPs) -> SrcSpan

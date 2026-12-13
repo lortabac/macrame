@@ -35,11 +35,10 @@ import Macrame.Internal.Check
   )
 import Macrame.Internal.Clause (Body (..), snippet, wholeBodyQuotation)
 import Macrame.Internal.Diagnostic (Argument (..), Diagnostic, Place (..), Shown (..))
-import Macrame.Internal.Lookup (asValue)
 import Macrame.Internal.Pattern (Lookups (..))
 import Macrame.Internal.Reader (Got (..), readBodyDecls, readBodyExpr, readBodyType)
 import Macrame.Internal.Report (message)
-import Macrame.Internal.Scope (Entity (..))
+import Macrame.Internal.Scope (Entity (..), asValue)
 import Macrame.Internal.Signature (BlockReason (..), Blocker (..))
 import Macrame.Internal.Signature qualified as Signature
 import Macrame.Internal.Sort
@@ -121,6 +120,8 @@ macroLookup n = Identity $ case occNameString (rdrNameOcc (unLoc n)) of
   "alias" -> NotMacro
   "amb" -> MacroAmbiguous (other "A") (other "B" :| [])
   "skipped" -> MacroSkipped
+  "sourced" -> ThroughSource
+  "tableless" -> NoTableIn (moduleNamed "Lib")
   s -> maybe MacroNotInScope (IsMacro (Entity testModule (mkVarOcc s))) (lookup s macros)
   where
     other m = Entity (moduleNamed m) (mkVarOcc "swap")
@@ -435,6 +436,20 @@ macroTests tc =
       (ex "alias")
       (At swapSort)
       "'alias' is not a macro: it has no 'macro' clauses",
+    gives
+      tc
+      []
+      (ex "sourced")
+      (At swapSort)
+      "'sourced' is a macro, but macros cannot be used through a {-# SOURCE #-} import",
+    gives
+      tc
+      []
+      (ex "tableless")
+      (At swapSort)
+      ( "'tableless' is a macro of module 'Lib', but 'Lib' has no macro table: "
+          ++ "it was compiled without the plugin or without code generation"
+      ),
     gives
       tc
       []
