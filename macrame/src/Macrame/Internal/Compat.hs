@@ -27,6 +27,11 @@ module Macrame.Internal.Compat
 
     -- * Home units
     lookupHomeModule,
+
+    -- * Files and interfaces
+    isHomeModule,
+    moduleLocation,
+    ifaceHash,
   )
 where
 
@@ -97,15 +102,30 @@ import GHC.Types.SrcLoc
   )
 import GHC.Unit.Module (moduleNameString)
 #endif
+import GHC.Fingerprint (Fingerprint)
 import GHC.Hs (IEWrappedName (..))
 import GHC.Parser.Annotation (LocatedN)
 import GHC.Types.Basic (Origin (..))
 import GHC.Types.Name.Reader (RdrName (..))
+import GHC.Unit.Finder (findExactModule)
+import GHC.Unit.Finder.Types (InstalledFindResult (..))
 import GHC.Unit.Home.ModInfo (HomeModInfo)
+import GHC.Unit.Module.Location (ModLocation)
+import GHC.Unit.Module.ModIface (ModIface, mi_iface_hash)
+import GHC.Unit.Types (moduleUnit, toUnitId)
 #if MIN_VERSION_ghc(9,14,0)
+import GHC.Driver.Env (hsc_mod_graph)
 import GHC.Unit.Home.Graph qualified as Graph
+import GHC.Unit.Module.Graph (mgLookupModule, moduleNodeInfoLocation)
+import GHC.Unit.Types (IsBootInterface (..))
 #else
+import GHC.Driver.Config.Finder (initFinderOpts)
+import GHC.Driver.Env (HscEnv (..), hsc_home_unit_maybe, hsc_units)
+import GHC.Unit.Env (homeUnitEnv_dflags)
 import GHC.Unit.Env qualified as Graph
+import GHC.Unit.Module.Graph (mgLookupModule)
+import GHC.Unit.Module.ModIface (mi_final_exts)
+import GHC.Unit.Module.ModSummary (ModSummary (..))
 #endif
 
 {- Note [Why Compat]
@@ -261,6 +281,53 @@ lookupHomeModule :: HscEnv -> Module -> IO (Maybe HomeModInfo)
 lookupHomeModule env m = Graph.lookupHugByModule m (hsc_HUG env)
 #else
 lookupHomeModule env m = pure (Graph.lookupHugByModule m (hsc_HUG env))
+#endif
+
+-- | Whether a module is of a home unit: compiled in this build.
+isHomeModule :: HscEnv -> Module -> Bool
+#if MIN_VERSION_ghc(9,14,0)
+isHomeModule env m = Graph.memberHugUnit (moduleUnit m) (hsc_HUG env)
+#else
+isHomeModule env m = Graph.unitEnv_member (toUnitId (moduleUnit m)) (hsc_HUG env)
+#endif
+
+-- | Where a module's source and interface files are. A module of this
+-- build is in the module graph, when there is one (not in one-shot
+-- mode). Else the finder looks for it, as GHC does for an interface
+-- file: by identity, so a module hidden from imports is found too.
+moduleLocation :: HscEnv -> Module -> IO (Maybe ModLocation)
+#if MIN_VERSION_ghc(9,14,0)
+moduleLocation env m = case mgLookupModule (hsc_mod_graph env) m of
+  Just n -> pure (Just (moduleNodeInfoLocation n))
+  Nothing -> do
+    r <- findExactModule env (toUnitId <$> m) NotBoot
+    pure $ case r of
+      InstalledFound loc -> Just loc
+      _ -> Nothing
+#else
+moduleLocation env m = case mgLookupModule (hsc_mod_graph env) m of
+  Just ms -> pure (Just (ms_location ms))
+  Nothing -> do
+    r <-
+      findExactModule
+        (hsc_FC env)
+        (initFinderOpts (hsc_dflags env))
+        (initFinderOpts . homeUnitEnv_dflags <$> hsc_HUG env)
+        (hsc_units env)
+        (hsc_home_unit_maybe env)
+        (toUnitId <$> m)
+    pure $ case r of
+      InstalledFound loc _ -> Just loc
+      _ -> Nothing
+#endif
+
+-- | The hash of a whole interface. It changes with anything in it,
+-- annotations included.
+ifaceHash :: ModIface -> Fingerprint
+#if MIN_VERSION_ghc(9,14,0)
+ifaceHash = mi_iface_hash
+#else
+ifaceHash iface = mi_iface_hash (mi_final_exts iface)
 #endif
 
 -- | The fields of a constructor in Haskell 98 syntax.

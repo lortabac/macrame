@@ -1,0 +1,16 @@
+==================== Macrame: expansion of Lib ====================
+
+module Lib (
+        dup
+    ) where
+import Macrame ( Expr, Macro )
+dup :: Macro (Expr -> Expr)
+dup = Macro
+==================== Macrame: expansion of Use ====================
+
+module Use (
+        y
+    ) where
+import Lib ( dup )
+y :: (Int, Int)
+y = (1, 1)

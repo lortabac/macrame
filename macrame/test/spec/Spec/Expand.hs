@@ -38,7 +38,7 @@ import GHC.Types.SrcLoc
     unLoc,
   )
 import GHC.Utils.Outputable (Outputable, defaultSDocContext, ppr, showSDocOneLine)
-import Macrame.Internal.Bodies (MacroBody (..))
+import Macrame.Internal.Bodies (MacroBody (..), clauseTable)
 import Macrame.Internal.Check
   ( Env (..),
     MacroLookup (..),
@@ -62,7 +62,6 @@ import Macrame.Internal.Expand
     Outcome (..),
     Rewritten (..),
     bindingSpans,
-    clauseTable,
     expandModule,
     expandUse,
     normalise,

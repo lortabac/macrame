@@ -4,44 +4,45 @@ module Macrame.Internal.Lookup
   ( -- * Macro names
     macroLookup,
     localMacroName,
-
-    -- * Internal
-    asValue,
   )
 where
 
-import Data.IORef (IORef, modifyIORef', readIORef)
+import Data.IORef (IORef)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import GHC.Parser.Annotation (LocatedN)
-import GHC.Types.Name.Occurrence (OccName, isDataOcc, mkDataOccFS, mkVarOccFS, occNameFS)
+import GHC.Types.Name.Occurrence (OccName, isDataOcc, occNameString)
 import GHC.Types.Name.Reader (RdrName (..))
 import GHC.Types.SrcLoc (GenLocated (..))
-import GHC.Utils.Lexeme (isLexCon)
 import Macrame.Internal.Check (MacroLookup (..))
 import Macrame.Internal.Clause (Definition (..), Group (..))
+import Macrame.Internal.Load (fetch, importedSort)
 import Macrame.Internal.Resolve (Resolved (..), Segment, resolveAt)
-import Macrame.Internal.Scope (Entity (..), Resolution (..))
-import Macrame.Internal.Signature
-  ( Imported (..),
-    Macros (..),
-    ReadyMacro (..),
-    Verdict (..),
-    importedMacroSort,
-  )
-import Macrame.Internal.Tags (TagContext (..), TagTable (..))
+import Macrame.Internal.Scope (Entity (..), Resolution (..), asValue, entities, resolve)
+import Macrame.Internal.Signature (Macros (..), ReadyMacro (..), Verdict (..))
+import Macrame.Internal.Table (Stored (..), StoredMacro (..))
+import Macrame.Internal.Tags (TagContext (..), TagTable (..), recordResolved)
 
 -- | Look up a macro name in the scope of a segment. The name is
 -- resolved as a value, however it was written, and the answer goes to
 -- the table, to compare with GHC.
 --
 -- A local name is, in this order: a suspended macro (the set given), a
--- ready macro, a macro with errors of its own, or not a macro. An
--- imported one is a macro when the type of its value is a sort.
+-- ready macro, a macro with errors of its own, or not a macro.
 --
--- Known limits: a macro whose signature has no clauses has no value,
--- so it is not in scope. An imported value defined as another macro
--- (@alias = swap@) has the type of a macro, so it reads as one.
+-- An imported name is a macro when the type of its value is a sort,
+-- and then, in this order:
+--
+-- - if it reaches the module only through @{-# SOURCE #-}@ imports, it
+--   can't be used: its module may not be compiled yet, so it has no
+--   table to read;
+-- - if its module has no macro table, it can't be used either;
+-- - if the table has no clauses for it, it is not a macro: a value
+--   defined as another macro (@alias = swap@) has the type of one;
+-- - else it is a macro.
+--
+-- Known limit: a macro whose signature has no clauses has no value,
+-- so it is not in scope.
 macroLookup ::
   TagContext ->
   IORef TagTable ->
@@ -53,7 +54,7 @@ macroLookup ::
   IO MacroLookup
 macroLookup cx ref ms groups held seg (L l r) = do
   let resolved = resolveAt cx.scopes seg (L l (asValue r))
-  modifyIORef' ref (\t -> TagTable {known = t.known, resolved = resolved : t.resolved})
+  recordResolved ref resolved
   case resolved.found of
     NotInScope -> pure MacroNotInScope
     Ambiguous e es -> pure (MacroAmbiguous e es)
@@ -61,19 +62,32 @@ macroLookup cx ref ms groups held seg (L l r) = do
       | e.home == cx.here -> pure (local e)
       | isDataOcc e.occ -> pure NotMacro
       | otherwise -> do
-          table <- readIORef ref
-          i <- importedMacroSort cx.env table.known e
-          modifyIORef' ref (\t -> TagTable {known = i.known, resolved = t.resolved})
-          pure $ case i.verdict of
-            Readable s -> IsMacro e s
-            Unreadable _ -> NotMacro
-            Blocked _ -> MacroHeld e.occ
+          v <- importedSort cx ref e
+          case v of
+            Readable s
+              | throughSourceOnly cx seg (L l (asValue r)) e -> pure ThroughSource
+              | otherwise -> do
+                  stored <- fetch cx.env ref e.home
+                  pure $ case stored of
+                    Nothing -> NoTableIn e.home
+                    Just t
+                      | any (\m -> m.name == occNameString e.occ) t.macros -> IsMacro e s
+                      | otherwise -> NotMacro
+            Unreadable _ -> pure NotMacro
+            Blocked _ -> pure (MacroHeld e.occ)
   where
     local e
       | Set.member e.occ held = MacroHeld e.occ
       | m : _ <- [m | m <- ms.ready, m.definition.name == e.occ] = IsMacro e m.sort
       | any (\g -> g.name == e.occ) groups = MacroSkipped
       | otherwise = NotMacro
+
+-- | Whether a name reaches the module only through
+-- @{-# SOURCE #-}@ imports. The name is the one looked up.
+throughSourceOnly :: TagContext -> Segment -> LocatedN RdrName -> Entity -> Bool
+throughSourceOnly cx seg n@(L _ r) e =
+  e `elem` entities (resolve cx.sourceScope r)
+    && e `notElem` entities (resolveAt cx.batchScopes seg n).found
 
 -- | The local name a macro name resolves to, in the scope of a
 -- segment, as 'macroLookup' resolves it. Nothing for an imported name
@@ -85,16 +99,3 @@ localMacroName :: TagContext -> Segment -> LocatedN RdrName -> Maybe OccName
 localMacroName cx seg (L l r) = case (resolveAt cx.scopes seg (L l (asValue r))).found of
   Found e | e.home == cx.here -> Just e.occ
   _ -> Nothing
-
--- | The same name in a value namespace: an uppercase one as a data
--- constructor, any other as a variable. A name after @expand@ in a type
--- is parsed as a type name.
-asValue :: RdrName -> RdrName
-asValue r = case r of
-  Unqual o -> Unqual (respell (occNameFS o))
-  Qual m o -> Qual m (respell (occNameFS o))
-  _ -> r
-  where
-    respell fs
-      | isLexCon fs = mkDataOccFS fs
-      | otherwise = mkVarOccFS fs

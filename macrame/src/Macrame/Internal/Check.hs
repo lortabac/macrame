@@ -29,6 +29,7 @@ import GHC.Parser.Annotation (LocatedN, getLocA, noAnnSrcSpan)
 import GHC.Types.Name.Occurrence (OccName, mkTyVarOccFS, occNameFS)
 import GHC.Types.Name.Reader (RdrName, mkRdrUnqual, rdrNameOcc)
 import GHC.Types.SrcLoc (GenLocated (..), SrcSpan, unLoc)
+import GHC.Unit.Module (Module, moduleName)
 import GHC.Utils.Lexeme (isLexConId, isLexVarId)
 import GHC.Utils.Outputable (SDoc, ppr, text)
 import Macrame.Internal.Clause (keywordOf)
@@ -175,6 +176,11 @@ data MacroLookup
     MacroHeld OccName
   | -- | A macro with errors of its own, reported elsewhere.
     MacroSkipped
+  | -- | A macro that reaches the module only through
+    -- @{-# SOURCE #-}@ imports.
+    ThroughSource
+  | -- | A macro of a module that has no macro table.
+    NoTableIn Module
 
 -- | What checking needs from outside.
 data Env m = Env
@@ -544,6 +550,8 @@ named env place at r = Compose (judge <$> env.macro (L (noAnnSrcSpan at) r))
       MacroSkipped -> Readable Nothing
       MacroNotInScope -> unknown (NotInScope place)
       NotMacro -> unknown NotAMacro
+      ThroughSource -> unknown OnlyThroughSource
+      NoTableIn m -> unknown (NoTable (moduleName m))
       MacroAmbiguous e es ->
         Unreadable
           ( AmbiguousMacro

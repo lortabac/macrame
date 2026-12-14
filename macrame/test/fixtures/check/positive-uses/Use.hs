@@ -1,8 +1,8 @@
 {-# LANGUAGE DataKinds, ExplicitNamespaces, RequiredTypeArguments #-}
 {-# LANGUAGE TemplateHaskellQuotes #-}
 -- Every row of the reading and place tables that is checked today, in
--- uses. No message, even with -Werror. The test plugin swaps the uses
--- for code GHC compiles.
+-- uses. No message, even with -Werror. The test plugin drops the
+-- declaration lines, which are not expanded yet.
 module Use where
 import Language.Haskell.TH (Dec, Q)
 import Lib

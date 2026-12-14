@@ -9,7 +9,6 @@ module Macrame.Internal.Expand
     Clauses (..),
     Table,
     ExpandEnv (..),
-    clauseTable,
     bindingSpans,
 
     -- * Expanding
@@ -29,7 +28,6 @@ import Control.Monad (ap, liftM)
 import Data.Data (Data, gmapT)
 import Data.Foldable (toList, traverse_)
 import Data.List.NonEmpty (NonEmpty (..))
-import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (listToMaybe)
@@ -43,11 +41,8 @@ import GHC.Parser.Annotation (getLocA)
 import GHC.Types.Name.Occurrence (occNameFS)
 import GHC.Types.Name.Reader (RdrName (..), rdrNameOcc)
 import GHC.Types.SrcLoc (RealSrcSpan, SrcSpan (..), unLoc)
-import GHC.Unit.Module (Module)
 import GHC.Utils.Outputable (ppr, text, (<+>))
 import GHC.Utils.Panic (pprPanic)
-import Macrame.Internal.Bodies (MacroBody (..))
-import Macrame.Internal.Clause (Definition (..))
 import Macrame.Internal.Diagnostic
   ( ArgumentNotAName (..),
     Diagnostic (..),
@@ -56,12 +51,10 @@ import Macrame.Internal.Diagnostic
     Global,
     NoMatchingMacroClause (..),
   )
-import Macrame.Internal.Heads (MacroHeads (..))
 import Macrame.Internal.Match (Bindings, matchHead)
-import Macrame.Internal.Pattern (Head (..), Pattern)
-import Macrame.Internal.Scope (Entity (..), toGlobal)
-import Macrame.Internal.Signature (ReadyMacro (..))
-import Macrame.Internal.Sort (MacroSort (..), Result (..))
+import Macrame.Internal.Pattern (Pattern)
+import Macrame.Internal.Scope (Entity (..))
+import Macrame.Internal.Sort (Result (..))
 import Macrame.Internal.Term
   ( Bound (..),
     Code (..),
@@ -148,20 +141,6 @@ data ExpandEnv = ExpandEnv
     -- definitions, from the walk.
     binders :: Set RealSrcSpan
   }
-
--- | The table of a module's macros. Only macros that return a term:
--- declaration macros can't be expanded yet.
-clauseTable :: Module -> [MacroBody] -> Table
-clauseTable here bodies =
-  Map.fromList
-    [ (e, Clauses {macro = toGlobal e, clauses = NonEmpty.zipWith clause hs b.bodies})
-    | b <- bodies,
-      Returns _ <- [b.heads.macro.sort.result],
-      let e = Entity here b.heads.macro.definition.name
-          hs = b.heads.heads
-    ]
-  where
-    clause h s = Clause {patterns = h.patterns, body = s.term}
 
 -- | Where names bind: binders and top-level definitions, as the walk
 -- reports them. Clause bodies are in the module, so their binders are

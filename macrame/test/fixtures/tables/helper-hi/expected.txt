@@ -1,0 +1,25 @@
+==================== Macrame: expansion of Lib ====================
+
+module Lib (
+        pub, tagged, outer
+    ) where
+import Macrame ( Expr, Macro )
+helper :: Macro (Expr -> Expr)
+helper = Macro
+pub :: Macro (Expr -> Expr)
+pub = Macro
+data Meta = Opt
+tagged :: Macro (Expr -> Expr)
+tagged = Macro
+outer :: Macro Expr
+outer = Macro
+==================== Macrame: expansion of Use ====================
+
+module Use (
+        v, w
+    ) where
+import Lib ( outer, pub )
+v :: Int
+v = ((40 + 1) + 1)
+w :: Bool
+w = True

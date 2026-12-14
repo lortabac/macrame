@@ -1,0 +1,2 @@
+B.hs:8:12: error:
+    [Macrame] 'swap' is a macro, but macros cannot be used through a {-# SOURCE #-} import

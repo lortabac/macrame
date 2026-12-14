@@ -23,6 +23,7 @@ module Macrame.Internal.Walk
 
     -- * Walking
     walk,
+    clauseEvents,
   )
 where
 
@@ -306,6 +307,10 @@ walk m =
     decl d = case clauseBlock d of
       Just ms -> concatMap clause ms
       Nothing -> go topEnv d
+
+-- | The events of one macro clause, as 'walk' lists them.
+clauseEvents :: LMatch GhcPs (LHsExpr GhcPs) -> [Event]
+clauseEvents = clause
 
 -- | The events of one macro clause. See Note [The walk].
 clause :: LMatch GhcPs (LHsExpr GhcPs) -> [Event]

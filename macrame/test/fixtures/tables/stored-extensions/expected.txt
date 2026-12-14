@@ -1,0 +1,22 @@
+==================== Macrame: expansion of Lib ====================
+
+module Lib (
+        isLit, pairOf
+    ) where
+import Macrame ( Expr, Macro, Str, Ty )
+isLit :: Macro (Str -> Expr)
+isLit = Macro
+pairOf :: Macro (Ty -> Ty)
+pairOf = Macro
+==================== Macrame: expansion of Use ====================
+
+module Use (
+        l, t
+    ) where
+import Lib ( isLit, pairOf )
+l :: String -> Bool
+l = (\case
+       "a" -> True
+       _ -> False)
+t :: (Int, Int)
+t = (1, 2)

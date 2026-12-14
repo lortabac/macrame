@@ -1,0 +1,25 @@
+==================== Macrame: expansion of H ====================
+
+module H (
+        h
+    ) where
+import Macrame ( Expr, Macro )
+h :: Macro (Expr -> Expr)
+h = Macro
+==================== Macrame: expansion of L ====================
+
+module L (
+        pub
+    ) where
+import H ( h )
+import Macrame ( Expr, Macro )
+pub :: Macro (Expr -> Expr)
+pub = Macro
+==================== Macrame: expansion of U ====================
+
+module U (
+        u
+    ) where
+import L ( pub )
+u :: Int
+u = ((1 * 2) * 2)

@@ -265,6 +265,12 @@ builders =
           },
     \h -> UnknownMacro MkUnknownMacro {at = h, name = var "length", reason = NotAMacro},
     \h ->
+      UnknownMacro
+        MkUnknownMacro {at = h, name = var "swap", reason = OnlyThroughSource},
+    \h ->
+      UnknownMacro
+        MkUnknownMacro {at = h, name = var "swap", reason = NoTable (mkModuleName "Lib")},
+    \h ->
       AmbiguousMacro
         MkAmbiguousMacro
           { at = h,

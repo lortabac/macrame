@@ -1,0 +1,28 @@
+==================== Macrame: expansion of A ====================
+
+module A where
+import Macrame ( Expr )
+data P = P Expr Expr
+==================== Macrame: expansion of B ====================
+
+module B (
+        x, pair
+    ) where
+import {-# SOURCE #-} A ( P(..) )
+import Macrame ( Expr, Macro )
+pair :: Macro (P -> Expr)
+pair = Macro
+x :: (Int, Int)
+x = (1, 2)
+==================== Macrame: expansion of A ====================
+
+module A (
+        P(..), f, y
+    ) where
+import B ( x )
+import Macrame ( Expr )
+data P = P Expr Expr
+f :: Int
+f = 1
+y :: (Int, Int)
+y = x

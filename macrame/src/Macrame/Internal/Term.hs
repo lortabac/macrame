@@ -37,6 +37,7 @@ module Macrame.Internal.Term
     size,
     erase,
     tagsIn,
+    referents,
     pprTerm,
 
     -- * Internal
@@ -531,6 +532,28 @@ tagsIn t = concatMap piece t.metadata ++ inNode t.node
       ConsChain xs tl -> concatMap tagsIn xs ++ tagsIn tl
       Node tg xs -> tg : concatMap tagsIn xs
       Code c -> concatMap (tagsIn . (.term)) c.holes
+
+-- | Every macro a term names: the macro of each use and each macro
+-- name passed, in its parts, arguments, metadata and holes. Only
+-- names the checker resolved.
+referents :: Term -> [Entity]
+referents t = concatMap piece t.metadata ++ inNode t.node
+  where
+    piece p = concatMap referents p.fields
+    inNode n = case n of
+      Ident i -> maybe [] pure i.referent
+      Lit _ -> []
+      List xs -> concatMap referents xs
+      Tuple a b cs -> concatMap referents (a : b : cs)
+      Unit -> []
+      Annotated e ty -> referents e ++ referents ty
+      App f xs -> referents f ++ concatMap referents xs
+      TypeForm x -> referents x
+      Use u -> maybe [] pure u.macro.referent ++ concatMap referents u.arguments
+      Bound _ -> []
+      ConsChain xs tl -> concatMap referents xs ++ referents tl
+      Node _ xs -> concatMap referents xs
+      Code c -> concatMap (referents . (.term)) c.holes
 
 -- Printing
 

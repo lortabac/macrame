@@ -350,6 +350,17 @@ message d = case d of
         <+> shown s
         <+> text "is needed here"
     NotAMacro -> q p.name <+> text "is not a macro: it has no 'macro' clauses"
+    OnlyThroughSource ->
+      q p.name
+        <+> text "is a macro, but macros cannot be used through a {-# SOURCE #-} import"
+    NoTable m ->
+      q p.name
+        <+> text "is a macro of module"
+        <+> q m
+        <> text ", but"
+        <+> q m
+        <+> text "has no macro table: it was compiled without the plugin"
+        <+> text "or without code generation"
   AmbiguousMacro p ->
     line $
       text "The macro name"

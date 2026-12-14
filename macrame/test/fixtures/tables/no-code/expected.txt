@@ -1,0 +1,2 @@
+Use.hs:7:12: error:
+    [Macrame] 'swap' is a macro of module 'Lib', but 'Lib' has no macro table: it was compiled without the plugin or without code generation

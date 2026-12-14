@@ -1,0 +1,2 @@
+Use.hs:6:12: error:
+    [Macrame] 'alias' is not a macro: it has no 'macro' clauses

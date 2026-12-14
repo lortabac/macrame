@@ -534,6 +534,11 @@ data UnknownReason
   = NotInScope UnknownPlace
   | -- | A value without @macro@ clauses.
     NotAMacro
+  | -- | A macro that reaches the module only through
+    -- @{-# SOURCE #-}@ imports.
+    OnlyThroughSource
+  | -- | A macro of a module that has no macro table.
+    NoTable ModuleName
 
 -- | Where a name not in scope was written.
 data UnknownPlace

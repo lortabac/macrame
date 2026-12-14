@@ -28,6 +28,7 @@ module Macrame.Internal.Scope
     scope,
     withDefinitions,
     staged,
+    importScope,
     definitions,
 
     -- * Local constructors
@@ -37,6 +38,7 @@ module Macrame.Internal.Scope
     -- * Lookups
     Resolution (..),
     resolve,
+    asValue,
     fromEntities,
     entities,
   )
@@ -87,14 +89,17 @@ import GHC.Types.Name.Occurrence
     isFieldOcc,
     isTcOcc,
     isVarOcc,
+    mkDataOccFS,
     mkRecFieldOccFS,
     mkTcOccFS,
+    mkVarOccFS,
     occNameFS,
     occNameString,
   )
 import GHC.Types.Name.Reader (RdrName (..), rdrNameOcc)
 import GHC.Types.SrcLoc (GenLocated (..), noSrcSpan, unLoc)
 import GHC.Unit.Module (Module, ModuleName, moduleName, stableModuleCmp)
+import GHC.Utils.Lexeme (isLexCon)
 import Language.Haskell.Syntax.Decls (isTypeDataDefnCons)
 import Macrame.Internal.Diagnostic (Global (..))
 
@@ -185,7 +190,9 @@ data ImportSpec = ImportSpec
     items :: Maybe ImportList,
     -- | Nothing if the interface could not be loaded. Then the import
     -- brings nothing: GHC reports the import itself.
-    exports :: Maybe Exports
+    exports :: Maybe Exports,
+    -- | A @{-# SOURCE #-}@ import.
+    source :: Bool
   }
 
 -- | An import list.
@@ -461,6 +468,19 @@ resolve (Scope s) r = case r of
       Just sp ->
         fromEntities . Set.toList $
           Map.findWithDefault Set.empty (slot q sp o) s
+
+-- | The same name in a value namespace: an uppercase one as a data
+-- constructor, any other as a variable. A name after @expand@ in a type
+-- is parsed as a type name.
+asValue :: RdrName -> RdrName
+asValue r = case r of
+  Unqual o -> Unqual (respell (occNameFS o))
+  Qual m o -> Qual m (respell (occNameFS o))
+  _ -> r
+  where
+    respell fs
+      | isLexCon fs = mkDataOccFS fs
+      | otherwise = mkVarOccFS fs
 
 -- | A resolution from some entities. Duplicates count once.
 fromEntities :: [Entity] -> Resolution

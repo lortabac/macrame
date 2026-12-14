@@ -10,22 +10,24 @@ where
 import Control.Monad (when)
 import Control.Monad.IO.Class (liftIO)
 import Data.Either (fromRight)
+import Data.Foldable (toList)
 import Data.IORef (readIORef)
-import Data.List (partition)
+import Data.List (nub, partition)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust, mapMaybe)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import GHC.Data.FastString (fsLit)
+import GHC.Data.StringBuffer (len, lexemeToString)
 import GHC.Driver.Config.Diagnostic (initDiagOpts)
-import GHC.Driver.Env (hsc_logger)
+import GHC.Driver.Env (HscEnv (..))
 import GHC.Driver.Main (getHscEnv)
 import GHC.Hs (GhcPs, GhcRn, HsGroup, HsModule (..), HsParsedModule (..))
+import GHC.Iface.Env (lookupNameCache)
 import GHC.Plugins
   ( CommandLineOption,
     Hsc,
-    HscEnv,
     ModSummary (..),
     ParsedResult (..),
     Plugin (..),
@@ -36,8 +38,10 @@ import GHC.Plugins
     ml_hs_file,
   )
 import GHC.Tc.Types (TcGblEnv (..), TcM)
+import GHC.Tc.Utils.Monad (getTopEnv, updTcRef)
 import GHC.Types.Error (MessageClass (..), isEmptyMessages)
-import GHC.Types.Name.Occurrence (OccName)
+import GHC.Types.Name.Occurrence (OccName, isDataOcc)
+import GHC.Types.Name.Set (extendNameSetList)
 import GHC.Types.SrcLoc
   ( GenLocated (..),
     SrcSpan (..),
@@ -48,10 +52,10 @@ import GHC.Types.SrcLoc
     srcSpanFile,
     srcSpanFileName_maybe,
   )
-import GHC.Unit.Module (ModuleName, moduleName)
+import GHC.Unit.Module (Module, ModuleName, moduleName)
 import GHC.Utils.Logger (Logger, logMsg)
 import GHC.Utils.Outputable (ppr, text, vcat, (<+>))
-import Macrame.Internal.Bodies (MacroBody (..), ReadBodies (..), readBodies)
+import Macrame.Internal.Bodies (MacroBody (..), ReadBodies (..), clauseTable, readBodies)
 import Macrame.Internal.Clause
   ( Collection (..),
     Definition (..),
@@ -59,6 +63,8 @@ import Macrame.Internal.Clause
     Status (..),
     collect,
   )
+import Macrame.Internal.Compat (isHomeModule)
+import Macrame.Internal.Coverage (Coverage (..))
 import Macrame.Internal.Diagnostic
   ( BadPluginOption (..),
     Diagnostic (..),
@@ -68,10 +74,10 @@ import Macrame.Internal.Expand
   ( ExpandEnv (..),
     Rewritten (..),
     bindingSpans,
-    clauseTable,
     expandModule,
   )
 import Macrame.Internal.Heads (MacroHeads (..), ReadHeads (..), readHeads)
+import Macrame.Internal.Load (LoadedMacros (..), dependencyFiles, load, needsOf)
 import Macrame.Internal.Lookup (localMacroName)
 import Macrame.Internal.Options (Options (..), defaultOptions, parseOptions)
 import Macrame.Internal.Pending (Key (..), Pending (..), forget, recall, remember)
@@ -88,6 +94,7 @@ import Macrame.Internal.Resolve
     uniqueNames,
   )
 import Macrame.Internal.Scan (Owned (..), scan)
+import Macrame.Internal.Scope (Entity (..), Resolution (..))
 import Macrame.Internal.Signature
   ( Macros (..),
     Reading (..),
@@ -95,8 +102,16 @@ import Macrame.Internal.Signature
     SuspendedMacro (..),
     readModule,
   )
-import Macrame.Internal.Suspend (clauseEdges, closure, heldUses)
-import Macrame.Internal.Tags (TagContext (..), TagTable (..), newTagTable, tagContext)
+import Macrame.Internal.Suspend (Edge (..), clauseEdges, closure, heldUses)
+import Macrame.Internal.Table (Ready (..), Stored, annotation, storedExtensions, tableOf)
+import Macrame.Internal.Tags
+  ( TagContext (..),
+    TagTable (..),
+    newTagTable,
+    tagContext,
+    typeModules,
+  )
+import Macrame.Internal.Term (Sorted (..))
 import Macrame.Internal.Uses
   ( CheckedUses (..),
     ReadUses (..),
@@ -156,11 +171,13 @@ parsed opts ms result
     forgetting r = liftIO (forget (keyOf ms)) >> pure r
 
 -- | Collect the macro clauses, read the signatures, check the module
--- and expand the uses. On any error, the module stays as it is and GHC
--- stops after parsing. Otherwise the clauses are swapped for stubs, the
--- uses for what they expand to, and the names the plugin resolved are
--- kept for the renamer hook. With dump-expansions, the expanded module
--- is printed.
+-- and expand the uses, with the macros of other modules they need. On
+-- any error, the module stays as it is and GHC stops after parsing.
+-- Otherwise the clauses are swapped for stubs, the uses for what they
+-- expand to, and what the later hooks need is kept: the names the
+-- plugin resolved, the names to keep alive, the module's macro table
+-- and the files it depends on. With dump-expansions, the expanded
+-- module is printed.
 --
 -- A suspended macro reports nothing: see Note [Suspension] in
 -- "Macrame.Internal.Signature".
@@ -205,6 +222,18 @@ macros ms opts result = do
           held
           collection.decls
           used
+      let own = filter unsuspended bodies.macros
+      let ownBodies =
+            Map.fromListWith
+              (++)
+              [ (b.heads.macro.definition.name, map (.term) (toList b.bodies))
+              | b <- own
+              ]
+      -- The types of this module's own reading, before loading: those
+      -- of loaded clauses depend on what is cached. See
+      -- Note [Table dependencies].
+      before <- readIORef ref
+      loaded <- load cx ref ms (needsOf ms.ms_mod ownBodies (map (.term) checked.uses))
       table <- readIORef ref
       pure . Just $
         Parts
@@ -220,7 +249,9 @@ macros ms opts result = do
             checked,
             suspended,
             heldUseSpans = held,
-            resolved = reverse table.resolved
+            resolved = reverse table.resolved,
+            loaded,
+            dependsOn = table.tables <> homeTypes env before
           }
     Nothing -> pure Nothing
   let suspended = maybe Set.empty (.suspended) parts
@@ -244,6 +275,7 @@ macros ms opts result = do
                 kept o.owner
               ]
                 ++ p.checked.diagnostics
+                ++ p.loaded.diagnostics
             | Just p <- [parts]
             ]
       resolved = case reading of
@@ -266,8 +298,12 @@ macros ms opts result = do
       changed = hpm {hpm_module = L l expanded}
       expansionEnv =
         ExpandEnv
-          { table = maybe Map.empty (clauseTable ms.ms_mod . (.bodies.macros)) parts,
-            binders = bindingSpans events
+          { table =
+              maybe
+                Map.empty
+                (\p -> Map.union (clauseTable ms.ms_mod p.bodies.macros) p.loaded.table)
+                parts,
+            binders = bindingSpans events <> maybe mempty (.loaded.binders) parts
           }
       uses = maybe [] (.checked.uses) parts
   if any isError ds
@@ -275,13 +311,20 @@ macros ms opts result = do
       liftIO (forget key)
       pure (addToParsed diagOpts opts ds result)
     else do
+      dependencies <-
+        liftIO (dependencyFiles env ms (maybe Set.empty (.dependsOn) parts))
       liftIO $
-        if null resolved
-          then forget key
-          else
-            remember
-              key
-              Pending {file, splices = split.splices, resolved, compared = Nothing}
+        remember
+          key
+          Pending
+            { file,
+              splices = split.splices,
+              resolved,
+              compared = Nothing,
+              table = storedTable ms parts,
+              keep = namesToKeep ms.ms_mod parts,
+              dependencies
+            }
       when opts.dumpExpansions $
         liftIO (dumpExpansion (hsc_logger env) (moduleName ms.ms_mod) expanded)
       pure (addToParsed diagOpts opts ds result {parsedResultModule = changed})
@@ -297,6 +340,9 @@ macros ms opts result = do
     file = srcSpanFileName_maybe (moduleStart ms result)
     signed g = isJust g.signature
     names = Set.fromList . map (.name)
+    -- Type modules of this package. Those of other packages don't
+    -- change during a build.
+    homeTypes hsc = Set.filter (isHomeModule hsc) . typeModules
 
 -- | Print a module after expansion, as GHC prints its own dumps.
 dumpExpansion :: Logger -> ModuleName -> HsModule GhcPs -> IO ()
@@ -319,9 +365,61 @@ data Parts = Parts
     suspended :: Set OccName,
     -- | The outermost uses that involve a suspended macro.
     heldUseSpans :: [SrcSpan],
-    -- | Every tag resolved, to compare with GHC.
-    resolved :: [Resolved]
+    -- | Every tag and macro name resolved, to compare with GHC.
+    resolved :: [Resolved],
+    -- | The macros of other modules, read.
+    loaded :: LoadedMacros,
+    -- | The modules whose files this module depends on. See
+    -- Note [Table dependencies].
+    dependsOn :: Set Module
   }
+
+{- Note [Kept names]
+
+GHC puts in the interface only exported values and those in tcg_keep.
+A body of an exported macro can expand an unexported one, and a using
+module reads its sort from its stub. So the stubs that bodies expand
+or name are kept.
+
+A constructor used only as a tag is unused once expansion erased the
+tags, and GHC would warn about it and its type. So the constructors
+this module defines and uses as tags are kept; that covers their types.
+
+The renamer hook does it: GHC reports unused names before the
+typechecker hook.
+-}
+
+-- | The names of this module to keep. See Note [Kept names].
+namesToKeep :: Module -> Maybe Parts -> [Entity]
+namesToKeep here parts = case parts of
+  Nothing -> []
+  Just p ->
+    nub $
+      [Entity here o | Edge _ o <- p.bodies.edges]
+        ++ [ c
+           | r <- p.resolved,
+             Found c <- [r.found],
+             c.home == here,
+             isDataOcc c.occ
+           ]
+
+-- | The module's macro table: every macro whose heads read and that
+-- is not suspended. See Note [Macro tables] in "Macrame.Internal.Table".
+storedTable :: ModSummary -> Maybe Parts -> Stored
+storedTable ms parts =
+  tableOf
+    (storedExtensions ms.ms_hspp_opts)
+    ((\b -> lexemeToString b (len b)) <$> ms.ms_hspp_buf)
+    [ Ready {definition = h.macro.definition, complete = isComplete h.coverage}
+    | Just p <- [parts],
+      h <- p.heads.macros,
+      not (Set.member h.macro.definition.name p.suspended)
+    ]
+    (maybe [] (.resolved) parts)
+  where
+    isComplete c = case c of
+      Complete -> True
+      Incomplete _ -> False
 
 -- | The key of a module's pending state.
 keyOf :: ModSummary -> Key
@@ -349,26 +447,69 @@ renamed opts env group = do
   let key = keyOfEnv env
   pending <- liftIO (recall key)
   case pending of
-    Just p | not (null p.resolved) -> do
-      let k = case p.file >>= \f -> groupSegment f p.splices group of
-            Just found -> found
-            -- An empty group: see Note [Checking with GHC].
-            Nothing -> maybe (Segment 1) (\(Segment n) -> Segment (n + 1)) p.compared
-          (now, later) = partition (\r -> r.segment == k) p.resolved
-      liftIO (remember key p {resolved = later, compared = Just k})
-      check opts env now
-    _ -> pure ()
+    Nothing -> pure ()
+    Just p0 -> do
+      p <- keepNames env p0
+      -- Remember even with nothing to compare: the entry carries the
+      -- table to the typechecker hook.
+      if null p.resolved
+        then liftIO (remember key p)
+        else do
+          let k = case p.file >>= \f -> groupSegment f p.splices group of
+                Just found -> found
+                -- An empty group: see Note [Checking with GHC].
+                Nothing -> maybe (Segment 1) (\(Segment n) -> Segment (n + 1)) p.compared
+              (now, later) = partition (\r -> r.segment == k) p.resolved
+          liftIO (remember key p {resolved = later, compared = Just k})
+          check opts env now
   pure (env, group)
 
--- | Compare the names whose segment never got a group, and drop the
--- module's state.
+-- | Keep this module's names alive, on the first call, and drop them
+-- from the state. See Note [Kept names].
+keepNames :: TcGblEnv -> Pending -> TcM Pending
+keepNames env p
+  | null p.keep = pure p
+  | otherwise = do
+      hsc <- getTopEnv
+      let nameOf e = lookupNameCache (hsc_NC hsc) e.home e.occ
+      ns <- liftIO (traverse nameOf p.keep)
+      updTcRef env.tcg_keep (`extendNameSetList` ns)
+      pure p {keep = []}
+
+{- Note [Table dependencies]
+
+GHC does not recompile a module when the macros it expanded change:
+annotations don't count in what GHC compares for an import. So a
+module depends, through tcg_dependent_files, on the files of every
+module whose table it fetched (imported, or reached from a loaded
+body), each user on its own. Also on the modules of this package whose
+constructors and types its own tags and sorts were checked against:
+after expansion nothing names them. Not those of loaded clauses: they
+were checked in their own module, which recompiles when those change.
+A module reached through a SOURCE import is compiled after this one:
+only its boot file counts.
+
+Both the interface file and the source, each if it exists: GHCi and
+-fbyte-code recompile from source without writing the interface, and
+GHC fails on a file that does not exist. Coarse: any change to such a
+module recompiles the user.
+-}
+
+-- | Compare the names whose segment never got a group, add the macro
+-- table and the dependencies, and drop the module's state. See
+-- Note [Macro tables] in "Macrame.Internal.Table" and
+-- Note [Table dependencies].
 typechecked :: [CommandLineOption] -> ModSummary -> TcGblEnv -> TcM TcGblEnv
 typechecked opts _ env = do
   let key = keyOfEnv env
   pending <- liftIO (recall key)
   liftIO (forget key)
-  mapM_ (check opts env . (.resolved)) pending
-  pure env
+  case pending of
+    Nothing -> pure env
+    Just p -> do
+      check opts env p.resolved
+      updTcRef env.tcg_dependent_files (p.dependencies ++)
+      pure env {tcg_anns = annotation env.tcg_mod p.table : env.tcg_anns}
 
 -- | Compare names with GHC's environment and report the differences.
 check :: [CommandLineOption] -> TcGblEnv -> [Resolved] -> TcM ()
