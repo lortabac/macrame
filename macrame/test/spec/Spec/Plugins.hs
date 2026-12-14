@@ -22,6 +22,9 @@ module Spec.Plugins
     -- * Dependencies
     noDependencyPlugin,
     missingDependencyPlugin,
+
+    -- * Modules without the plugin
+    skipping,
   )
 where
 
@@ -55,7 +58,7 @@ import GHC.Tc.Utils.Monad (updTcRef, writeTcRef)
 import GHC.Types.Error (isEmptyMessages)
 import GHC.Types.Name.Occurrence (OccName, occNameString)
 import GHC.Types.SrcLoc (GenLocated (..), mkRealSrcLoc)
-import GHC.Unit.Module (Module, moduleName, moduleNameString)
+import GHC.Unit.Module (Module, ModuleName, moduleName, moduleNameString)
 import GHC.Unit.Module.ModSummary (ModSummary (..))
 import GHC.Utils.Outputable
   ( SDoc,
@@ -302,3 +305,22 @@ isUseLine d = case d of
   L _ (SpliceD _ (SpliceDecl _ (L _ (HsUntypedSpliceExpr _ e)) BareSplice))
     | Just _ <- exprUse (stripPar e) -> True
   _ -> False
+
+-- | A plugin that does nothing for one module, as if that module were
+-- compiled without it.
+skipping :: ModuleName -> Plugin -> Plugin
+skipping name p =
+  p
+    { parsedResultAction = \opts ms r ->
+        if moduleName ms.ms_mod == name
+          then pure r
+          else parsedResultAction p opts ms r,
+      renamedResultAction = \opts env g ->
+        if moduleName env.tcg_mod == name
+          then pure (env, g)
+          else renamedResultAction p opts env g,
+      typeCheckResultAction = \opts ms env ->
+        if moduleName ms.ms_mod == name
+          then pure env
+          else typeCheckResultAction p opts ms env
+    }

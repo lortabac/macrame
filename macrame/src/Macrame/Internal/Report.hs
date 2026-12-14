@@ -359,8 +359,8 @@ message d = case d of
         <+> q m
         <> text ", but"
         <+> q m
-        <+> text "has no macro table: it was compiled without the plugin"
-        <+> text "or without code generation"
+        <+> text "has no macro table: it was compiled without the plugin,"
+        <+> text "or without code generation in an earlier run of the compiler"
   AmbiguousMacro p ->
     line $
       text "The macro name"

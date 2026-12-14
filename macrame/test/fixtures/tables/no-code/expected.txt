@@ -1,2 +1,16 @@
-Use.hs:7:12: error:
-    [Macrame] 'swap' is a macro of module 'Lib', but 'Lib' has no macro table: it was compiled without the plugin or without code generation
+==================== Macrame: expansion of Lib ====================
+
+module Lib (
+        swap
+    ) where
+import Macrame ( Expr, Macro )
+swap :: Macro ((Expr, Expr) -> Expr)
+swap = Macro
+==================== Macrame: expansion of Use ====================
+
+module Use (
+        x
+    ) where
+import Lib ( swap )
+x :: (Int, Int)
+x = (2, 1)

@@ -52,6 +52,10 @@ A fixture is a directory test/fixtures/<area>/<case>/ with:
 
 Every fixture is compiled with -Wall. -Werror only via opts. Only base
 and macrame are visible: add -package X to opts for anything else.
+
+A fixture with several modules also runs without code generation,
+against the same golden: see Note [Second pass without code] in the
+runner's Main.
 -}
 
 -- | A fixture, ready to compile.

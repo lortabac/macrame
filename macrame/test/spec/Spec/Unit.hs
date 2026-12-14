@@ -77,6 +77,7 @@ import Macrame.Internal.Diagnostic
     UnusedMacroLocal (..),
     level,
   )
+import Macrame.Internal.Load (forgetAll)
 import Macrame.Internal.Options
   ( BadNumber (..),
     LimitOption (..),
@@ -161,6 +162,7 @@ import Spec.Expand (expandTests)
 import Spec.Fixture (Fixture (..), loadFixture)
 import Spec.Golden (Outcome (..), judge)
 import Spec.Match (matchTests)
+import Spec.NoCode (noCodeTests)
 import Spec.Parse (parseModuleText)
 import Spec.Pattern (patternTests)
 import Spec.Plugins (Agree (..), Agreement (..), agreePlugin, noAgree, termsPlugin)
@@ -174,7 +176,8 @@ import System.Directory (removePathForcibly)
 import System.FilePath ((</>))
 import System.Timeout (timeout)
 
--- | All unit tests.
+-- | All unit tests. Each starts with no table cached or kept, as in a
+-- new process.
 tests ::
   Toolchain ->
   -- | Fixture root.
@@ -182,7 +185,13 @@ tests ::
   -- | A fresh directory the tests can build in.
   FilePath ->
   [Test]
-tests tc root buildRoot =
+tests tc root buildRoot = map fresh (unitTests tc root buildRoot)
+  where
+    fresh t = t {run = forgetAll >> t.run}
+
+-- | The unit tests, as written.
+unitTests :: Toolchain -> FilePath -> FilePath -> [Test]
+unitTests tc root buildRoot =
   [ pureTest "diff: equal" $
       diff ["a", "b"] ["a", "b"] == [Same "a", Same "b"],
     pureTest "diff: added line" $
@@ -270,6 +279,7 @@ tests tc root buildRoot =
     ++ expandTests tc
     ++ tableTests tc
     ++ recompileTests tc root buildRoot
+    ++ noCodeTests tc root buildRoot
     ++ [agreement, termsRead]
   where
     termsRead = Test "terms: the plugin reads uses" $ do

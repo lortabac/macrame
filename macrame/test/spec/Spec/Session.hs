@@ -51,7 +51,7 @@ import GHC
     setTargets,
   )
 import GHC qualified
-import GHC.Driver.Backend (interpreterBackend)
+import GHC.Driver.Backend (backendGeneratesCode, interpreterBackend)
 import GHC.Driver.Config.Diagnostic (initDiagOpts, initPrintConfig)
 import GHC.Driver.DynFlags (DynFlags (..), GeneralFlag (..), gopt)
 import GHC.Driver.Env (HscEnv (..))
@@ -78,6 +78,7 @@ import GHC.Utils.Logger
 import GHC.Utils.Outputable (renderWithContext)
 import Macrame (plugin)
 import Macrame.Internal.Compat (mkStaticPlugin)
+import Macrame.Internal.Load (forgetAll)
 import System.Directory
   ( doesDirectoryExist,
     findExecutable,
@@ -301,7 +302,9 @@ does, the runner compiles in two sessions that share the build dir:
    interface file in the build dir, and loaded into the external
    package state, not the home package table.
 
-If the first session fails, the second is skipped.
+If the first session fails, the second is skipped. Each session stands
+for a process: tables kept in memory by the first are forgotten before
+the second.
 -}
 
 -- | Compile in two sessions. See Note [Staged sessions].
@@ -326,6 +329,7 @@ compileStaged injected tc dir buildDir flags first rest =
       Right c
         | c.allCompiled,
           not (null rest) -> do
+            forgetAll
             two <- session OneShot injected tc buildDir flags rest
             pure (joined c <$> two)
       _ -> pure one
@@ -421,9 +425,10 @@ session mode injected tc buildDir flags targets = do
       | otherwise -> do
           -- Through the API, -fbyte-code only sets a flag: the ghc
           -- program picks the backend from it. Do the same, and keep
-          -- the bytecode in memory, as GHCi does.
+          -- the bytecode in memory, as GHCi does. -fno-code wins.
           let dflags2
-                | gopt Opt_ByteCode dflags1 =
+                | gopt Opt_ByteCode dflags1,
+                  backendGeneratesCode (backend dflags1) =
                     dflags1
                       { backend = interpreterBackend,
                         ghcLink = LinkInMemory,

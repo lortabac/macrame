@@ -537,7 +537,8 @@ data UnknownReason
   | -- | A macro that reaches the module only through
     -- @{-# SOURCE #-}@ imports.
     OnlyThroughSource
-  | -- | A macro of a module that has no macro table.
+  | -- | A macro of a module that has no macro table: compiled without
+    -- the plugin, or without code generation in an earlier run.
     NoTable ModuleName
 
 -- | Where a name not in scope was written.

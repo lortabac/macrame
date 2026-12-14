@@ -79,6 +79,7 @@ import Macrame.Internal.Expand
 import Macrame.Internal.Heads (MacroHeads (..), ReadHeads (..), readHeads)
 import Macrame.Internal.Load (LoadedMacros (..), dependencyFiles, load, needsOf)
 import Macrame.Internal.Lookup (localMacroName)
+import Macrame.Internal.NoCode (Code (..), SourceHash (..), codeOf, exposeKept, keepTable)
 import Macrame.Internal.Options (Options (..), defaultOptions, parseOptions)
 import Macrame.Internal.Pending (Key (..), Pending (..), forget, recall, remember)
 import Macrame.Internal.Report (addToParsed, addToRenamed)
@@ -387,6 +388,9 @@ this module defines and uses as tags are kept; that covers their types.
 
 The renamer hook does it: GHC reports unused names before the
 typechecker hook.
+
+Without code generation GHC ignores tcg_keep: see
+Note [Without code generation] in "Macrame.Internal.NoCode".
 -}
 
 -- | The names of this module to keep. See Note [Kept names].
@@ -499,8 +503,13 @@ module recompiles the user.
 -- table and the dependencies, and drop the module's state. See
 -- Note [Macro tables] in "Macrame.Internal.Table" and
 -- Note [Table dependencies].
+--
+-- Without code generation, the last steps keep the table in memory and
+-- mark the kept values as exported. Anything that changes the table or
+-- tcg_keep must come before them: see Note [Without code generation]
+-- in "Macrame.Internal.NoCode".
 typechecked :: [CommandLineOption] -> ModSummary -> TcGblEnv -> TcM TcGblEnv
-typechecked opts _ env = do
+typechecked opts ms env = do
   let key = keyOfEnv env
   pending <- liftIO (recall key)
   liftIO (forget key)
@@ -509,7 +518,14 @@ typechecked opts _ env = do
     Just p -> do
       check opts env p.resolved
       updTcRef env.tcg_dependent_files (p.dependencies ++)
-      pure env {tcg_anns = annotation env.tcg_mod p.table : env.tcg_anns}
+      -- GHC drops the annotation without code. If it ever keeps it,
+      -- the annotation wins.
+      let env' = env {tcg_anns = annotation env.tcg_mod p.table : env.tcg_anns}
+      case codeOf ms of
+        Generated -> pure env'
+        NotGenerated -> do
+          liftIO (keepTable env.tcg_mod (SourceHash ms.ms_hs_hash) p.table)
+          exposeKept env'
 
 -- | Compare names with GHC's environment and report the differences.
 check :: [CommandLineOption] -> TcGblEnv -> [Resolved] -> TcM ()

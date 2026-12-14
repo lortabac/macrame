@@ -17,9 +17,13 @@ module Macrame.Internal.Load
 
     -- * Dependencies
     dependencyFiles,
+
+    -- * For tests
+    forgetAll,
   )
 where
 
+import Control.Applicative ((<|>))
 import Control.Monad (filterM)
 import Data.Foldable (toList)
 import Data.IORef (IORef, atomicModifyIORef', newIORef, readIORef)
@@ -63,7 +67,14 @@ import Macrame.Internal.Clause
     readable,
     snippet,
   )
-import Macrame.Internal.Compat (ifaceHash, isHomeModule, lookupHomeModule, moduleLocation)
+import Macrame.Internal.Compat
+  ( graphSourceHash,
+    ifaceHash,
+    isHomeModule,
+    lookupHomeModule,
+    moduleLocation,
+    sourceHash,
+  )
 import Macrame.Internal.Diagnostic
   ( Diagnostic (..),
     Shown (..),
@@ -71,6 +82,13 @@ import Macrame.Internal.Diagnostic
     UnknownReason (NoTable),
   )
 import Macrame.Internal.Expand (Clause (..), Clauses (..), Table, bindingSpans)
+import Macrame.Internal.NoCode
+  ( Generation,
+    Kept (..),
+    SourceHash (..),
+    forgetTables,
+    keptTable,
+  )
 import Macrame.Internal.Pattern
   ( Head (..),
     Lookups (..),
@@ -99,6 +117,7 @@ import Macrame.Internal.Table
     StoredName (..),
     fromAnnotations,
     spaceTag,
+    unpack,
     withExtensions,
     writtenName,
   )
@@ -123,7 +142,11 @@ clauses, read as the module's own clauses are:
 1. Fetch the table of the macro's module, by identity: from the home
    package table if the module was compiled in this session, else
    from its interface file. We read annotations with
-   'prepareAnnotations', as GHC does.
+   'prepareAnnotations', as GHC does. With no annotation, the table
+   kept in memory for a module without code generation, if it was
+   built from the same source: same hash as the interface's source
+   hash, or the module graph's. See
+   Note [Without code generation] in "Macrame.Internal.NoCode".
 2. Parse each stored clause again, with the extensions the defining
    module had on. Positions name the defining module's file.
 3. Read its head and body as the defining module did, but look up its
@@ -134,10 +157,13 @@ clauses, read as the module's own clauses are:
    module: a body can use a helper the using module does not import.
 
 A table is read once per interface: the cache is keyed by module and
-checked against the interface's hash. Each using module still records
-every module whose table it reached, cached or not: those are its
-dependencies (see Note [Table dependencies] in
-"Macrame.Internal.Plugin").
+checked against the interface's hash. A table from memory is also
+checked against the kept table it came from: without code the
+interface's hash may not change when the table does. A missing table
+is not cached: a later compile of the module may give it one. Each
+using module still records every module whose table it reached,
+cached or not: those are its dependencies (see
+Note [Table dependencies] in "Macrame.Internal.Plugin").
 
 A clause that does not read again is a bug: it read in its own module.
 The one exception is a macro name whose module lost its table since
@@ -146,12 +172,29 @@ The one exception is a macro name whose module lost its table since
 
 -- * Tables
 
+-- | Where a table comes from.
+data Origin
+  = -- | The interface's annotation.
+    FromInterface
+  | -- | The table kept in memory, with this generation.
+    FromMemory Generation
+  deriving (Eq)
+
+-- | What a cached table was read from. See Note [Loading macros].
+data Version = Version
+  { -- | The hash of the interface.
+    iface :: Fingerprint,
+    -- | Where the table came from.
+    origin :: Origin
+  }
+  deriving (Eq)
+
 -- | What the cache keeps for one module.
 data Cached = Cached
-  { -- | The hash of the interface the table was read from.
-    iface :: Fingerprint,
-    -- | The module's table, if it has one.
-    stored :: Maybe Stored,
+  { -- | What the table was read from.
+    version :: Version,
+    -- | The module's table.
+    stored :: Stored,
     -- | The macros read so far, by name. They go with the entry when
     -- the interface's hash changes.
     macros :: Map OccName Loaded
@@ -174,22 +217,48 @@ cache = unsafePerformIO (newIORef Map.empty)
 -- or the interface file. Nothing if it has none. The module goes to
 -- the table's list of modules fetched, from the cache or not.
 fetch :: HscEnv -> IORef TagTable -> Module -> IO (Maybe Stored)
-fetch env ref m = snd <$> fetchHashed env ref m
+fetch env ref m = fmap (.stored) <$> fetchVersioned env ref m
 
--- | 'fetch', with the hash of the interface the table comes from.
-fetchHashed :: HscEnv -> IORef TagTable -> Module -> IO (Fingerprint, Maybe Stored)
-fetchHashed env ref m = do
+-- | 'fetch', with what the table was read from: the cache entry. See
+-- Note [Loading macros].
+fetchVersioned :: HscEnv -> IORef TagTable -> Module -> IO (Maybe Cached)
+fetchVersioned env ref m = do
   fetched ref m
-  h <- ifaceHash <$> interfaceOf env m
+  iface <- interfaceOf env m
+  let h = ifaceHash iface
+      -- With no hash in the interface, a module of this session has
+      -- one in the module graph.
+      source = SourceHash <$> (sourceHash iface <|> graphSourceHash env m)
+      inMemory = maybe (pure Nothing) (keptTable m) source
   found <- Map.lookup m <$> readIORef cache
-  case found of
-    Just c | c.iface == h -> pure (h, c.stored)
-    _ -> do
+  hit <- case found of
+    Just c | c.version.iface == h -> case c.version.origin of
+      FromInterface -> pure (Just c)
+      FromMemory g -> do
+        k <- inMemory
+        pure $ case k of
+          Just k' | k'.generation == g -> Just c
+          _ -> Nothing
+    _ -> pure Nothing
+  case hit of
+    Just c -> pure (Just c)
+    Nothing -> do
       anns <- prepareAnnotations env Nothing
-      let s = fromAnnotations anns m
-          fresh = Cached {iface = h, stored = s, macros = Map.empty}
+      k <- inMemory
+      case fromAnnotations anns m of
+        Just s -> cached (Version h FromInterface) s
+        Nothing -> case k of
+          Just k'
+            | Just s <- unpack k'.table ->
+                cached (Version h (FromMemory k'.generation)) s
+          _ -> do
+            atomicModifyIORef' cache (\c -> (Map.delete m c, ()))
+            pure Nothing
+  where
+    cached v s = do
+      let fresh = Cached {version = v, stored = s, macros = Map.empty}
       atomicModifyIORef' cache (\c -> (Map.insert m fresh c, ()))
-      pure (h, s)
+      pure (Just fresh)
 
 -- | A module's interface. One that can't be loaded is GHC's error, as
 -- for an import.
@@ -210,27 +279,33 @@ importedSort cx ref e = do
   learned ref i.known
   pure i.verdict
 
--- | A macro read before against the interface with this hash.
-cachedMacro :: Fingerprint -> Entity -> IO (Maybe Loaded)
-cachedMacro h e = do
+-- | A macro read before from the table of this version.
+cachedMacro :: Version -> Entity -> IO (Maybe Loaded)
+cachedMacro v e = do
   c <- readIORef cache
   pure $ case Map.lookup e.home c of
-    Just m | m.iface == h -> Map.lookup e.occ m.macros
+    Just m | m.version == v -> Map.lookup e.occ m.macros
     _ -> Nothing
 
--- | Keep a macro read against the interface with this hash. If the
--- entry changed since, the macro is dropped.
-cacheMacro :: Fingerprint -> Entity -> Loaded -> IO ()
-cacheMacro h e l = atomicModifyIORef' cache (\c -> (Map.adjust add e.home c, ()))
+-- | Keep a macro read from the table of this version. If the entry
+-- changed since, the macro is dropped.
+cacheMacro :: Version -> Entity -> Loaded -> IO ()
+cacheMacro v e l = atomicModifyIORef' cache (\c -> (Map.adjust add e.home c, ()))
   where
     add c
-      | c.iface == h =
+      | c.version == v =
           Cached
-            { iface = c.iface,
+            { version = c.version,
               stored = c.stored,
               macros = Map.insert e.occ l c.macros
             }
       | otherwise = c
+
+-- | Forget every table read or kept, as a new process would.
+forgetAll :: IO ()
+forgetAll = do
+  atomicModifyIORef' cache (const (Map.empty, ()))
+  forgetTables
 
 -- * Macros
 
@@ -328,12 +403,17 @@ data ReadResult
 -- | Load one macro: from the cache, or read afresh.
 visit :: TagContext -> IORef TagTable -> ModSummary -> Need -> IO ReadResult
 visit cx ref ms n = do
-  (h, stored) <- fetchHashed cx.env ref e.home
-  cached <- cachedMacro h e
-  case (stored, cached) of
-    (Nothing, _) -> pure (Problems [noTable n.at (mkRdrUnqual e.occ) e.home])
-    (_, Just l) -> pure (Usable l)
-    (Just s, Nothing) -> case find (\sm -> sm.name == occNameString e.occ) s.macros of
+  fetchedTable <- fetchVersioned cx.env ref e.home
+  case fetchedTable of
+    Nothing -> pure (Problems [noTable n.at (mkRdrUnqual e.occ) e.home])
+    Just c -> do
+      cached <- cachedMacro c.version e
+      case cached of
+        Just l -> pure (Usable l)
+        Nothing -> readStored c.version c.stored
+  where
+    e = n.entity
+    readStored ver s = case find (\sm -> sm.name == occNameString e.occ) s.macros of
       Nothing -> pure Skipped
       Just sm -> do
         v <- importedSort cx ref e
@@ -346,11 +426,9 @@ visit cx ref ms n = do
               "Macrame.Internal.Load.visit"
               (text "the stub of a stored macro has no sort:" <+> ppr e.occ)
         case r of
-          Usable l -> cacheMacro h e l
+          Usable l -> cacheMacro ver e l
           _ -> pure ()
         pure r
-  where
-    e = n.entity
 
 -- | A macro whose module has no table, reported at a use.
 noTable :: SrcSpan -> RdrName -> Module -> Diagnostic

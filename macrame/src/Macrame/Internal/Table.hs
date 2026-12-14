@@ -1,6 +1,7 @@
 -- | A module's macro table: what another module needs to use its
 -- macros. Built when the module is parsed, written to its interface as
--- a module annotation, read back by module identity. Pure.
+-- a module annotation (or kept in memory, without code generation),
+-- read back by module identity. Pure.
 --
 -- See Note [Macro tables].
 module Macrame.Internal.Table
@@ -29,15 +30,24 @@ module Macrame.Internal.Table
     -- * Annotations
     annotation,
     fromAnnotations,
+
+    -- * Packed tables
+    Packed,
+    pack,
+    unpack,
+    packedBytes,
   )
 where
 
+import Data.Array.Byte (ByteArray)
 import Data.List (nub)
 import Data.List.NonEmpty (NonEmpty)
 import Data.Maybe (listToMaybe, mapMaybe)
+import Data.Word (Word8)
 import GHC.Data.EnumSet qualified as EnumSet
 import GHC.Data.FastString (unpackFS)
 import GHC.Driver.DynFlags (DynFlags (..))
+import GHC.Exts qualified as Exts
 import GHC.LanguageExtensions (Extension)
 import GHC.Serialized (deserializeWithData, serializeWithData, toSerialized)
 import GHC.Types.Annotations (AnnEnv, AnnTarget (..), Annotation (..), findAnns)
@@ -69,9 +79,10 @@ mean where the macro is defined.
 
 The table goes to the interface as a module annotation whose value is
 the encoded table, built here: GHC runs no code for it, unlike an ANN
-pragma (which runs code). Every module the plugin compiles stores one, empty if it
-defines no macro. So a module with no table was compiled without the
-plugin, or without code generation: GHC drops annotations then.
+pragma (which runs code). Every module the plugin compiles stores one,
+empty if it defines no macro. Without code generation GHC drops the
+annotation: the table is then kept in memory, packed as the same
+bytes. See Note [Without code generation] in "Macrame.Internal.NoCode".
 
 The encoding is 'show' and 'read' of the table, behind a header line.
 Strings are all GHC's serialiser has to handle, and they need no
@@ -232,3 +243,19 @@ annotation m s =
 fromAnnotations :: AnnEnv -> Module -> Maybe Stored
 fromAnnotations env m =
   listToMaybe (mapMaybe decode (findAnns deserializeWithData env (ModuleTarget m)))
+
+-- | A table as the bytes an annotation holds. Kept in memory for a
+-- module without code generation.
+newtype Packed = Packed ByteArray
+
+-- | Pack a table: the bytes of its annotation.
+pack :: Stored -> Packed
+pack = Packed . Exts.fromList . serializeWithData . encode
+
+-- | Unpack a table. Nothing if another format wrote it.
+unpack :: Packed -> Maybe Stored
+unpack (Packed b) = decode (deserializeWithData (Exts.toList b))
+
+-- | The bytes, for tests.
+packedBytes :: Packed -> [Word8]
+packedBytes (Packed b) = Exts.toList b
