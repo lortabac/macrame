@@ -90,6 +90,10 @@ A body can expand macros, including the one it belongs to, so a macro
 can recurse over a list. An argument can be the expansion of another
 macro, which is how the description of a type is shared between the
 macros that generate code from it ([Descriptions](#descriptions)).
+The description of a data type that already exists need not be
+written again: the built-in macro `descOf` reads it from the
+declaration
+([The description of an existing type](#the-description-of-an-existing-type)).
 
 **Sorts.** The types in a macro signature are called *sorts*
 ([Sorts](#sorts)). `Expr` is an expression, `Ty` a type, `Var` a
@@ -115,15 +119,18 @@ shape everything below.
 - *Names are unresolved.* The plugin runs before GHC knows what any
   name refers to. This is why every use of a macro is marked with
   `expand`: the plugin finds the uses without knowing what a name
-  means. It resolves three kinds of name itself, at the top level of a
-  module only: the name of a macro, the names of sorts, and tags
-  (section 11). It cannot ask what any other name refers to; the names
-  in generated code are resolved afterwards, each in the module where
-  it was written (section 11).
+  means. It resolves four kinds of name itself, at the top level of a
+  module only: the name of a macro, the names of sorts, tags, and the
+  type named after `descOf` (section 11). It cannot ask what any other
+  name refers to; the names in generated code are resolved afterwards,
+  each in the module where it was written (section 11).
 
 **Non-goals.** Macros are deliberately weaker than Template Haskell:
-no compile-time evaluation, no reification of types or instances, no
-access to the typechecker. Sorts are deliberately weaker than the types
+no compile-time evaluation, no reification of instances or of imported
+types, no access to the typechecker. A macro can read one thing
+besides its arguments: a data declaration of the module being
+compiled, through `descOf` (section 9). Sorts are deliberately weaker
+than the types
 of typed Template Haskell: they do not relate a macro to the types of
 the code it generates.
 
@@ -156,7 +163,9 @@ In a module compiled with the plugin:
   error alone.
 - **Sorts are imported.** A module that defines a macro imports the
   sorts of its signature from `Macrame`, like any type. A module that
-  only uses macros needs no import.
+  only uses macros needs no import of sorts. The built-in macro
+  `descOf` (section 9) is imported from `Macrame`, like any macro
+  from its module.
 - **Quotations need their extension.** The bodies of declaration and
   type macros are written as `[d| … |]` and `[t| … |]`, so a module
   that defines one enables `TemplateHaskellQuotes`, with a `LANGUAGE`
@@ -285,7 +294,9 @@ macro swap (a, b) = (b, a)
   binding is an ordinary value and not a macro: `expand alias` is an
   error (`UnknownMacro`), and so is `alias` passed by name, for a
   parameter of sort `Macro (…)`. A macro cannot be given a second
-  name; write a macro that expands it.
+  name; write a macro that expands it. There is one exception to the
+  rule: `descOf`, which `Macrame` exports, is a macro without clauses
+  (section 9).
 - GHC checks only that a signature is well formed. Checking the
   clauses and the uses against it is done by the plugin.
 - **A signature that names something not in scope, or something
@@ -429,6 +440,13 @@ data Constr
   | RecCon Con [Field]    -- a record constructor
 ```
 
+It also provides the shape `DataDesc`, which is what the built-in
+macro `descOf` gives (section 9):
+
+```haskell
+data DataDesc = DataDesc Con [Constr]
+```
+
 **Sort variables.** A lowercase type variable in a signature stands
 for any sort but `Decls`:
 
@@ -495,7 +513,9 @@ sort error in it. The one exception is a suspended macro, whose
 clauses are not checked until its signature can be read
 ([Signatures](#signatures)). A sort error in the arguments of a use
 is reported at the use. No sort error is reported during expansion; section 12 lists
-the few errors that are.
+the few errors that are. An error about the type named after `descOf`
+is reported at the definition, at the use or during expansion,
+depending on where the name is written (section 9).
 
 
 ## 4. Expanding a macro
@@ -656,6 +676,10 @@ Arguments are expanded first. To expand `expand m a1 … an`:
    ([Bodies and substitution](#6-bodies-and-substitution)).
 4. Replace the use with the expansion.
 5. Expand every `expand` in the expansion, by the same steps.
+
+The built-in macro `descOf` has no clauses. For a use of it, steps 2
+and 3 are replaced by reading the declaration of the type that its
+argument names (section 9).
 
 Consequences:
 
@@ -1828,7 +1852,10 @@ the module structure is fixed as well.
 
 A body can declare a data type, like any declaration. Such a type is
 not a shape that the same module's macros can use: the shapes of a
-module are those that its source declares or that it imports.
+module are those that its source declares or that it imports. Nor can
+`descOf` read it: it reads a declaration that the source of the module
+shows
+([below](#the-description-of-an-existing-type)).
 
 ### Descriptions
 
@@ -1889,12 +1916,15 @@ macro record (Record T fields) = [d| … |]
   only some of them gets a warning (section 5), and a use with another
   one is `NoMatchingMacroClause`. A consumer that is meant for records
   only is better given a shape that has only records.
-- The specification fixes no shapes besides `Field` and `Constr`,
-  which repetition relies on (section 7). The shapes that libraries
-  agree on are declared in the core package (section 16).
+- The specification fixes three shapes: `Field` and `Constr`, which
+  repetition relies on (section 7), and `DataDesc`, which `descOf`
+  gives ([below](#the-description-of-an-existing-type)). The shapes
+  that libraries agree on are declared in the core package
+  (section 16).
 - A macro cannot define a description
-  ([Output restrictions](#output-restrictions)), so a description is
-  always written by hand, as a `macro` clause.
+  ([Output restrictions](#output-restrictions)). A description is
+  written by hand, as a `macro` clause, or read from a data
+  declaration by `descOf`.
 
 Shorthands for common combinations are ordinary macros. The name of a
 macro can be passed as an argument (section 4), and a whole declaration
@@ -2056,6 +2086,271 @@ Notes:
 - The key is computed in one place, `jsonKey`, and is a string
   placeholder: the expansion of `expand jsonKey User userName` is the
   literal `"name"`.
+
+### The description of an existing type
+
+A project that already has its data types should not have to write
+each of them a second time, as a description. `descOf` is a built-in
+macro that takes the name of a data type and gives its description:
+
+```haskell
+data User = User { userName :: Text, userAge :: Int }
+
+expand deriveToJSON (expand asRecord (expand descOf User))
+-- descOf gives the term
+--   DataDesc User [RecCon User [userName :: Text, userAge :: Int]]
+```
+
+`deriveToJSON` is the consumer of the worked example, which takes a
+`RecordDesc`; `asRecord` is an ordinary macro that makes one from the
+result of `descOf` (below).
+
+`Macrame` exports the macro and the shape of its result:
+
+```haskell
+descOf :: Macro (Con -> DataDesc)
+
+data DataDesc = DataDesc Con [Constr]
+```
+
+Nothing in this subsection has been tried (section 15.2). This first
+version is small on purpose: it works on a type declared in the module
+being compiled, in ordinary syntax and without type parameters.
+Section 13 lists what is left out.
+
+- `DataDesc` holds the name of the type and its constructors, in the
+  order of the declaration. `Constr` is the shape of section 3.
+- `DataDesc` has one tag. A record and a sum are not told apart: a
+  record is a type with one `RecCon`.
+- `descOf` is used like any macro, with `expand`. A module that uses
+  it imports it from `Macrame`, and the import is marked as used,
+  like that of any macro (section 11).
+- A use is checked like any use (section 4): one argument of sort
+  `Con`, and a result of sort `DataDesc`. So a sort error is still
+  reported before anything is expanded.
+- `descOf` has no clauses. It is the one exception to "only a name
+  with clauses is a macro" (section 3). To expand a use, the plugin
+  reads the declaration instead of selecting a clause (section 4). It
+  counts as one expansion (section 12).
+- `descOf` can be passed by name, like any macro, for a parameter of
+  sort `Macro (Con -> DataDesc)` (section 4). The type name then
+  arrives through a variable (below).
+
+```haskell
+data Color = Red | Green | Blue
+-- DataDesc Color [PosCon Red [], PosCon Green [], PosCon Blue []]
+
+data Shape = Circle Double | Rect { width, height :: Double }
+-- DataDesc Shape
+--   [ PosCon Circle [Double]
+--   , RecCon Rect [width :: Double, height :: Double] ]
+
+newtype Age = Age Int
+-- DataDesc Age [PosCon Age [Int]]
+
+data Void
+-- DataDesc Void []
+```
+
+The result is a term, not text: a type such as `Maybe Int` stands in
+it as a `Ty`, and the keyword `type` plays no part.
+
+`DataDesc` has the same fields as the `SumDesc` of section 7. A
+consumer that wants a `RecordDesc` gets it with an ordinary macro:
+
+```haskell
+asRecord :: Macro (DataDesc -> RecordDesc)
+macro asRecord (DataDesc T [RecCon T fields]) = Record T fields
+```
+
+- `Record` assumes that the constructor has the name of the type. The
+  repeated variable `T` tests that (section 5).
+- The clause covers one length of the list and one tag, so the macro
+  gets `IncompleteMacroClauses`, and a use on any other type is
+  `NoMatchingMacroClause`.
+
+**Which declarations are accepted.** `descOf` accepts a `data` or
+`newtype` declaration that:
+
+- is written in the source of the module being compiled;
+- is in ordinary syntax, not GADT syntax, with no type parameters;
+- has only constructors named by identifiers, positional or record.
+
+Details:
+
+- Fields declared together, as `width, height :: Double`, are two
+  fields.
+- A constructor declared infix with an identifier, as in
+  ``data P = Int `Pair` Int``, is a `PosCon`.
+- A type with no constructors gives an empty list.
+- These are accepted and ignored: strictness marks, `UNPACK` pragmas,
+  `deriving` clauses and doc comments. A field `!Int` is described as
+  `Int`.
+- A use written in the type of a field, as in
+  `data T = T (expand pair Int)`, is expanded first, as in an
+  argument (section 4). It is expanded again for each `descOf` that
+  reads the declaration, as part of that outermost use. An error in
+  it is reported once, at the declaration. A declaration that leads
+  back to its own description this way, as
+  `data T = T (expand f (expand descOf T))`, is a `MacroCycle`
+  (section 12). Anything else in the type of a field is treated as in
+  a type written in an argument (section 10).
+
+Everything else is an error (below):
+
+- a type that the module imports (`NotLocalType`);
+- a type that the source of the module does not show, because a macro
+  or a Template Haskell splice generates it (`UnknownType`);
+- a declaration with a feature that is not supported
+  (`UnsupportedDeclaration`): type parameters; GADT syntax,
+  existential variables, a context on a constructor or on the type; a
+  constructor that is an operator;
+- a name that is not a data declaration (`UnsupportedDeclaration`
+  too): a type synonym, a class, a type family, a `type data`
+  declaration. A data instance cannot be named: its name is that of
+  the family.
+
+**The type name.** It is a fourth kind of name that the plugin
+resolves itself, after macro names, sorts and tags (section 11).
+
+- Only a name written in the module being compiled is resolved, and a
+  built name (section 7), which belongs to the using module. A name
+  written in any other module cannot be a type of this one, and is an
+  error without being resolved (`NotLocalType`). This differs from
+  ordinary names, which fall through to the using module when they
+  are not in scope where they were written.
+- The name is resolved as a type, at the top level of the module, by
+  the plugin's resolver.
+- It must be one type (`UnknownType`, `AmbiguousType`), declared in
+  the source of the module (`NotLocalType`).
+- The answer is compared with GHC's after renaming, like every name
+  the plugin resolves (`ResolutionMismatch`).
+
+The use and the declaration can come in any order, as for any use
+(section 4):
+
+```haskell
+expand jsonFor Account          -- fine
+data Account = Account { accountId :: Int }
+```
+
+Only a Template Haskell splice divides the module, as it does for GHC
+(section 11): a use written before a top-level `$(…)` does not see a
+type declared after it. GHC would also reject generated code there
+that refers to the type. A built name takes the segment of its
+outermost use.
+
+The name can reach `descOf` in several ways:
+
+| The name is | Result |
+|---|---|
+| Written at the use, or in a clause of this module | Resolved in this module. |
+| A head variable bound to a name written in this module | Resolved in this module. |
+| A built name | Resolved in this module. |
+| Written in another module: in a clause of it, or in an argument that one of its clauses passes | `NotLocalType`. |
+
+The second row is the usual wrapper, defined in a library:
+
+```haskell
+jsonFor :: Macro (Con -> Decls)
+macro jsonFor T = [d|
+    expand deriveToJSON (expand asRecord (expand descOf T))
+    expand deriveFromJSON (expand asRecord (expand descOf T))
+  |]
+
+expand jsonFor User       -- in the module that declares User
+```
+
+The name in the result is the argument itself, as it was written: a
+qualified name stays qualified, and metadata on it stays. The names
+of the constructors come from the declaration, so after
+`expand descOf M.User` the type is `M.User` and its constructor
+`User`: the repeated `T` of `asRecord` does not match them.
+
+**Where it works.** The outermost use that leads to `descOf` must be
+written in the module that declares the type. A description built
+with `descOf` can be named and reused in that module:
+
+```haskell
+user :: Macro DataDesc
+macro user = expand descOf User
+```
+
+It cannot be shared with other modules. The body of `user` is
+expanded at each use, so in another module `User` is a name written
+elsewhere, and the use is an error. A description written by hand has
+no such limit.
+
+**What the result means.** The description is the term that the user
+would get by writing it by hand as an argument, at the place where
+the type name was written.
+
+- The names of the constructors and of the fields, and the types of
+  the fields, are those of the declaration. They are identifiers of
+  this module, and GHC resolves them with the rest of the module.
+- Two names are identical by the rule of section 5: same spelling,
+  same module. A field name of the result is identical to the same
+  name written by the user in this module.
+- The types of the fields are the types as the declaration writes
+  them, so a test on a `Ty` compares names as written, as everywhere.
+- `descOf` adds no metadata.
+- Every name of the result carries the source location of the type
+  name, where it was written. An error that GHC reports about one of
+  them points there, not at the declaration (section 12).
+- There is no new rule for hygiene, capture or the origin of names.
+  One consequence: a local variable around the use can capture a name
+  of the result, as it can capture a name of a hand-written argument.
+  In `f userName = expand g (expand descOf User)`, a reference to the
+  field that `g` generates means the parameter. Nothing reports it:
+  `MacroNameCaptured` is about names written in clauses.
+- A type that only a use of `descOf` names is not kept alive
+  (section 11). If nothing in the generated code refers to it, GHC's
+  "defined but not used" warning is correct.
+
+The declaration is not changed, and nothing is generated by `descOf`
+itself: its result is a term of a shape, which never reaches code.
+
+**When the errors are reported.** Section 12 lists the four errors.
+When each is reported depends on where the type name is written:
+
+| The name is | Reported |
+|---|---|
+| Written as the argument, at a use in the code of the module | At the use, before expansion. |
+| Written as the argument, in a clause | When the defining module is compiled, even if the macro is never used, like every error that a definition decides (section 3). An imported type is `NotLocalType` there too: it can be local to no module that uses the macro. |
+| The same clause, expanded in another module | `NotLocalType`, during expansion, with a chain. |
+| Anything else: a variable, a built name, the result of a use | During expansion, with a chain. |
+
+The plugin reports `UnknownType` and `AmbiguousType` itself. GHC never
+sees the name, since the use is gone after expansion.
+
+When the type is not in scope and an expansion of the module defines
+a type of that name, the message of `UnknownType` says that the type
+is generated by a macro, and to use its description instead. That
+needs the top-level names that the expansions of the module define.
+The plugin knows them once every use is expanded, as for
+`GeneratedNameMismatch` (section 11), so the error is reported after
+the other uses are expanded. If the use that would
+generate the type fails itself, or if a Template Haskell splice
+generates the type, the plain message is given.
+
+**Limits that are not new.** `descOf` does not change what a consumer
+can generate. Two limits of section 13 matter more with it, because
+the form of the description is no longer chosen by its author:
+
+- *Positional fields cannot be bound.* No macro can generate
+  `f (Circle r) = …`: that needs one fresh variable per field and a
+  `spread` in a pattern. A consumer can declare, rebuild and
+  construct a positional constructor, and cannot read its fields.
+  Records are read with their selectors, and enums need no fields.
+- *No choice per element in a loop.* A list of constructors that
+  mixes `PosCon` and `RecCon` needs a helper macro with one clause
+  per tag.
+
+One convention differs too. The worked example says
+`userAge :@ Optional :: Int`, and its consumers declare `Maybe Int`.
+`descOf` gives the declared type, `Maybe Int`, with no tag. A library
+macro can turn one convention into the other; the language does
+nothing about it.
 
 
 ## 10. Type macros
@@ -2359,9 +2654,10 @@ it in the one case tried, which should not be relied on)**.
 
 ### Names the plugin resolves
 
-Three kinds of name mean something to the plugin itself, and it needs
+Four kinds of name mean something to the plugin itself, and it needs
 them before GHC has resolved the module: the name after `expand`, the
-names of sorts and shapes in a signature, and tags. The plugin resolves
+names of sorts and shapes in a signature, tags, and the type named
+after `descOf`. The plugin resolves
 them by Haskell's rules for top-level names, in the module where each
 is written.
 
@@ -2374,9 +2670,11 @@ is written.
   as it does for GHC: a name sees the definitions of its own segment,
   between two splices, and of the earlier segments, besides every
   import. A name written in a macro clause belongs to the segment of
-  the macro's signature. A name written inside a top-level splice, a
-  use of a declaration macro as a top-level line included, belongs to
-  the segment before the splice.
+  the macro's signature. A name written inside a top-level splice
+  belongs to the segment before the splice. A use of a declaration
+  macro as a top-level line looks like a splice to the parser, but is
+  expanded before GHC sees it. So it does not divide the module, and
+  a name inside it belongs to the segment where the line stands.
 - **What a name must be.** The name of a macro, after `expand` or
   passed by name for a `Macro (…)`, must be one value
   (`AmbiguousMacro`), and that value a macro (`UnknownMacro`). A tag
@@ -2384,7 +2682,9 @@ is written.
   in a signature must be a sort, a shape or a synonym of one
   (`MalformedSignature`, `MalformedShape`); if it is not in scope at
   all, or ambiguous, GHC reports it, since the signature is real, and
-  the plugin suspends that macro (section 3).
+  the plugin suspends that macro (section 3). The type named after
+  `descOf` must be one type (`UnknownType`, `AmbiguousType`), declared
+  in the source of the module being compiled (`NotLocalType`).
 - **Two names are the same if they are the same entity**, wherever and
   however each was written: `Record`, `Shapes.Record` and a `Record`
   imported through a re-exporting module are one tag.
@@ -2407,6 +2707,10 @@ is written.
   module, when it is compiled, and keep that meaning wherever the
   macro is used. A tag or a macro name that an argument supplies was
   resolved in the module where the argument was written.
+- **The type named after `descOf` is the exception.** It is resolved
+  only when it was written in the module being compiled, or built
+  there. Written in any other module, it is an error without being
+  resolved (section 9).
 
 ### Language extensions
 
@@ -2472,7 +2776,9 @@ Each name is marked on its own, so GHC's warnings stay exact. With
 import of `other` is redundant **(verified)**. A macro that is imported
 and never used, and a macro that is defined, not exported and never
 used, get GHC's own warning. The plugin has no warning of its own for
-either.
+either. `descOf` adds nothing to the table: its import is marked as
+used, like that of any macro, and the type it names is not kept alive
+(section 9).
 
 An import that only the signatures of macros use, for the names of
 sorts and shapes, is used by GHC's own account: the signatures are
@@ -2522,6 +2828,9 @@ checks keep expansion finite:
   doubles its argument at every step, which would exhaust memory long
   before the depth limit.
 
+A use of `descOf` (section 9) counts like any other use: as one
+expansion, with its result as a term under the node limit.
+
 The depth limit and the two size limits are defaults. Each can be
 changed with an option of
 the plugin, for a component or for one module: `max-depth`,
@@ -2537,7 +2846,9 @@ once.
 ### Locations
 
 Generated code carries the source location of the use written in the
-module that produced it. Arguments keep their own locations. An error
+module that produced it. Arguments keep their own locations. The
+names in the result of `descOf` have the location of the type name
+that was given to it (section 9). An error
 GHC reports in generated code therefore points at the use, and an error
 in an argument points into the argument.
 
@@ -2548,7 +2859,9 @@ written. The last frame is the use where the error is reported: the
 outermost use, or the use inside its arguments that fails. Every
 other frame is an
 `expand` written in a clause of the macro of the next frame, in its
-body or in an argument of another `expand` of that body. A use
+body or in an argument of another `expand` of that body. A use in
+the type of a field, reached through `descOf` (section 9), is a frame
+too: it is written in the declaration. A use
 written in an argument is not in the expansion of the use it is an
 argument of, which therefore adds no frame for it
 ([Termination](#termination)). A line quoted from a clause is given
@@ -2617,7 +2930,7 @@ the code of a module, at the use:
 | `MalformedShape` | A `data` or `newtype` declaration named in a signature, or whose constructor is used as a metadata tag, that has record syntax, type parameters, strictness marks, a context, a constructor in GADT syntax or with existential variables, an operator constructor, or a field that is not a sort, or that the module sees only through a `{-# SOURCE #-}` import whose boot file does not declare its constructors (sections 3 and 5). A field of sort `Decls` is a `SortMismatch` instead. Reported at the signature or at the tag. |
 | `QuotationInMacro` | A Template Haskell quotation in a body, other than `[d\| … \|]` or `[t\| … \|]` as the whole body, or in an argument of an `expand`. A name quotation (`'f`, `''T`) is not one. |
 | `MalformedExpand` | `expand`, written where an expression or a type goes, not applied to a name. |
-| `UnknownMacro` | A name written where the name of a macro is required, after `expand` or at a position of sort `Macro (…)`, is not the name of a macro: it is not in scope, or it is a value without `macro` clauses, a value of type `Macro …` included (section 3); or it is a macro that reaches the module only through a `{-# SOURCE #-}` import (section 11), or a macro whose module has no macro table because it was compiled without the plugin or without code generation (section 14). Each case has its own message. |
+| `UnknownMacro` | A name written where the name of a macro is required, after `expand` or at a position of sort `Macro (…)`, is not the name of a macro: it is not in scope, or it is a value without `macro` clauses other than `descOf`, a value of type `Macro …` included (section 3); or it is a macro that reaches the module only through a `{-# SOURCE #-}` import (section 11), or a macro whose module has no macro table because it was compiled without the plugin or without code generation (section 14). Each case has its own message. |
 | `AmbiguousMacro` | A name written where the name of a macro is required, after `expand` or at a position of sort `Macro (…)`, refers to two different values at the top level of its module. |
 | `WrongNumberOfArguments` | A use whose number of arguments is not the macro's arity. |
 | `SortMismatch` | A term that does not have the sort required of it: an argument, a body, a part of a structure, a hole in code, the list of a generator or of a `spread`, an operand of a name expression; a macro passed by name whose signature is not the one required, or has sort variables; a pattern that the sort of its position does not allow; a tag applied to the wrong number of fields; a use whose result sort its place does not accept; a body whose kind does not fit the result sort; the two positions of a repeated variable with different sorts; `Decls` anywhere but as the result of a signature, or as the value of a sort variable. |
@@ -2626,7 +2939,8 @@ the code of a module, at the use:
 | `AmbiguousTag` | A tag that refers to two different constructors where it is written. |
 | `ResolutionMismatch` | A name the plugin resolved means something else to GHC (section 11). Three cases, each with its own message: GHC finds a definition the plugin could not see, from a Template Haskell splice or an expansion of the module, where the plugin found nothing; GHC finds the name ambiguous between what the plugin found and such definitions; or the two answers disagree otherwise, which is a bug of the plugin's resolver and is reported as one. The first two include a name, in a signature or in a declaration it leads to, that the plugin found not in scope or ambiguous (section 3). Reported at the name, without an expansion chain, even when an expansion is the cause. |
 
-Expansion. These are the errors that are reported with an expansion
+Expansion. These, and in some cases the four errors about `descOf`
+below, are the errors that are reported with an expansion
 chain, at the outermost use or at the use inside its arguments that
 fails (above). All arise while the use is expanded, except
 `MacroNameCaptured`, which needs the names GHC resolved and is
@@ -2643,6 +2957,19 @@ detected after renaming (section 14):
 | `MacroCycle` | A use is reached again while it is being expanded, with identical arguments. |
 | `MacroExpansionTooDeep` | Nested expansions exceed the depth limit. |
 | `MacroExpansionTooLarge` | One outermost use causes more expansions than the size limit, or handles a term above the node limit. |
+
+The type named after `descOf`. These are reported at the use or at
+the clause where the name is written as the argument, without a
+chain; or during expansion, with a chain, when the name arrives
+through a variable, is a built name, or was written in another module
+(section 9). The names and the wording are provisional:
+
+| Name | Condition |
+|---|---|
+| `UnknownType` | The argument of `descOf` is not a type in scope where it was written. If an expansion of the module defines a type of that name, the message says so (section 9). |
+| `AmbiguousType` | The argument refers to two different types where it was written. |
+| `NotLocalType` | The argument is a type that the module being compiled imports, or a name written in another module. |
+| `UnsupportedDeclaration` | The argument names a declaration that `descOf` does not accept (section 9). The message names the feature. |
 
 Warnings:
 
@@ -2706,10 +3033,28 @@ recorded errors:
 - **Skipping elements and conditions in a loop**, a choice per element
   inside a loop, and loops over two lists in step. Choices are made by
   helper macros with several clauses, as in section 9. A list is filtered by a recursive macro (section 7).
-- **Inspecting declarations.** A macro sees only its arguments. It
-  cannot look up the fields of a type declared elsewhere. The
-  description of a type is shared through a
-  [description](#descriptions) instead.
+- **Inspecting declarations**, beyond what `descOf` reads
+  (section 9). A macro sees its arguments, and through `descOf` a
+  data declaration of the module being compiled. It cannot look up
+  anything else: an imported type, an instance, a class. The
+  description of a type from another module is shared through a
+  [description](#descriptions) written by hand.
+- **`descOf` on an imported type.** That needs the types of the
+  fields converted from GHC's compiled form back to syntax, and a
+  rule for tests on a `Ty` that nobody wrote. An intermediate step is
+  to store the text of the declaration in the macro table, so that a
+  description is shared between modules compiled with the plugin.
+- **`descOf` on a type with parameters.** They can come as a second
+  tag of `DataDesc`. The consumers that exist by then get
+  `IncompleteMacroClauses`, and a use on a parameterised type is
+  `NoMatchingMacroClause`, not wrong code. GADT syntax, existential
+  variables, contexts and operator constructors are left out too.
+- **Metadata from `descOf`.** It adds none, and the user cannot add
+  any per field. A later built-in could take it by name:
+  `expand descWith User [userAge :@ Optional]`, where the second
+  parameter is a plain `[Var]`, matched by spelling against the
+  fields of the type. Strictness marks could become metadata that
+  `descOf` adds to a field.
 - **Receiving an unexpanded use.** Arguments are always expanded before
   a macro sees them (section 4).
 - **Errors defined by a macro.** A macro cannot reject a use with a
@@ -3076,6 +3421,30 @@ each local binder scopes over. This is determined by syntax alone, but
 it means implementing Haskell's scoping rules for every binding form,
 including `where` blocks that scope over guards, and `do` blocks.
 
+**`descOf`.** Not implemented yet; the feasibility was judged by
+reading the code (section 15.2).
+
+- *Reading the declaration.* A reader turns a parsed data declaration
+  into a term. The types of the fields are read like types written in
+  an argument. The plugin already reads local declarations at parse
+  time, for shapes, so the declarations are at hand.
+- *Resolving.* The resolver is a pure function of the scopes of the
+  module being compiled, so it can be called during expansion. Each
+  identifier of a term records the module where it was written, which
+  is enough to tell a name of this module from any other.
+- *Recognising `descOf`.* It is an ordinary exported value with a
+  stub, so the lookup of an imported macro reads its signature as for
+  any macro. The plugin then recognises the entity and does not look
+  for a table: `Macrame` is compiled without the plugin and has none.
+- *Segments.* A use of a declaration macro as a top-level line parses
+  as a splice. Once such a line is expanded, GHC sees no splice, so
+  the line is not counted when the module is cut into segments
+  (section 11). Otherwise a use could not name a type declared after
+  it, or after another use.
+- *No new mechanism* for recompilation or for warnings. The import of
+  `descOf` is marked as used like that of any macro, and the type is
+  local, so there is no new dependency.
+
 **Considered and rejected: a marker for macro variables.**
 
 In a body, nothing distinguishes a name bound in the `where` part from
@@ -3198,11 +3567,14 @@ lists what was set aside on purpose.
 
 ### 15.1 To decide
 
-No decision about the language is open, apart from three names. What
+No decision about the language is open, apart from some names. What
 is left is deliberately left to the implementation:
 
 - **The names `Constr`, `PosCon` and `RecCon`** of the shape that
   `Spread` requires (section 3) are provisional.
+- **The names `descOf` and `DataDesc`**, and those of the four errors
+  about the type named after `descOf` (section 12), are provisional
+  too, as is the wording of their messages.
 - **The spelling of the fresh names** made by the hygiene rule. Two
   constraints are fixed (section 6): starting with an underscore, and
   unwritable in source. The names should also be readable in GHC's
@@ -3222,10 +3594,11 @@ open questions; they are listed in section 13.
 ### 15.2 To verify
 
 The mechanisms the plugin relies on have been tried in the two spikes
-(section 14), with the exceptions listed here. Eleven items are
+(section 14), with the exceptions listed here. Twelve items are
 listed; items 5 and 9 are settled, and item 11 is settled except for
-its first and last claims. Of the items that remain, the first six need
-an implementation; the others can be settled with the spikes:
+its first and last claims. Of the items that remain, the first six and
+the last need an implementation; the others can be settled with the
+spikes:
 
 1. **The expansion rules and the sort rules themselves.** Everything
    marked "(verified)" about syntax means that it parses. No macro has
@@ -3306,6 +3679,12 @@ an implementation; the others can be settled with the spikes:
       at a use in another package (section 11). This needs a second
       package: the task that resolves ordinary names, or the one that
       adds the macro library package.
+12. **`descOf`** (section 9). Nothing of it has been tried: reading a
+    data declaration into a term, resolving a type name during
+    expansion, comparing it with GHC afterwards, recognising a macro
+    without a table, and leaving top-level uses out when the module
+    is cut into segments, so that such a use no longer divides the
+    module (section 11).
 
 ### 15.3 Set aside
 
@@ -3325,7 +3704,8 @@ is deliberately left open.
 
 - **A core package**, `macrame`, holds the plugin, the module `Macrame`
   with the sorts (`Macro`, `Expr`, `Ty`, `Var`, `Con`, `Str`, `Decls`,
-  `:::`, `Field`, `Constr`), and a library of general macros
+  `:::`, `Field`, `Constr`, `DataDesc`) and the built-in macro
+  `descOf`, and a library of general macros
   that depend on nothing but `base`. Examples of what belongs there:
   the names of a record's fields as strings, applying a function to a
   list of arguments with `<*>` (the `apply` of section 9), and
