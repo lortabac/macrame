@@ -2132,6 +2132,9 @@ Section 13 lists what is left out.
   with clauses is a macro" (section 3). To expand a use, the plugin
   reads the declaration instead of selecting a clause (section 4). It
   counts as one expansion (section 12).
+- `descOf` can be passed by name, like any macro, for a parameter of
+  sort `Macro (Con -> DataDesc)` (section 4). The type name then
+  arrives through a variable (below).
 
 ```haskell
 data Color = Red | Green | Blue
@@ -2291,6 +2294,9 @@ the type name was written.
 - The types of the fields are the types as the declaration writes
   them, so a test on a `Ty` compares names as written, as everywhere.
 - `descOf` adds no metadata.
+- Every name of the result carries the source location of the type
+  name, where it was written. An error that GHC reports about one of
+  them points there, not at the declaration (section 12).
 - There is no new rule for hygiene, capture or the origin of names.
   One consequence: a local variable around the use can capture a name
   of the result, as it can capture a name of a hand-written argument.
@@ -2840,7 +2846,9 @@ once.
 ### Locations
 
 Generated code carries the source location of the use written in the
-module that produced it. Arguments keep their own locations. An error
+module that produced it. Arguments keep their own locations. The
+names in the result of `descOf` have the location of the type name
+that was given to it (section 9). An error
 GHC reports in generated code therefore points at the use, and an error
 in an argument points into the argument.
 
@@ -2922,7 +2930,7 @@ the code of a module, at the use:
 | `MalformedShape` | A `data` or `newtype` declaration named in a signature, or whose constructor is used as a metadata tag, that has record syntax, type parameters, strictness marks, a context, a constructor in GADT syntax or with existential variables, an operator constructor, or a field that is not a sort, or that the module sees only through a `{-# SOURCE #-}` import whose boot file does not declare its constructors (sections 3 and 5). A field of sort `Decls` is a `SortMismatch` instead. Reported at the signature or at the tag. |
 | `QuotationInMacro` | A Template Haskell quotation in a body, other than `[d\| … \|]` or `[t\| … \|]` as the whole body, or in an argument of an `expand`. A name quotation (`'f`, `''T`) is not one. |
 | `MalformedExpand` | `expand`, written where an expression or a type goes, not applied to a name. |
-| `UnknownMacro` | A name written where the name of a macro is required, after `expand` or at a position of sort `Macro (…)`, is not the name of a macro: it is not in scope, or it is a value without `macro` clauses other than `descOf`, a value of type `Macro …` included (section 3; whether `descOf` can be passed by name is open, section 15.1); or it is a macro that reaches the module only through a `{-# SOURCE #-}` import (section 11), or a macro whose module has no macro table because it was compiled without the plugin or without code generation (section 14). Each case has its own message. |
+| `UnknownMacro` | A name written where the name of a macro is required, after `expand` or at a position of sort `Macro (…)`, is not the name of a macro: it is not in scope, or it is a value without `macro` clauses other than `descOf`, a value of type `Macro …` included (section 3); or it is a macro that reaches the module only through a `{-# SOURCE #-}` import (section 11), or a macro whose module has no macro table because it was compiled without the plugin or without code generation (section 14). Each case has its own message. |
 | `AmbiguousMacro` | A name written where the name of a macro is required, after `expand` or at a position of sort `Macro (…)`, refers to two different values at the top level of its module. |
 | `WrongNumberOfArguments` | A use whose number of arguments is not the macro's arity. |
 | `SortMismatch` | A term that does not have the sort required of it: an argument, a body, a part of a structure, a hole in code, the list of a generator or of a `spread`, an operand of a name expression; a macro passed by name whose signature is not the one required, or has sort variables; a pattern that the sort of its position does not allow; a tag applied to the wrong number of fields; a use whose result sort its place does not accept; a body whose kind does not fit the result sort; the two positions of a repeated variable with different sorts; `Decls` anywhere but as the result of a signature, or as the value of a sort variable. |
@@ -3559,8 +3567,7 @@ lists what was set aside on purpose.
 
 ### 15.1 To decide
 
-No decision about the language is open, apart from some names and two
-points about `descOf`. What
+No decision about the language is open, apart from some names. What
 is left is deliberately left to the implementation:
 
 - **The names `Constr`, `PosCon` and `RecCon`** of the shape that
@@ -3568,11 +3575,6 @@ is left is deliberately left to the implementation:
 - **The names `descOf` and `DataDesc`**, and those of the four errors
   about the type named after `descOf` (section 12), are provisional
   too, as is the wording of their messages.
-- **Whether `descOf` can be passed by name**, for a parameter of sort
-  `Macro (Con -> DataDesc)` (section 4).
-- **The source location of the names in the result of `descOf`**:
-  that of the declaration, or that of the type name at the use
-  (section 12).
 - **The spelling of the fresh names** made by the hygiene rule. Two
   constraints are fixed (section 6): starting with an underscore, and
   unwritable in source. The names should also be readable in GHC's
