@@ -1,0 +1,24 @@
+Cycle.hs:32:6: error:
+    [Macrame] 'loop' is used again with the same arguments while it is being expanded
+        expand loop x  (Cycle.hs:7:16)
+      in the expansion of Cycle.loop, used at Cycle.hs:7:16
+      in the expansion of Cycle.loop, used at Cycle.hs:32:6
+
+Cycle.hs:35:6: error:
+    [Macrame] 'ping' is used again with the same arguments while it is being expanded
+        expand ping x  (Cycle.hs:13:16)
+      in the expansion of Cycle.ping, used at Cycle.hs:13:16
+      in the expansion of Cycle.pong, used at Cycle.hs:10:16
+      in the expansion of Cycle.ping, used at Cycle.hs:35:6
+
+Cycle.hs:38:6: error:
+    [Macrame] 'f' is used again with the same arguments while it is being expanded
+        expand f x  (Cycle.hs:17:23)
+      in the expansion of Cycle.f, used at Cycle.hs:17:23
+      in the expansion of Cycle.f, used at Cycle.hs:38:6
+
+Cycle.hs:42:19: error:
+    [Macrame] 'loop' is used again with the same arguments while it is being expanded
+        expand loop x  (Cycle.hs:7:16)
+      in the expansion of Cycle.loop, used at Cycle.hs:7:16
+      in the expansion of Cycle.loop, used at Cycle.hs:42:19

@@ -43,8 +43,7 @@ import Macrame.Internal.Reader
   )
 import Macrame.Internal.Sort (Sort)
 import Macrame.Internal.Term
-  ( Code (..),
-    Hole (..),
+  ( Hole (..),
     Identifier (..),
     Node (..),
     SiteKind (..),

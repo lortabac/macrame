@@ -1,0 +1,5 @@
+Local.hs:17:7: error:
+    [Macrame] No clause of 'labelled' matches its arguments
+        expand labelled [name]  (Local.hs:11:22)
+      in the expansion of Local.labelled, used at Local.hs:11:22
+      in the expansion of Local.checked, used at Local.hs:17:7

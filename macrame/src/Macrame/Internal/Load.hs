@@ -29,6 +29,7 @@ import Data.Foldable (toList)
 import Data.IORef (IORef, atomicModifyIORef', newIORef, readIORef)
 import Data.List (find)
 import Data.List.NonEmpty (NonEmpty (..))
+import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust, listToMaybe, maybeToList)
@@ -469,7 +470,7 @@ readMacro cx ref ms n extensions sm sort =
           steps <- traverse (readClause cx ref e sort) parsed
           let bad = concat [ds | Bad ds <- toList steps]
               held = [() | Held _ <- toList steps]
-          pure $ case traverse done steps of
+          pure $ case traverse done (NonEmpty.zip steps parsed) of
             Just cs -> case sort.result of
               Returns _ ->
                 Usable
@@ -491,8 +492,9 @@ readMacro cx ref ms n extensions sm sort =
       pprPanic
         "Macrame.Internal.Load.readMacro"
         (vcat [ppr e.home <+> text (occNameString e.occ), d])
-    done s = case s of
-      Step h b -> Just Clause {patterns = h.patterns, body = b.term}
+    done (s, p) = case s of
+      Step h b ->
+        Just Clause {patterns = h.patterns, body = b.term, source = Just p.stored.text}
       _ -> Nothing
     missingTable d = case d of
       UnknownMacro p | NoTable _ <- p.reason -> True

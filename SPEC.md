@@ -2865,9 +2865,13 @@ too: it is written in the declaration. A use
 written in an argument is not in the expansion of the use it is an
 argument of, which therefore adds no frame for it
 ([Termination](#termination)). A line quoted from a clause is given
-with its position. These positions are those of the definitions,
-which the macro tables store (section 14). Here `App.hs` uses a
-macro `checked` of `Lib.hs`, whose body expands `labelled`:
+with its position. For an error at a use written in a clause, the
+quoted line is that use, and the use is the innermost frame. An error
+whose failing use is the outermost use, or a use written in its
+arguments, quotes no line. `ArgumentNotAName` quotes the head variable
+at the binder. These positions are those of the definitions, which the
+macro tables store (section 14). Here `App.hs` uses a macro `checked`
+of `Lib.hs`, whose body expands `labelled`:
 
 ```
 App.hs:12:7: error:
@@ -2881,7 +2885,8 @@ Messages follow GHC's layout. After the header `file:line:col: error:`,
 a short message of one line stays on the header line; any other starts
 on the next line, indented by four. A chain of more than ten
 frames shows its five innermost and its five outermost frames, with a
-line `... <n> more expansions ...` between them.
+line `... <n> more expansions ...` between them
+(`... 1 more expansion ...` for one).
 
 A sort error is reported where the term of the wrong sort is written:
 in a clause, when its module is compiled, or in the arguments of a
@@ -2956,7 +2961,7 @@ detected after renaming (section 14):
 | `MacroNameCaptured` | In the module that defines a macro, a name written in one of its clauses and in scope at its top level lands as a reference inside the scope of a local variable of the same name (section 11). |
 | `MacroCycle` | A use is reached again while it is being expanded, with identical arguments. |
 | `MacroExpansionTooDeep` | Nested expansions exceed the depth limit. |
-| `MacroExpansionTooLarge` | One outermost use causes more expansions than the size limit, or handles a term above the node limit. |
+| `MacroExpansionTooLarge` | One outermost use causes more expansions than the size limit, or handles a term above the node limit. Reported at the use that fails; the message names the macro of the outermost use. |
 
 The type named after `descOf`. These are reported at the use or at
 the clause where the name is written as the argument, without a

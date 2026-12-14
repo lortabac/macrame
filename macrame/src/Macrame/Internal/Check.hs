@@ -87,7 +87,7 @@ import Macrame.Internal.Sort
 import Macrame.Internal.Sort qualified as Sort
 import Macrame.Internal.Term
   ( Bound (..),
-    Code (..),
+    Code,
     Hole (..),
     Identifier (..),
     Literal (..),
@@ -104,6 +104,7 @@ import Macrame.Internal.Term
     pprTerm,
     useWithArguments,
     useWithMacro,
+    withHoles,
   )
 
 {- Note [Checking sorts]
@@ -883,7 +884,7 @@ codeAt env w c t = case (c, w.writtenAs) of
 
 -- | The holes of code, by site.
 holes :: (Monad m) => Env m -> Where -> Code -> Term -> Reading m Term
-holes env w c t = (\hs -> t {node = Code c {holes = hs}}) <$> traverse one c.holes
+holes env w c t = (\hs -> t {node = Code (withHoles hs c)}) <$> traverse one c.holes
   where
     one h = Hole h.site <$> hole env w (kindOf h) h.term
     kindOf h = case h.site of

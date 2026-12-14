@@ -1,0 +1,14 @@
+MaxDepth.hs:14:5: error:
+    [Macrame] Expansions are nested more than 10 deep; the limit is set with -fplugin-opt=Macrame:max-depth=<n>
+        expand allOf xs  (MaxDepth.hs:8:29)
+      in the expansion of MaxDepth.allOf, used at MaxDepth.hs:8:29
+      in the expansion of MaxDepth.allOf, used at MaxDepth.hs:8:29
+      in the expansion of MaxDepth.allOf, used at MaxDepth.hs:8:29
+      in the expansion of MaxDepth.allOf, used at MaxDepth.hs:8:29
+      in the expansion of MaxDepth.allOf, used at MaxDepth.hs:8:29
+      ... 1 more expansion ...
+      in the expansion of MaxDepth.allOf, used at MaxDepth.hs:8:29
+      in the expansion of MaxDepth.allOf, used at MaxDepth.hs:8:29
+      in the expansion of MaxDepth.allOf, used at MaxDepth.hs:8:29
+      in the expansion of MaxDepth.allOf, used at MaxDepth.hs:8:29
+      in the expansion of MaxDepth.allOf, used at MaxDepth.hs:14:5

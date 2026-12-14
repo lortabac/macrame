@@ -1,0 +1,14 @@
+TooDeep.hs:10:5: error:
+    [Macrame] Expansions are nested more than 1000 deep; the limit is set with -fplugin-opt=Macrame:max-depth=<n>
+        expand deep (1 : xs)  (TooDeep.hs:7:17)
+      in the expansion of TooDeep.deep, used at TooDeep.hs:7:17
+      in the expansion of TooDeep.deep, used at TooDeep.hs:7:17
+      in the expansion of TooDeep.deep, used at TooDeep.hs:7:17
+      in the expansion of TooDeep.deep, used at TooDeep.hs:7:17
+      in the expansion of TooDeep.deep, used at TooDeep.hs:7:17
+      ... 991 more expansions ...
+      in the expansion of TooDeep.deep, used at TooDeep.hs:7:17
+      in the expansion of TooDeep.deep, used at TooDeep.hs:7:17
+      in the expansion of TooDeep.deep, used at TooDeep.hs:7:17
+      in the expansion of TooDeep.deep, used at TooDeep.hs:7:17
+      in the expansion of TooDeep.deep, used at TooDeep.hs:10:5

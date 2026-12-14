@@ -67,8 +67,7 @@ import Macrame.Internal.Diagnostic
 import Macrame.Internal.Reader (Got (..), TagLookup (..), readExprUse, readTypeUse)
 import Macrame.Internal.Scope (Entity (..))
 import Macrame.Internal.Term
-  ( Code (..),
-    Hole (..),
+  ( Hole (..),
     Identifier (..),
     Literal (..),
     LiteralValue (..),
@@ -84,6 +83,7 @@ import Macrame.Internal.Term
     placeholder,
     pprTerm,
     size,
+    withHoles,
   )
 import Macrame.Internal.Uses (isOutermostUse)
 import Macrame.Internal.Walk (Event (..), What (..), walk)
@@ -673,7 +673,7 @@ writerTests tc =
     applied = Term {at = noSrcSpan, metadata = [], node = App (name "f") (name "y" :| [])}
     argAt = mkSrcSpan (mkSrcLoc (fsLit "A.hs") 3 4) (mkSrcLoc (fsLit "A.hs") 3 5)
     withX t = case t.node of
-      Code c -> writeExpr t {node = Code c {holes = [Hole ExprSite (name "x")]}}
+      Code c -> writeExpr t {node = Code (withHoles [Hole ExprSite (name "x")] c)}
       _ -> Nothing
     listOf xs = Term {at = noSrcSpan, metadata = [], node = List xs}
     isNothing' :: Maybe a -> Bool

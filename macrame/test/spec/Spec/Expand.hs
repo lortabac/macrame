@@ -59,14 +59,17 @@ import Macrame.Internal.Coverage (Coverage (..))
 import Macrame.Internal.Diagnostic (Diagnostic, Shown (..))
 import Macrame.Internal.Expand
   ( ExpandEnv (..),
+    Limits (..),
     Outcome (..),
     Rewritten (..),
     bindingSpans,
     expandModule,
     expandUse,
+    limitsOf,
     normalise,
   )
 import Macrame.Internal.Heads (MacroHeads (..))
+import Macrame.Internal.Options (defaultOptions)
 import Macrame.Internal.Pattern
   ( Head (..),
     Lookups (..),
@@ -141,7 +144,17 @@ sorts =
     ("nilE", macroOf [] expr),
     ("nil", macroOf [] (listOf expr)),
     ("pick", macroOf [] varS),
-    ("viaBody", macroOf [] expr)
+    ("viaBody", macroOf [] expr),
+    ("loop", exprToExpr),
+    ("ping", exprToExpr),
+    ("pong", exprToExpr),
+    ("g", exprToExpr),
+    ("h", exprToExpr),
+    ("twice", exprToExpr),
+    ("pair2", macroOf [expr, expr] expr),
+    ("outer2", macroOf [] expr),
+    ("twoH", exprToExpr),
+    ("drop1", exprToExpr)
   ]
 
 exprToExpr :: MacroSort
@@ -171,9 +184,16 @@ data Setup = Setup
   }
 
 -- | Read and check the clauses and uses of a module, as the plugin
--- does.
+-- does, with the default limits.
 setup :: Toolchain -> [String] -> IO (Either String Setup)
-setup tc ls = do
+setup tc = setupWith tc defaultLimits
+
+defaultLimits :: Limits
+defaultLimits = limitsOf defaultOptions
+
+-- | 'setup' with other limits.
+setupWith :: Toolchain -> Limits -> [String] -> IO (Either String Setup)
+setupWith tc limits ls = do
   let extensions = baseExtensions ++ ["TemplateHaskellQuotes", "LambdaCase"]
   -- Signatures go last, so the lines of the clauses and uses are the
   -- lines given, from line 2. Their types are not read.
@@ -191,8 +211,9 @@ setup tc ls = do
         Setup
           { env =
               ExpandEnv
-                { table = clauseTable testModule bodies,
-                  binders = bindingSpans events
+                { table = clauseTable testModule (Just text) bodies,
+                  binders = bindingSpans events,
+                  limits
                 },
             uses,
             decls = collection.decls
@@ -315,8 +336,17 @@ expect ok why = if ok then Right () else Left why
 -- | Expand the last outermost use of a module.
 lastUse ::
   Toolchain -> [String] -> (Term -> Outcome -> Either String ()) -> IO (Either String ())
-lastUse tc ls k = do
-  r <- setup tc ls
+lastUse tc = lastUseWith tc defaultLimits
+
+-- | 'lastUse' with other limits.
+lastUseWith ::
+  Toolchain ->
+  Limits ->
+  [String] ->
+  (Term -> Outcome -> Either String ()) ->
+  IO (Either String ())
+lastUseWith tc limits ls k = do
+  r <- setupWith tc limits ls
   pure $
     r >>= \s -> case reverse s.uses of
       u : _ -> k u.term (expandUse s.env u.term)
@@ -324,7 +354,11 @@ lastUse tc ls k = do
 
 -- | The last use expands to this.
 gives :: Toolchain -> String -> [String] -> String -> Test
-gives tc n ls want = expandTest n $ lastUse tc ls $ \_ o ->
+gives tc = givesWith tc defaultLimits
+
+-- | 'gives' with other limits.
+givesWith :: Toolchain -> Limits -> String -> [String] -> String -> Test
+givesWith tc limits n ls want = expandTest n $ lastUseWith tc limits ls $ \_ o ->
   let g = shownOutcome o in expect (g == want) ("got " ++ g)
 
 -- | The last use expands to a term that prints like this, before
@@ -338,6 +372,15 @@ givesTerm tc n ls want = expandTest n $ lastUse tc ls $ \_ o -> case o of
 failure :: String -> [String] -> String
 failure m fs = unwords (("failed: [Macrame] " ++ m) : map ("in the expansion of " ++) fs)
 
+-- | 'failure' with a quoted line: the text, then its position.
+failureQuoting :: String -> String -> String -> [String] -> String
+failureQuoting m q at fs =
+  unwords
+    ( ("failed: [Macrame] " ++ m)
+        : (q ++ " (" ++ at ++ ")")
+        : map ("in the expansion of " ++) fs
+    )
+
 -- Tests
 
 -- | All expansion tests.
@@ -349,6 +392,8 @@ expandTests tc =
     ++ errorTests tc
     ++ abandonTests tc
     ++ locationTests tc
+    ++ cycleTests tc
+    ++ limitTests tc
     ++ normaliseTests
 
 -- Macros used by several tests.
@@ -421,17 +466,17 @@ nameTests tc =
       tc
       "a qualified name at a pattern variable"
       (lamM ++ ["x = expand lam M.y"])
-      (failure notAName ["Test.lam, used at Test.hs:3:5"]),
+      (failureQuoting notAName "v" "Test.hs:2:16" ["Test.lam, used at Test.hs:3:5"]),
     gives
       tc
       "a qualified name at a binder"
       ["macro letIn v = let v = 1 in v", "x = expand letIn M.y"]
-      (failure notAName ["Test.letIn, used at Test.hs:3:5"]),
+      (failureQuoting notAName "v" "Test.hs:2:21" ["Test.letIn, used at Test.hs:3:5"]),
     gives
       tc
       "a qualified name from a use in an argument"
       (lamM ++ pickM ++ ["x = expand lam (expand pick)"])
-      (failure notAName ["Test.lam, used at Test.hs:4:5"]),
+      (failureQuoting notAName "v" "Test.hs:2:16" ["Test.lam, used at Test.hs:4:5"]),
     gives
       tc
       "a qualified name from a use in a body"
@@ -439,8 +484,10 @@ nameTests tc =
           ++ pickM
           ++ ["macro viaBody = expand lam (expand pick)", "x = expand viaBody"]
       )
-      ( failure
+      ( failureQuoting
           notAName
+          "v"
+          "Test.hs:2:16"
           ["Test.lam, used at Test.hs:4:17", "Test.viaBody, used at Test.hs:5:5"]
       ),
     gives
@@ -475,8 +522,10 @@ errorTests tc =
       tc
       "no clause matches, in a body"
       (litM ++ ["macro c = expand lit 2", "x = expand c"])
-      ( failure
+      ( failureQuoting
           noClause
+          "expand lit 2"
+          "Test.hs:3:11"
           ["Test.lit, used at Test.hs:3:11", "Test.c, used at Test.hs:4:5"]
       ),
     gives
@@ -556,6 +605,233 @@ locationTests tc =
     position s = case s of
       RealSrcSpan r _ -> show (srcSpanStartLine r, srcSpanStartCol r)
       _ -> "?"
+
+cycleTests :: Toolchain -> [Test]
+cycleTests tc =
+  [ gives
+      tc
+      "a cycle"
+      ["macro loop x = expand loop x", "x = expand loop 1"]
+      ( failureQuoting
+          (again "loop")
+          "expand loop x"
+          "Test.hs:2:16"
+          ["Test.loop, used at Test.hs:2:16", "Test.loop, used at Test.hs:3:5"]
+      ),
+    gives
+      tc
+      "a cycle through another macro"
+      [ "macro ping x = expand pong x",
+        "macro pong x = expand ping x",
+        "x = expand ping 1"
+      ]
+      ( failureQuoting
+          (again "ping")
+          "expand ping x"
+          "Test.hs:3:16"
+          [ "Test.ping, used at Test.hs:3:16",
+            "Test.pong, used at Test.hs:2:16",
+            "Test.ping, used at Test.hs:4:5"
+          ]
+      ),
+    gives
+      tc
+      "a cycle through an argument of a use in a body"
+      ["macro f x = expand g (expand f x)", "macro g x = x", "x = expand f 1"]
+      ( failureQuoting
+          (again "f")
+          "expand f x"
+          "Test.hs:2:23"
+          ["Test.f, used at Test.hs:2:23", "Test.f, used at Test.hs:4:5"]
+      ),
+    gives
+      tc
+      "other arguments are not a cycle"
+      (allOfM ++ ["x = expand allOf [p, p, p]"])
+      "p && (p && (p && True))",
+    gives
+      tc
+      "uses side by side are not a cycle"
+      (hM ++ ["macro twice x = expand h x + expand h x", "x = expand twice 1"])
+      "(1 * 2) + (1 * 2)",
+    gives
+      tc
+      "the same use in two arguments is not a cycle"
+      (hM ++ pair2M ++ ["x = expand pair2 (expand h 1) (expand h 1)"])
+      "(1 * 2,  1 * 2)"
+  ]
+  where
+    again m =
+      "'" ++ m ++ "' is used again with the same arguments while it is being expanded"
+
+limitTests :: Toolchain -> [Test]
+limitTests tc =
+  [ givesWith
+      tc
+      (depth 3)
+      "as deep as the limit"
+      (allOfM ++ ["x = expand allOf [a, b]"])
+      "a && (b && True)",
+    givesWith
+      tc
+      (depth 3)
+      "deeper than the limit"
+      (allOfM ++ ["x = expand allOf [a, b, c]"])
+      ( failureQuoting
+          (tooDeep 3)
+          "expand allOf xs"
+          "Test.hs:3:29"
+          [ "Test.allOf, used at Test.hs:3:29",
+            "Test.allOf, used at Test.hs:3:29",
+            "Test.allOf, used at Test.hs:3:29",
+            "Test.allOf, used at Test.hs:4:5"
+          ]
+      ),
+    givesWith
+      tc
+      (depth 2)
+      "uses in an argument of a use in a body add no depth"
+      (hM ++ ["macro outer2 = expand h (expand h (expand h 1))", "x = expand outer2"])
+      "((1 * 2) * 2) * 2",
+    givesWith
+      tc
+      (expansions 2)
+      "uses in arguments count"
+      (doubleM ++ ["x = expand double (expand double (expand double 1))"])
+      (failure (tooMany "double" 2) ["Test.double, used at Test.hs:3:5"]),
+    givesWith
+      tc
+      (expansions 2)
+      "the count trips in an argument"
+      (doubleM ++ hM ++ twoHM ++ ["x = expand double (expand twoH 1)"])
+      ( failureQuoting
+          (tooMany "double" 2)
+          "expand h (expand h x)"
+          "Test.hs:4:16"
+          ["Test.h, used at Test.hs:4:16", "Test.twoH, used at Test.hs:5:20"]
+      ),
+    expandTest "each outermost use has its own count" $ do
+      r <-
+        setupWith
+          tc
+          (expansions 2)
+          ( doubleM
+              ++ [ "y = expand double (expand double 1)",
+                   "x = expand double (expand double 2)"
+                 ]
+          )
+      pure $
+        r >>= \s ->
+          let w = expandModule s.env s.uses s.decls
+           in expect (null w.diagnostics) ("got " ++ messages' w.diagnostics),
+    givesWith
+      tc
+      (nodes 5)
+      "an argument with too many nodes"
+      (["macro drop1 _ = 1"] ++ ["x = expand drop1 (a + b + c)"])
+      (failure (tooBig "drop1" 5) ["Test.drop1, used at Test.hs:3:5"]),
+    givesWith
+      tc
+      (nodes 5)
+      "a result with too many nodes"
+      (doubleM ++ ["x = expand double y"])
+      (failure (tooBig "double" 5) ["Test.double, used at Test.hs:3:5"]),
+    givesWith
+      tc
+      (nodes 5)
+      "the outermost macro is named"
+      (["macro drop1 _ = 1"] ++ doubleM ++ ["x = expand drop1 (expand double y)"])
+      (failure (tooBig "drop1" 5) ["Test.double, used at Test.hs:4:19"]),
+    -- The argument y has size 2, the result 1 size 1.
+    givesWith
+      tc
+      (nodes 2)
+      "a term as big as the limit"
+      ["macro drop1 _ = 1", "x = expand drop1 y"]
+      "1",
+    givesWith
+      tc
+      (nodes 1)
+      "a term one over the limit"
+      ["macro drop1 _ = 1", "x = expand drop1 y"]
+      (failure (tooBig "drop1" 1) ["Test.drop1, used at Test.hs:3:5"]),
+    givesWith
+      tc
+      (nodes 5)
+      "a result with too many nodes, in a body"
+      (doubleM ++ ["macro outer = expand double y", "x = expand outer"])
+      ( failureQuoting
+          (tooBig "outer" 5)
+          "expand double y"
+          "Test.hs:3:15"
+          ["Test.double, used at Test.hs:3:15", "Test.outer, used at Test.hs:4:5"]
+      ),
+    -- c counts one, lit one more, before its match fails.
+    givesWith
+      tc
+      (expansions 1)
+      "a failed match counts"
+      (litM ++ ["macro c = expand lit 2", "x = expand c"])
+      ( failureQuoting
+          (tooMany "c" 1)
+          "expand lit 2"
+          "Test.hs:3:11"
+          ["Test.lit, used at Test.hs:3:11", "Test.c, used at Test.hs:4:5"]
+      ),
+    givesWith
+      tc
+      (expansions 2)
+      "a failed match within the count"
+      (litM ++ ["macro c = expand lit 2", "x = expand c"])
+      ( failureQuoting
+          "No clause of 'lit' matches its arguments"
+          "expand lit 2"
+          "Test.hs:3:11"
+          ["Test.lit, used at Test.hs:3:11", "Test.c, used at Test.hs:4:5"]
+      ),
+    expandTest "two errors in one use give one diagnostic" $ do
+      r <- setup tc (litM ++ pair2M ++ ["x = expand pair2 (expand lit 2) (expand lit 3)"])
+      pure $
+        r >>= \s -> case (expandModule s.env s.uses s.decls).diagnostics of
+          [d] ->
+            let g = oneMessage d
+                want =
+                  "[Macrame] No clause of 'lit' matches its arguments "
+                    ++ "in the expansion of Test.lit, used at Test.hs:4:19"
+             in expect (g == want) ("got " ++ g)
+          ds -> Left ("got " ++ messages' ds)
+  ]
+  where
+    depth n = defaultLimits {depth = n}
+    expansions n = defaultLimits {expansions = n}
+    nodes n = defaultLimits {nodes = n}
+    hint o = "; the limit is set with -fplugin-opt=Macrame:" ++ o ++ "=<n>"
+    tooDeep :: Int -> String
+    tooDeep n =
+      "Expansions are nested more than " ++ show n ++ " deep" ++ hint "max-depth"
+    tooMany :: String -> Int -> String
+    tooMany m n =
+      "Expanding '"
+        ++ m
+        ++ "' takes more than "
+        ++ show n
+        ++ " expansions"
+        ++ hint "max-expansions"
+    tooBig :: String -> Int -> String
+    tooBig m n =
+      "Expanding '"
+        ++ m
+        ++ "' handles a term of more than "
+        ++ show n
+        ++ " syntax nodes"
+        ++ hint "max-nodes"
+    twoHM = ["macro twoH x = expand h (expand h x)"]
+    litM = ["macro lit 1 = True"]
+    messages' = intercalate " | " . map oneMessage
+
+hM, pair2M :: [String]
+hM = ["macro h x = x * 2"]
+pair2M = ["macro pair2 a b = (a, b)"]
 
 -- | Every location of a term and its parts.
 spansOf :: Term -> [SrcSpan]

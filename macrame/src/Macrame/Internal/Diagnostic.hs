@@ -250,7 +250,9 @@ data Diagnostic
 
 -- | Where an error during expansion happened: a chain of uses.
 data Expansion = Expansion
-  { -- | The line of a clause where it happened, if there is one.
+  { -- | The line of a clause where it happened, if there is one: the
+    -- failing use, when it is written in a clause. Nothing when it is
+    -- written in the module.
     line :: Maybe ClauseLine,
     -- | The uses inside the expansion of 'use', innermost first.
     inner :: [Frame],
@@ -752,7 +754,9 @@ data MacroExpansionTooDeep = MkMacroExpansionTooDeep
 
 data MacroExpansionTooLarge = MkMacroExpansionTooLarge
   { expansion :: Expansion,
-    -- | The macro of the outermost use.
+    -- | The macro of the outermost use: the limits are for it. The
+    -- error is reported at 'expansion', which can be a use in its
+    -- arguments.
     macro :: Global,
     limit :: SizeLimit
   }

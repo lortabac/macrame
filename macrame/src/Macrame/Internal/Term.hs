@@ -1,3 +1,4 @@
+{-# LANGUAGE DataKinds #-}
 {-# LANGUAGE MonoLocalBinds #-}
 
 -- | Terms: the syntax a macro handles, as values. Pure.
@@ -22,11 +23,13 @@ module Macrame.Internal.Term
     Sorted (..),
 
     -- * Opaque code
-    Code (writtenIn, syntax, holes, rendered),
+    Code,
     Syntax (..),
     Hole (..),
     SiteKind (..),
     code,
+    relocateCode,
+    withHoles,
     placeholder,
     placeholderIndex,
 
@@ -67,6 +70,7 @@ import GHC.Hs
     Pat,
   )
 import GHC.Parser.Annotation (LocatedN)
+import GHC.Records (HasField (..))
 import GHC.Types.Name.Occurrence (NameSpace, mkOccNameFS, occNameFS, occNameString)
 import GHC.Types.Name.Reader (RdrName (..), rdrNameOcc)
 import GHC.Types.SourceText (FractionalLit (..), IntegralLit (..))
@@ -267,13 +271,29 @@ data Sorted = Sorted {result :: Result, term :: Term}
 -- | Opaque code: GHC's tree, where every site is a placeholder, and the
 -- terms read at the sites. Hole n is @holes !! n@. Build it with
 -- 'code'. See Note [Terms].
-data Code = MkCode
-  { writtenIn :: Module,
-    syntax :: Syntax,
-    holes :: [Hole],
-    -- | The text identity compares. See 'identical'.
-    rendered :: String
-  }
+--
+-- 'code' also works out two things from the tree, once: the text that
+-- 'identical' compares (@c.rendered@) and the node count of the tree,
+-- holes left out, for 'size'. They must not go stale, so the
+-- constructor is hidden and the parts (module, tree, holes, text,
+-- count) can only be read, as @c.writtenIn@, @c.syntax@, @c.holes@ and
+-- @c.rendered@. It is positional because a 'HasField' instance can't
+-- live next to a field of the same name. To change a 'Code', use
+-- 'relocateCode' or 'withHoles', which keep the text and count right,
+-- or rebuild it with 'code'.
+data Code = MkCode Module Syntax [Hole] String Int
+
+instance HasField "writtenIn" Code Module where
+  getField (MkCode m _ _ _ _) = m
+
+instance HasField "syntax" Code Syntax where
+  getField (MkCode _ s _ _ _) = s
+
+instance HasField "holes" Code [Hole] where
+  getField (MkCode _ _ hs _ _) = hs
+
+instance HasField "rendered" Code String where
+  getField (MkCode _ _ _ r _) = r
 
 -- | Expression, type or declaration syntax.
 data Syntax
@@ -301,14 +321,35 @@ data SiteKind
     LineSite
   deriving (Eq, Show)
 
--- | Opaque code, with its text for 'identical' worked out once.
+-- | Opaque code, with its text and node count worked out once.
 code :: Module -> Syntax -> [Hole] -> Code
-code m s hs = MkCode {writtenIn = m, syntax = s, holes = hs, rendered = render s}
+code m s hs = MkCode m s hs (render s) (syntaxNodes s)
   where
     render x = showSDocOneLine defaultSDocContext $ case x of
       ExprSyntax e -> ppr (unparen e)
       TySyntax t -> ppr (unparen t)
       DeclsSyntax ds -> hsep (punctuate semi (map (ppr . unparen) ds))
+
+-- | The code with every location of its tree set to one. The text and
+-- the count stay: they don't depend on locations.
+relocateCode :: SrcSpan -> Code -> Code
+relocateCode at (MkCode m s hs r n) = MkCode m (relocateSyntax s) hs r n
+  where
+    relocateSyntax x = case x of
+      ExprSyntax e -> ExprSyntax (relocate at e)
+      TySyntax t -> TySyntax (relocate at t)
+      DeclsSyntax ds -> DeclsSyntax (relocate at ds)
+
+-- | Every location inside, set to one.
+relocate :: forall a. (Data a) => SrcSpan -> a -> a
+relocate at x
+  | Just Refl <- eqT @a @SrcSpan = at
+  | noSyntaxInside x = x
+  | otherwise = gmapT (relocate at) x
+
+-- | The code with other holes. The count leaves holes out.
+withHoles :: [Hole] -> Code -> Code
+withHoles hs (MkCode m s _ r n) = MkCode m s hs r n
 
 -- | The placeholder for hole n, in a namespace. See Note [Terms].
 placeholder :: Int -> NameSpace -> RdrName
@@ -472,12 +513,14 @@ nodeSize n = case n of
   Bound _ -> 1
   ConsChain xs t -> sum (fmap size xs) + size t
   Node _ xs -> sum (map size xs)
-  Code c -> syntaxNodes c.syntax + sum (map (size . (.term)) c.holes)
-  where
-    syntaxNodes s = case s of
-      ExprSyntax e -> nodes e
-      TySyntax ty -> nodes ty
-      DeclsSyntax ds -> nodes ds
+  Code (MkCode _ _ hs _ k) -> k + sum (map (size . (.term)) hs)
+
+-- | The expression, type and pattern nodes of some syntax.
+syntaxNodes :: Syntax -> Int
+syntaxNodes s = case s of
+  ExprSyntax e -> nodes e
+  TySyntax ty -> nodes ty
+  DeclsSyntax ds -> nodes ds
 
 -- | The expression, type and pattern nodes inside.
 nodes :: (Data a) => a -> Int
@@ -511,7 +554,9 @@ eraseNode n = case n of
   Bound _ -> n
   ConsChain xs t -> ConsChain (fmap erase xs) (erase t)
   Node t xs -> Node t (map erase xs)
-  Code c -> Code c {holes = map (\h -> Hole {site = h.site, term = erase h.term}) c.holes}
+  Code c -> Code (withHoles (map eraseHole c.holes) c)
+  where
+    eraseHole h = Hole {site = h.site, term = erase h.term}
 
 -- | Every tag in a term, in its metadata, parts and holes.
 tagsIn :: Term -> [TagRef]

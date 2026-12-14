@@ -9,6 +9,8 @@ module Macrame.Internal.Expand
     Clauses (..),
     Table,
     ExpandEnv (..),
+    Limits (..),
+    limitsOf,
     bindingSpans,
 
     -- * Expanding
@@ -24,7 +26,7 @@ module Macrame.Internal.Expand
   )
 where
 
-import Control.Monad (ap, liftM)
+import Control.Monad (ap, liftM, when)
 import Data.Data (Data, gmapT)
 import Data.Foldable (toList, traverse_)
 import Data.List.NonEmpty (NonEmpty (..))
@@ -43,36 +45,45 @@ import GHC.Types.Name.Reader (RdrName (..), rdrNameOcc)
 import GHC.Types.SrcLoc (RealSrcSpan, SrcSpan (..), unLoc)
 import GHC.Utils.Outputable (ppr, text, (<+>))
 import GHC.Utils.Panic (pprPanic)
+import Macrame.Internal.Clause (snippet)
 import Macrame.Internal.Diagnostic
   ( ArgumentNotAName (..),
+    ClauseLine (..),
     Diagnostic (..),
     Expansion (..),
     Frame (..),
     Global,
+    MacroCycle (..),
+    MacroExpansionTooDeep (..),
+    MacroExpansionTooLarge (..),
     NoMatchingMacroClause (..),
+    SizeLimit (..),
   )
 import Macrame.Internal.Match (Bindings, matchHead)
+import Macrame.Internal.Options (Options (..))
 import Macrame.Internal.Pattern (Pattern)
-import Macrame.Internal.Scope (Entity (..))
+import Macrame.Internal.Scope (Entity (..), toGlobal)
 import Macrame.Internal.Sort (Result (..))
 import Macrame.Internal.Term
   ( Bound (..),
-    Code (..),
     Hole (..),
     Identifier (..),
     Node (..),
     Piece (..),
     SiteKind (..),
     Sorted (..),
-    Syntax (..),
     Term (..),
     Use (..),
     WrittenAs (..),
     erase,
+    identical,
     noSyntaxInside,
     pprTerm,
+    relocateCode,
+    size,
     useWithArguments,
     useWithMacro,
+    withHoles,
   )
 import Macrame.Internal.Walk
   ( Event (..),
@@ -114,19 +125,57 @@ type variable binder) can't take a qualified name: ArgumentNotAName.
 Other names in code (a constructor in a pattern, a field label, an
 operator in backticks, a name quote) can.
 
-Some uses can't be expanded yet: one of an imported macro, of a
-declaration macro, or of a local macro with clauses that were not read.
-Meeting one anywhere abandons the whole outermost use: it is left as
-written, with no message, and GHC reports the expand it can't find.
+Some uses can't be expanded: one of a declaration macro, or of a
+macro whose clauses were not read. Meeting one anywhere abandons the
+whole outermost use: it is left as written, with no message, and GHC
+reports the expand it can't find.
 
-Expansion has no limits yet: a macro that calls itself with no base
-case loops.
+The chain: the uses being expanded, innermost first. A root starts a
+new one. A use in a body adds a frame on top of the use whose body it
+is in. A use in an argument of a use in a body is expanded before that
+use, on the same chain. Each use gets its frame before it is checked,
+so the use that fails is always the innermost frame.
+
+Each use, once its arguments are done, is checked in this order. The
+limits are in 'Limits', set by the options max-depth, max-expansions
+and max-nodes:
+
+1. Cycle: a use on the chain with the same macro and identical
+   arguments (positions don't count) would loop: MacroCycle. The size
+   of each argument is compared first, so arguments that change, like
+   a growing list or an accumulator, stay cheap. Uses side by side, or
+   in two arguments, are not on each other's chain.
+2. Depth: the root is depth 1. More than max-depth frames:
+   MacroExpansionTooDeep.
+3. Count: each use that gets here counts one expansion, one that then
+   fails to match included. The count is for the outermost use, the
+   roots in its arguments included. More than max-expansions:
+   MacroExpansionTooLarge.
+4. Nodes: an argument, and then the result, bigger than max-nodes
+   (see 'size'): MacroExpansionTooLarge. Terms half built are not
+   measured.
+
+Both size errors name the macro of the outermost use, since the limits
+are for it, but are reported at the use that fails, with its chain.
+
+The first error stops the whole outermost use, so it is reported once.
+
+Quoted line: an error at a use written in a clause quotes that use,
+from the clause's text, with its position. For ArgumentNotAName it is
+the head variable at the binder. An error at the outermost use, or at
+a root in its arguments, quotes nothing: the use is in the module.
 -}
 
 -- * Tables
 
 -- | One clause of a macro.
-data Clause = Clause {patterns :: [Pattern], body :: Term}
+data Clause = Clause
+  { patterns :: [Pattern],
+    body :: Term,
+    -- | The text the body's buffer offsets point into, for quoted
+    -- lines: the module's source, or the clause's stored text.
+    source :: Maybe String
+  }
 
 -- | The clauses of a macro, in order.
 data Clauses = Clauses {macro :: Global, clauses :: NonEmpty Clause}
@@ -139,8 +188,23 @@ data ExpandEnv = ExpandEnv
   { table :: Table,
     -- | Where names bind, in the clause bodies: binders and top-level
     -- definitions, from the walk.
-    binders :: Set RealSrcSpan
+    binders :: Set RealSrcSpan,
+    limits :: Limits
   }
+
+-- | The limits on expansion. See Note [Expansion].
+data Limits = Limits
+  { -- | How many uses can nest.
+    depth :: Int,
+    -- | How many expansions one outermost use can cause.
+    expansions :: Int,
+    -- | How big a term can be, by 'size'.
+    nodes :: Int
+  }
+
+-- | The limits the options set.
+limitsOf :: Options -> Limits
+limitsOf o = Limits {depth = o.maxDepth, expansions = o.maxExpansions, nodes = o.maxNodes}
 
 -- | Where names bind: binders and top-level definitions, as the walk
 -- reports them. Clause bodies are in the module, so their binders are
@@ -232,10 +296,17 @@ data Outcome
 
 -- | Expand a use, as a root. See Note [Expansion].
 expandUse :: ExpandEnv -> Term -> Outcome
-expandUse env t = case run (root t) env Progress {frames = []} of
-  (Right x, _) -> Done x
-  (Left Unexpandable, _) -> Abandoned
-  (Left (Stopped d), _) -> Failed d
+expandUse env t = case t.node of
+  Use u -> case u.macro.referent of
+    -- Checked uses always have one.
+    Nothing -> Abandoned
+    Just e -> case run (root t) (start (toGlobal e)) Counts {expansions = 0} of
+      (Right x, _) -> Done x
+      (Left Unexpandable, _) -> Abandoned
+      (Left (Stopped d), _) -> Failed d
+  _ -> pprPanic "Macrame.Internal.Expand.expandUse" (pprTerm t)
+  where
+    start g = Context {env, outermost = g, active = [], depth = 0, place = InModule}
 
 -- | Join a @:@ chain whose tail became a list: @x : [a]@ is @[x, a]@,
 -- and @x : (y : t)@ is @x : y : t@. Any other tail stays.
@@ -256,57 +327,127 @@ data Stop
     Unexpandable
   | Stopped Diagnostic
 
--- | What expansion carries along.
-newtype Progress = Progress
-  { -- | The uses being expanded, innermost first. The last is the root.
-    frames :: [Frame]
+-- | Where expansion is now.
+data Context = Context
+  { env :: ExpandEnv,
+    -- | The macro of the outermost use. The size limits are for it.
+    outermost :: Global,
+    -- | The uses being expanded, innermost first. The last is the root.
+    active :: [Active],
+    -- | The length of 'active'.
+    depth :: !Int,
+    -- | Where the term being expanded is written.
+    place :: Place
   }
 
--- | Expansion: the environment, what it carries, and a way to stop.
-newtype Expanding a = Expanding (ExpandEnv -> Progress -> (Either Stop a, Progress))
+-- | Where a term is written, for a quoted line.
+data Place
+  = -- | In the module: nothing to quote.
+    InModule
+  | -- | In a clause, with the text its offsets point into.
+    InClause (Maybe String)
+
+-- | A use being expanded.
+data Active = Active
+  { frame :: Frame,
+    macro :: Entity,
+    arguments :: [Term],
+    -- | The size of each argument.
+    sizes :: [Int]
+  }
+
+-- | What one outermost use has used up.
+data Counts = Counts {expansions :: !Int}
+
+-- | Expansion: where it is, what it used up, and a way to stop.
+newtype Expanding a = Expanding (Context -> Counts -> (Either Stop a, Counts))
 
 instance Functor Expanding where
   fmap = liftM
 
 instance Applicative Expanding where
-  pure x = Expanding (\_ p -> (Right x, p))
+  pure x = Expanding (\_ n -> (Right x, n))
   (<*>) = ap
 
 instance Monad Expanding where
-  Expanding m >>= k = Expanding $ \e p -> case m e p of
-    (Left s, p') -> (Left s, p')
-    (Right x, p') -> run (k x) e p'
+  Expanding m >>= k = Expanding $ \c n -> case m c n of
+    (Left s, n') -> (Left s, n')
+    (Right x, n') -> run (k x) c n'
 
 -- | Run expansion.
-run :: Expanding a -> ExpandEnv -> Progress -> (Either Stop a, Progress)
+run :: Expanding a -> Context -> Counts -> (Either Stop a, Counts)
 run (Expanding m) = m
 
--- | The environment.
-ask :: Expanding ExpandEnv
-ask = Expanding (\e p -> (Right e, p))
+-- | Where expansion is.
+context :: Expanding Context
+context = Expanding (\c n -> (Right c, n))
+
+-- | Run somewhere else.
+local :: (Context -> Context) -> Expanding a -> Expanding a
+local f act = Expanding (run act . f)
 
 -- | Stop expanding the outermost use.
 stop :: Stop -> Expanding a
-stop s = Expanding (\_ p -> (Left s, p))
+stop s = Expanding (\_ n -> (Left s, n))
 
--- | Run with the frames set, then put them back.
-framed :: ([Frame] -> [Frame]) -> Expanding a -> Expanding a
-framed f act = Expanding $ \e p -> case run act e p {frames = f p.frames} of
-  (r, p') -> (r, p' {frames = p.frames})
+-- | Expand inside a use met in a body: one frame more.
+nested :: Active -> Expanding a -> Expanding a
+nested a = local (\c -> c {active = a : c.active, depth = c.depth + 1})
 
--- | Expand inside a use met in a body.
-withFrame :: Frame -> Expanding a -> Expanding a
-withFrame f = framed (f :)
+-- | Expand inside a root use: a new chain, in the module.
+atRoot :: Active -> Expanding a -> Expanding a
+atRoot a = local (\c -> c {active = [a], depth = 1, place = InModule})
 
--- | Expand inside a root use.
-atRoot :: Frame -> Expanding a -> Expanding a
-atRoot f = framed (const [f])
+-- | Expand a clause's body.
+inClause :: Clause -> Expanding a -> Expanding a
+inClause cl = local (\c -> c {place = InClause cl.source})
 
--- | Where expansion is now, for an error.
-chain :: Expanding Expansion
-chain = Expanding $ \_ p -> case reverse p.frames of
-  r : inner -> (Right Expansion {line = Nothing, inner = reverse inner, use = r}, p)
-  [] -> pprPanic "Macrame.Internal.Expand.chain" (text "no use")
+-- | Stop with an error at a term: the chain, and the term quoted if it
+-- is written in a clause. See Note [Expansion].
+failAt :: Term -> (Expansion -> Diagnostic) -> Expanding a
+failAt t k = do
+  c <- context
+  case reverse (map (.frame) c.active) of
+    r : inner ->
+      stop . Stopped $ k Expansion {line = quoted c, inner = reverse inner, use = r}
+    [] -> pprPanic "Macrame.Internal.Expand.failAt" (text "no use")
+  where
+    quoted c = case c.place of
+      InModule -> Nothing
+      InClause s -> Just ClauseLine {text = snippet s t.at (pprTerm t), at = t.at}
+
+-- | Stop with MacroExpansionTooLarge at a use.
+tooLarge :: Term -> SizeLimit -> Expanding a
+tooLarge t l = do
+  c <- context
+  failAt t $ \e ->
+    MacroExpansionTooLarge
+      MkMacroExpansionTooLarge {expansion = e, macro = c.outermost, limit = l}
+
+-- | Stop if the chain is deeper than the limit.
+checkDepth :: Term -> Expanding ()
+checkDepth t = do
+  c <- context
+  let l = c.env.limits.depth
+  when (c.depth > l) . failAt t $ \e ->
+    MacroExpansionTooDeep MkMacroExpansionTooDeep {expansion = e, limit = l}
+
+-- | Count one expansion, and stop if there are too many.
+countExpansion :: Term -> Expanding ()
+countExpansion t = do
+  c <- context
+  n <- Expanding (\_ k -> (Right (k.expansions + 1), k))
+  let l = c.env.limits.expansions
+  if n > l
+    then tooLarge t (TooManyExpansions l)
+    else Expanding (\_ _ -> (Right (), Counts {expansions = n}))
+
+-- | Stop if a term of this size is too big.
+checkNodes :: Term -> Int -> Expanding ()
+checkNodes t n = do
+  c <- context
+  let l = c.env.limits.nodes
+  when (n > l) (tooLarge t (TooManyNodes l))
 
 -- | A use, as a root: its arguments first, then the use.
 root :: Term -> Expanding Term
@@ -326,32 +467,56 @@ argument t = case t.node of
     n <- parts argument t.node
     pure (normalise t {metadata = ms, node = n})
 
--- | Expand a use whose arguments are done: pick a clause and
--- instantiate its body. The code gets the location given.
+-- | Expand a use whose arguments are done: check it, pick a clause and
+-- instantiate its body. The code gets the location given. See
+-- Note [Expansion].
 apply ::
-  (Frame -> Expanding Term -> Expanding Term) ->
+  (Active -> Expanding Term -> Expanding Term) ->
   SrcSpan ->
   Term ->
   Use ->
   Expanding Term
 apply enter at t u = do
-  env <- ask
-  case u.macro.referent >>= (`Map.lookup` env.table) of
+  c <- context
+  case u.macro.referent >>= \e -> (,) e <$> Map.lookup e c.env.table of
     Nothing -> stop Unexpandable
-    Just cs -> enter (Frame {macro = cs.macro, at = t.at}) $
-      case firstMatch cs.clauses u.arguments of
-        Nothing -> do
-          e <- chain
-          stop . Stopped . NoMatchingMacroClause $
-            MkNoMatchingMacroClause {expansion = e, macro = cs.macro}
-        Just (b, body) -> do
-          r <- instantiate at b body
-          pure r {metadata = r.metadata ++ t.metadata}
+    Just (e, cs) -> do
+      let sizes = map size u.arguments
+          here =
+            Active
+              { frame = Frame {macro = cs.macro, at = t.at},
+                macro = e,
+                arguments = u.arguments,
+                sizes
+              }
+          again = any (repeats here) c.active
+      enter here $ do
+        when again . failAt t $ \x ->
+          MacroCycle MkMacroCycle {expansion = x, macro = cs.macro}
+        checkDepth t
+        countExpansion t
+        traverse_ (checkNodes t) sizes
+        case firstMatch cs.clauses u.arguments of
+          Nothing -> failAt t $ \x ->
+            NoMatchingMacroClause
+              MkNoMatchingMacroClause {expansion = x, macro = cs.macro}
+          Just (b, cl) -> do
+            r <- inClause cl (instantiate at b cl.body)
+            let r' = r {metadata = r.metadata ++ t.metadata}
+            checkNodes t (size r')
+            pure r'
+
+-- | Whether a use repeats another: the same macro, identical arguments.
+repeats :: Active -> Active -> Bool
+repeats a b =
+  a.macro == b.macro
+    && a.sizes == b.sizes
+    && and (zipWith identical a.arguments b.arguments)
 
 -- | The first clause that matches, and what it binds.
-firstMatch :: NonEmpty Clause -> [Term] -> Maybe (Bindings, Term)
+firstMatch :: NonEmpty Clause -> [Term] -> Maybe (Bindings, Clause)
 firstMatch cs args =
-  listToMaybe [(b, c.body) | c <- toList cs, Just b <- [matchHead c.patterns args]]
+  listToMaybe [(b, c) | c <- toList cs, Just b <- [matchHead c.patterns args]]
 
 -- | A body with its head variables replaced, its uses expanded and its
 -- code at the location given. See Note [Expansion].
@@ -367,9 +532,9 @@ instantiate at b t = do
     Use u -> do
       args <- traverse go u.arguments
       let u' = useWithArguments args (useWithMacro (macroOf u.macro) u)
-      apply withFrame at t {metadata = ms} u'
+      apply nested at t {metadata = ms} u'
     Code c -> do
-      env <- ask
+      env <- (.env) <$> context
       traverse_ (notAName env) c.holes
       traverse_ notALine c.holes
       hs <- traverse (\h -> Hole h.site <$> go h.term) c.holes
@@ -377,7 +542,7 @@ instantiate at b t = do
         Term
           { at,
             metadata = ms,
-            node = Code c {syntax = relocateSyntax at c.syntax, holes = hs}
+            node = Code (relocateCode at (withHoles hs c))
           }
     n -> do
       n' <- parts go n
@@ -404,10 +569,9 @@ instantiate at b t = do
       Bound v
         | binderSite env h,
           Ident i <- (bound b v).node,
-          Qual {} <- i.name -> do
-            e <- chain
-            stop . Stopped . ArgumentNotAName $
-              MkArgumentNotAName {expansion = e, name = i.name}
+          Qual {} <- i.name ->
+            failAt h.term $ \e ->
+              ArgumentNotAName MkArgumentNotAName {expansion = e, name = i.name}
       _ -> pure ()
 
 -- | Whether a hole is where a name binds. See Note [Expansion].
@@ -441,7 +605,7 @@ parts f n = case n of
   Bound _ -> pure n
   ConsChain xs tl -> ConsChain <$> traverse f xs <*> f tl
   Node tg xs -> Node tg <$> traverse f xs
-  Code c -> (\hs -> Code c {holes = hs}) <$> traverse hole c.holes
+  Code c -> (\hs -> Code (withHoles hs c)) <$> traverse hole c.holes
   where
     hole h = Hole h.site <$> f h.term
 
@@ -454,17 +618,3 @@ onFields f p = Piece p.tag <$> traverse f p.fields
 identifierAt :: SrcSpan -> Identifier -> Identifier
 identifierAt at i =
   Identifier {name = i.name, at, writtenIn = i.writtenIn, referent = i.referent}
-
--- | Every location in some syntax, set to one.
-relocateSyntax :: SrcSpan -> Syntax -> Syntax
-relocateSyntax at s = case s of
-  ExprSyntax e -> ExprSyntax (relocate at e)
-  TySyntax t -> TySyntax (relocate at t)
-  DeclsSyntax ds -> DeclsSyntax (relocate at ds)
-
--- | Every location inside, set to one.
-relocate :: forall a. (Data a) => SrcSpan -> a -> a
-relocate at x
-  | Just Refl <- eqT @a @SrcSpan = at
-  | noSyntaxInside x = x
-  | otherwise = gmapT (relocate at) x
