@@ -1,0 +1,5 @@
+Fan.hs:14:5: error:
+    [Macrame] Expanding 'fan' takes more than 5 expansions; the limit is set with -fplugin-opt=Macrame:max-expansions=<n>
+        expand h x  (Fan.hs:11:67)
+      in the expansion of Fan.h, used at Fan.hs:11:67
+      in the expansion of Fan.fan, used at Fan.hs:14:5

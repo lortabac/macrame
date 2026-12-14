@@ -8,5 +8,6 @@ NoMatch.hs:11:5: error:
 
 NoMatch.hs:17:5: error:
     [Macrame] No clause of 'area' matches its arguments
+        expand area (Square 1)  (NoMatch.hs:14:11)
       in the expansion of NoMatch.area, used at NoMatch.hs:14:11
       in the expansion of NoMatch.c, used at NoMatch.hs:17:5

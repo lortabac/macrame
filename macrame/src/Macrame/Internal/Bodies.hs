@@ -235,10 +235,11 @@ writing b = case b of
   TyBody _ _ -> AsType
   _ -> AsExpression
 
--- | The table of a module's macros. Only macros that return a term:
--- declaration macros can't be expanded yet.
-clauseTable :: Module -> [MacroBody] -> Table
-clauseTable here bodies =
+-- | The table of a module's macros, with the module's source for
+-- quoted lines. Only macros that return a term: declaration macros
+-- can't be expanded yet.
+clauseTable :: Module -> Maybe String -> [MacroBody] -> Table
+clauseTable here source bodies =
   Map.fromList
     [ (e, Clauses {macro = toGlobal e, clauses = NonEmpty.zipWith clause hs b.bodies})
     | b <- bodies,
@@ -247,4 +248,4 @@ clauseTable here bodies =
           hs = b.heads.heads
     ]
   where
-    clause h s = Clause {patterns = h.patterns, body = s.term}
+    clause h s = Clause {patterns = h.patterns, body = s.term, source}

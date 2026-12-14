@@ -1,0 +1,14 @@
+MaxExpansions.hs:14:5: error:
+    [Macrame] Expanding 'allOf' takes more than 50 expansions; the limit is set with -fplugin-opt=Macrame:max-expansions=<n>
+        expand allOf xs  (MaxExpansions.hs:8:29)
+      in the expansion of MaxExpansions.allOf, used at MaxExpansions.hs:8:29
+      in the expansion of MaxExpansions.allOf, used at MaxExpansions.hs:8:29
+      in the expansion of MaxExpansions.allOf, used at MaxExpansions.hs:8:29
+      in the expansion of MaxExpansions.allOf, used at MaxExpansions.hs:8:29
+      in the expansion of MaxExpansions.allOf, used at MaxExpansions.hs:8:29
+      ... 41 more expansions ...
+      in the expansion of MaxExpansions.allOf, used at MaxExpansions.hs:8:29
+      in the expansion of MaxExpansions.allOf, used at MaxExpansions.hs:8:29
+      in the expansion of MaxExpansions.allOf, used at MaxExpansions.hs:8:29
+      in the expansion of MaxExpansions.allOf, used at MaxExpansions.hs:8:29
+      in the expansion of MaxExpansions.allOf, used at MaxExpansions.hs:14:5

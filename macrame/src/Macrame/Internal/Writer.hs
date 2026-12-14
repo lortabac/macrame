@@ -63,7 +63,7 @@ import GHC.Types.SrcLoc (GenLocated (..), SrcSpan, unLoc)
 import GHC.Utils.Lexeme (isLexCon, isLexVarId)
 import Language.Haskell.Syntax.Extension (noExtField)
 import Macrame.Internal.Term
-  ( Code (..),
+  ( Code,
     Hole (..),
     Identifier (..),
     Literal (..),

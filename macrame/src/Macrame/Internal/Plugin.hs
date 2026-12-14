@@ -75,6 +75,7 @@ import Macrame.Internal.Expand
     Rewritten (..),
     bindingSpans,
     expandModule,
+    limitsOf,
   )
 import Macrame.Internal.Heads (MacroHeads (..), ReadHeads (..), readHeads)
 import Macrame.Internal.Load (LoadedMacros (..), dependencyFiles, load, needsOf)
@@ -299,13 +300,12 @@ macros ms opts result = do
       changed = hpm {hpm_module = L l expanded}
       expansionEnv =
         ExpandEnv
-          { table =
-              maybe
-                Map.empty
-                (\p -> Map.union (clauseTable ms.ms_mod p.bodies.macros) p.loaded.table)
-                parts,
-            binders = bindingSpans events <> maybe mempty (.loaded.binders) parts
+          { table = maybe Map.empty (\p -> Map.union (local p) p.loaded.table) parts,
+            binders = bindingSpans events <> maybe mempty (.loaded.binders) parts,
+            limits = limitsOf opts
           }
+      local p = clauseTable ms.ms_mod source p.bodies.macros
+      source = (\b -> lexemeToString b (len b)) <$> ms.ms_hspp_buf
       uses = maybe [] (.checked.uses) parts
   if any isError ds
     then do

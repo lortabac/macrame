@@ -583,6 +583,36 @@ builders =
                     macro = var "applyTo",
                     variable = var "b"
                   }
+          },
+    -- A chain of 11 uses: one hidden.
+    \h ->
+      MacroExpansionTooDeep
+        MkMacroExpansionTooDeep
+          { expansion =
+              Expansion
+                { line =
+                    Just ClauseLine {text = "expand count xs", at = loc "Lib.hs" 10 3},
+                  inner =
+                    [ Frame {macro = glob "Lib" "count", at = loc "Lib.hs" i 3}
+                    | i <- [10, 9 .. 1]
+                    ],
+                  use = Frame {macro = glob "Lib" "count", at = h}
+                },
+            limit = 10
+          },
+    -- The limit is for the outermost use, 'build'; it runs out in a use
+    -- in its argument.
+    \h ->
+      MacroExpansionTooLarge
+        MkMacroExpansionTooLarge
+          { expansion =
+              Expansion
+                { line = Just ClauseLine {text = "expand step x", at = loc "Lib.hs" 4 12},
+                  inner = [Frame {macro = glob "Lib" "step", at = loc "Lib.hs" 4 12}],
+                  use = Frame {macro = glob "Lib" "grow", at = h}
+                },
+            macro = glob "Lib" "build",
+            limit = TooManyExpansions 50
           }
   ]
   where

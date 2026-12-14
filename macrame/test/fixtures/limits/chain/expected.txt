@@ -1,0 +1,5 @@
+App.hs:12:7: error:
+    [Macrame] No clause of 'labelled' matches its arguments
+        expand labelled [name]  (Lib.hs:14:22)
+      in the expansion of Lib.labelled, used at Lib.hs:14:22
+      in the expansion of Lib.checked, used at App.hs:12:7

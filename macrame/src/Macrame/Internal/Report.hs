@@ -137,7 +137,8 @@ relative to the first line:
   by 4;
 - the expansion chain is indented by 2, innermost use first. A chain
   of more than 10 uses shows the 5 innermost, a line
-  "... <n> more expansions ...", and the 5 outermost.
+  "... <n> more expansions ..." ("... 1 more expansion ..." for one),
+  and the 5 outermost.
 -}
 
 -- | Whether a diagnostic is reported under these options: the
@@ -817,7 +818,7 @@ chainLines e
           <+> global f.macro
           <> text ", used at"
           <+> position f.at
-    more = nest 2 (text "..." <+> int (n - 10) <+> text "more expansions ...")
+    more = nest 2 (text "..." <+> count (n - 10) "more expansion" <+> text "...")
 
 -- | @1 pattern@, @2 patterns@.
 count :: Int -> String -> SDoc

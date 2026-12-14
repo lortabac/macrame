@@ -1,7 +1,9 @@
 ArgName.hs:24:7: error:
     [Macrame] 'P.id' is a binder or part of a name expression, so it cannot be qualified
+        v  (ArgName.hs:9:16)
       in the expansion of ArgName.lam, used at ArgName.hs:24:7
 
 ArgName.hs:27:8: error:
     [Macrame] 'P.id' is a binder or part of a name expression, so it cannot be qualified
+        v  (ArgName.hs:12:21)
       in the expansion of ArgName.letIn, used at ArgName.hs:27:8

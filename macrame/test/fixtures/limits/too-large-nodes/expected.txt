@@ -1,0 +1,14 @@
+Grow.hs:10:5: error:
+    [Macrame] Expanding 'grow' handles a term of more than 1000000 syntax nodes; the limit is set with -fplugin-opt=Macrame:max-nodes=<n>
+        expand grow (x + x)  (Grow.hs:7:16)
+      in the expansion of Grow.grow, used at Grow.hs:7:16
+      in the expansion of Grow.grow, used at Grow.hs:7:16
+      in the expansion of Grow.grow, used at Grow.hs:7:16
+      in the expansion of Grow.grow, used at Grow.hs:7:16
+      in the expansion of Grow.grow, used at Grow.hs:7:16
+      ... 9 more expansions ...
+      in the expansion of Grow.grow, used at Grow.hs:7:16
+      in the expansion of Grow.grow, used at Grow.hs:7:16
+      in the expansion of Grow.grow, used at Grow.hs:7:16
+      in the expansion of Grow.grow, used at Grow.hs:7:16
+      in the expansion of Grow.grow, used at Grow.hs:10:5
