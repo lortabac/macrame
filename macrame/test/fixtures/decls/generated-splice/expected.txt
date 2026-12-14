@@ -1,0 +1,12 @@
+==================== Macrame: expansion of GeneratedSplice ====================
+
+module GeneratedSplice where
+import Macrame
+withSplice :: Macro (Con -> Decls)
+withSplice = Macro
+x :: (Int, Int)
+x = (2, 1)
+data T = T
+pure []
+swap :: Macro ((Expr, Expr) -> Expr)
+swap = Macro

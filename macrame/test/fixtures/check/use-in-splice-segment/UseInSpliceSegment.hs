@@ -1,6 +1,6 @@
 {-# LANGUAGE TemplateHaskellQuotes #-}
 
--- A naked line belongs to the segment before it.
+-- A naked line does not cut a segment.
 module UseInSpliceSegment where
 
 import Macrame

@@ -20,6 +20,8 @@ module Macrame.Internal.Walk
     TypeUse (..),
     exprUse,
     typeUse,
+    lineUse,
+    stripPar,
 
     -- * Walking
     walk,
@@ -40,17 +42,19 @@ import GHC.Hs
     GRHSs (..),
     GhcPs,
     HsBindLR (..),
+    HsDecl (..),
     HsExpr (..),
     HsFieldBind,
     HsModule (..),
     HsQuote (..),
     HsTyPat,
     HsType (..),
-    HsUntypedSplice,
+    HsUntypedSplice (..),
     ImportDecl (..),
     ImportDeclQualifiedStyle (..),
     ImportListInterpretation (..),
     InjectivityAnn,
+    LHsDecl,
     LHsExpr,
     LHsType,
     LMatch,
@@ -61,6 +65,8 @@ import GHC.Hs
     RecordPatSynField,
     RuleBndr,
     Sig (..),
+    SpliceDecl (..),
+    SpliceDecoration (..),
   )
 import GHC.Parser.Annotation (LocatedN, getLocA, locA)
 import GHC.Types.Name.Occurrence (OccName, isSymOcc, isTvOcc, isVarOcc)
@@ -247,6 +253,20 @@ typeUse whole = spine whole []
                 TypeUse {expand = locA l, macro = n, arguments = rest, at = getLocA whole}
         _ -> Nothing
       _ -> Nothing
+
+-- | A declaration that is a naked line and a use: at the top level, or
+-- in a quotation of declarations. A line in @$(..)@ is not one.
+lineUse :: LHsDecl GhcPs -> Maybe ExprUse
+lineUse d = case unLoc d of
+  SpliceD _ (SpliceDecl _ (L _ (HsUntypedSpliceExpr _ e)) BareSplice) ->
+    exprUse (stripPar e)
+  _ -> Nothing
+
+-- | Drop parentheses around an expression.
+stripPar :: LHsExpr GhcPs -> LHsExpr GhcPs
+stripPar le = case unLoc le of
+  HsPar _ inner -> stripPar inner
+  _ -> le
 
 isExpand :: RdrName -> Bool
 isExpand r = case keywordOf r of

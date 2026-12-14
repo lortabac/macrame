@@ -1,0 +1,4 @@
+AsArgument.hs:15:15: error:
+    [Macrame] Wrong sort in the result of 'nothing'
+        expected: Expr, Var, Con or Str
+        found:    'expand nothing', a use of sort Decls

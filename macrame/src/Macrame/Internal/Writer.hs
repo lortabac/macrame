@@ -11,6 +11,7 @@ module Macrame.Internal.Writer
   ( -- * Writing
     writeExpr,
     writeType,
+    writeDecls,
     asOneExpr,
     asOneType,
   )
@@ -26,17 +27,22 @@ import GHC.Core.DataCon (dataConName)
 import GHC.Data.FastString (FastString)
 import GHC.Hs
   ( GhcPs,
+    HsDecl (..),
     HsExpr (..),
     HsLit (..),
     HsTupArg (..),
     HsTupleSort (..),
     HsTyLit (..),
     HsType (..),
+    HsUntypedSplice (..),
+    LHsDecl,
     LHsExpr,
     LHsType,
     LPat,
     Pat (..),
     PromotionFlag (..),
+    SpliceDecl (..),
+    SpliceDecoration (..),
     SrcSpanAnnA,
     mkHsImplicitSigType,
     mkHsWildCardBndrs,
@@ -62,6 +68,7 @@ import GHC.Types.SourceText (IntegralLit (..), SourceText (..))
 import GHC.Types.SrcLoc (GenLocated (..), SrcSpan, unLoc)
 import GHC.Utils.Lexeme (isLexCon, isLexVarId)
 import Language.Haskell.Syntax.Extension (noExtField)
+import Macrame.Internal.Regroup (Origin (..), Sourced (..), regroupDecls)
 import Macrame.Internal.Term
   ( Code,
     Hole (..),
@@ -70,6 +77,7 @@ import Macrame.Internal.Term
     LiteralValue (..),
     Node (..),
     Sign (..),
+    SiteKind (..),
     Syntax (..),
     Term (..),
     atomicExpr,
@@ -151,6 +159,15 @@ writeType t = case t.node of
     located = L (noAnnSrcSpan t.at)
     tuple = located . HsTupleTy noAnn HsBoxedOrConstraintTuple
 
+-- | A term as declarations: opaque declaration code, filled. A line of
+-- it that was a use is replaced by the declarations of its hole, and
+-- the equations are joined again: see Note [Regrouping equations] in
+-- "Macrame.Internal.Regroup".
+writeDecls :: Term -> Maybe [LHsDecl GhcPs]
+writeDecls t = case t.node of
+  Code c | DeclsSyntax ds <- c.syntax -> filled c ds
+  _ -> Nothing
+
 -- | 'writeExpr', in parentheses unless it is an atom.
 asOneExpr :: Term -> Maybe (LHsExpr GhcPs)
 asOneExpr t = parenthesise <$> writeExpr t
@@ -226,6 +243,10 @@ filled c x = do
 -- a name.
 fill :: forall a. (Data a) => [Hole] -> a -> Maybe a
 fill hs x
+  -- A whole list, so a line can become several declarations. All of it
+  -- is a macro's output, so all of it counts as generated.
+  | Just Refl <- eqT @a @[LHsDecl GhcPs] =
+      regroupDecls . map (Sourced Generated) . concat <$> traverse decl x
   | Just Refl <- eqT @a @(LHsExpr GhcPs) = case unLoc x of
       HsVar _ (L _ r) | Just n <- placeholderIndex r -> asOneExpr =<< hole n
       _ -> gmapM (fill hs) x
@@ -254,6 +275,17 @@ fill hs x
   | otherwise = gmapM (fill hs) x
   where
     hole n = (.term) <$> listToMaybe (drop n hs)
+    decl d = case lineHole d of
+      Just h -> writeDecls h.term
+      Nothing -> pure <$> fill hs d
+    lineHole d = case unLoc d of
+      SpliceD _ (SpliceDecl _ (L _ (HsUntypedSpliceExpr _ e)) BareSplice)
+        | HsVar _ (L _ r) <- unLoc e,
+          Just n <- placeholderIndex r,
+          h : _ <- drop n hs,
+          LineSite <- h.site ->
+            Just h
+      _ -> Nothing
 
 -- | A string as a pattern.
 stringPat :: Literal -> FastString -> Pat GhcPs

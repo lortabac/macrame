@@ -1,0 +1,9 @@
+==================== Macrame: expansion of SegmentTagAfterUse ====================
+
+module SegmentTagAfterUse where
+import Macrame
+m :: Macro (Var -> Decls)
+m = Macro
+tagged :: Macro (Expr -> Var -> Decls)
+tagged = Macro
+data Meta = Opt

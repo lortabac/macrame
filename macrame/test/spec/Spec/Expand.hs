@@ -12,7 +12,7 @@ where
 import Data.Data (Data, gmapQ)
 import Data.Foldable (toList)
 import Data.Functor.Identity (Identity (..))
-import Data.List (intercalate, nub)
+import Data.List (intercalate, isInfixOf, nub)
 import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
 import Data.Typeable (cast)
 import GHC.Hs
@@ -105,7 +105,7 @@ import Macrame.Internal.Term
   )
 import Macrame.Internal.Uses (isOutermostUse)
 import Macrame.Internal.Walk (Event (..), What (..), walk)
-import Macrame.Internal.Writer (writeExpr)
+import Macrame.Internal.Writer (writeDecls, writeExpr)
 import Spec.Parse (parseModuleText)
 import Spec.Pattern (conS, expr, listOf, lookups, strS, tagRef, varS)
 import Spec.Session (Toolchain)
@@ -137,6 +137,10 @@ sorts =
     ("isLit", macroOf [strS] expr),
     ("viaImp", exprToExpr),
     ("counter", MacroSort {parameters = [varS], result = ReturnsDecls}),
+    ("wrap", MacroSort {parameters = [varS], result = ReturnsDecls}),
+    ("loopD", MacroSort {parameters = [varS], result = ReturnsDecls}),
+    ("nothingD", MacroSort {parameters = [], result = ReturnsDecls}),
+    ("eqs", MacroSort {parameters = [varS], result = ReturnsDecls}),
     ("f", exprToExpr),
     ("pairUp", exprToExpr),
     ("inc", exprToExpr),
@@ -391,6 +395,7 @@ expandTests tc =
     ++ nameTests tc
     ++ errorTests tc
     ++ abandonTests tc
+    ++ lineTests tc
     ++ locationTests tc
     ++ cycleTests tc
     ++ limitTests tc
@@ -554,21 +559,54 @@ abandonTests tc =
     gives
       tc
       -- The scan rejects a quotation as an argument, so the plugin never
-      -- gets here: this matters from when declaration macros expand.
+      -- gets here. The line is still expanded.
       "a declaration macro in a line of an argument"
       ( ["macro counter n = [d| n = 1 |]", "macro f x = x"]
           ++ ["x = expand f [d| expand counter a |]"]
       )
-      "abandoned",
-    expandTest "a line is left alone" $ do
+      "[d| a = 1 |]"
+  ]
+
+lineTests :: Toolchain -> [Test]
+lineTests tc =
+  [ expandTest "a line is replaced by its declarations" $ do
       r <- setup tc ["macro counter n = [d| n = 1 |]", "expand counter a"]
       pure $
         r >>= \s -> do
           expect (map (.result) s.uses == [ReturnsDecls]) "not a line"
           let w = expandModule s.env s.uses s.decls
+              shown = map oneLine w.decls
           expect (null w.diagnostics) "a diagnostic"
-          expect (map oneLine w.decls == map oneLine s.decls) "the declarations changed"
+          expect ("a = 1" `elem` shown) ("got " ++ show shown)
+          expect (not (any ("expand" `isInfixOf`) shown)) ("got " ++ show shown),
+    expandTest "a line in a body is expanded on the chain" $
+      lastUse tc (counterM ++ [wrapM, "expand wrap a"]) $ \_ o -> case o of
+        Done t -> case map oneLine <$> writeDecls (erase t) of
+          Just ds -> expect (ds == ["a = 1"]) ("got " ++ show ds)
+          Nothing -> Left "not written"
+        _ -> Left ("got " ++ shownOutcome o),
+    expandTest "equations written in a body count as generated" $
+      lastUse tc (nothingM ++ [eqsM, "expand eqs g"]) $ \_ o -> case o of
+        Done t -> case writeDecls (erase t) of
+          Just ds -> expect (length ds == 1) ("got " ++ show (map oneLine ds))
+          Nothing -> Left "not written"
+        _ -> Left ("got " ++ shownOutcome o),
+    gives
+      tc
+      "a cycle through a line"
+      ["macro loopD n = [d| expand loopD n |]", "expand loopD a"]
+      ( failureQuoting
+          ("'loopD' is used again with the same arguments while it is being expanded")
+          "expand loopD n"
+          "Test.hs:2:21"
+          ["Test.loopD, used at Test.hs:2:21", "Test.loopD, used at Test.hs:3:1"]
+      )
   ]
+  where
+    counterM = ["macro counter n = [d| n = 1 |]"]
+    wrapM = "macro wrap n = [d| expand counter n |]"
+    nothingM = ["macro nothingD = [d| |]"]
+    eqsM = "macro eqs f = [d| f 0 = 1; expand nothingD; f n = n |]"
 
 locationTests :: Toolchain -> [Test]
 locationTests tc =

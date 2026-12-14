@@ -1,0 +1,17 @@
+==================== Macrame: expansion of UnitTypes ====================
+
+module UnitTypes where
+import Macrame
+unitTypes :: Macro ([Con] -> Decls)
+unitTypes = Macro
+data Red
+  = Red
+  deriving (Show, Eq)
+data Green
+  = Green
+  deriving (Show, Eq)
+data Blue
+  = Blue
+  deriving (Show, Eq)
+colors :: [String]
+colors = [show Red, show Green, show Blue]

@@ -1,2 +1,8 @@
-UseInSpliceSegment.hs:13:8: error:
-    [Macrame] 'm2' is not in scope; 'expand' needs the name of a macro
+==================== Macrame: expansion of UseInSpliceSegment ====================
+
+module UseInSpliceSegment where
+import Macrame
+m1 :: Macro (Var -> Decls)
+m1 = Macro
+m2 :: Macro (Var -> Decls)
+m2 = Macro

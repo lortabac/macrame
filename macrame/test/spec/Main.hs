@@ -11,7 +11,7 @@ import Macrame.Internal.Load (forgetAll)
 import Spec.Diff (render)
 import Spec.Fixture (Fixture (..), Stages (..), discover, loadFixture)
 import Spec.Golden (Outcome (..), check)
-import Spec.Plugins (definingPlugin, dropLinesPlugin, leftoverPlugin, skipping)
+import Spec.Plugins (definingPlugin, leftoverPlugin, skipping)
 import Spec.Samples (samplesPlugin)
 import Spec.Session
   ( Captured,
@@ -137,7 +137,6 @@ pluginFor name = case name of
   "resolve/mismatch" -> definingPlugin
   "sorts/suspended-unseen" -> definingPlugin
   "resolve/leftover" -> leftoverPlugin
-  "check/positive-uses" -> dropLinesPlugin
   "tables/no-plugin" -> skipping (mkModuleName "Lib") plugin
   _ -> plugin
 

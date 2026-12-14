@@ -1,0 +1,14 @@
+==================== Macrame: expansion of ByName ====================
+
+module ByName where
+import Macrame
+zero :: Macro (Var -> Decls)
+zero = Macro
+apply2 :: Macro (Macro (Var -> Decls) -> Var -> Var -> Decls)
+apply2 = Macro
+p :: Int
+p = 0
+q :: Int
+q = 0
+pq :: Int
+pq = p + q

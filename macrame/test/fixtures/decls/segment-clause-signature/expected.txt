@@ -1,0 +1,11 @@
+==================== Macrame: expansion of SegmentClauseSignature ====================
+
+module SegmentClauseSignature where
+import Macrame
+nothing :: Macro Decls
+nothing = Macro
+m :: Macro (Expr -> Expr)
+m = Macro
+data Meta = Opt
+v :: Int
+v = 1

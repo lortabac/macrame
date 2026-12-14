@@ -19,7 +19,7 @@ import GHC.Data.FastString (FastString)
 import GHC.Types.SourceFile (HscSource)
 import GHC.Types.SrcLoc (RealSrcSpan)
 import GHC.Unit.Module (Module)
-import Macrame.Internal.Resolve (Resolved, Segment (..))
+import Macrame.Internal.Resolve (Groups, Resolved)
 import Macrame.Internal.Scope (Entity)
 import Macrame.Internal.Table (Stored)
 import System.IO.Unsafe (unsafePerformIO)
@@ -59,8 +59,8 @@ data Pending = Pending
     splices :: [RealSrcSpan],
     -- | Names not yet compared with GHC.
     resolved :: [Resolved],
-    -- | The last segment a group compared, if any.
-    compared :: Maybe Segment,
+    -- | Where the comparison is.
+    groups :: Groups,
     -- | This module's macro table, written to the interface, or kept
     -- in memory without code generation. Every module gets one.
     table :: Stored,

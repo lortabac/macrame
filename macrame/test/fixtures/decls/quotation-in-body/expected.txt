@@ -1,0 +1,2 @@
+QuotationInBody.hs:13:21: error:
+    [Macrame] A quotation can only be the whole body of a macro, as [d| ... |] or [t| ... |]

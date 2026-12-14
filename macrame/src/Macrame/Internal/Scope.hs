@@ -123,7 +123,9 @@ Splices: a top-level splice cuts the module into segments, as it cuts
 it into declaration groups for GHC. A name sees every import, and the
 definitions of its own segment and of the earlier ones. A name in a
 macro clause belongs to the segment of the macro's signature, where the
-stub stands. 'staged' gives one scope per segment.
+stub stands. A naked line that is a use looks like a splice, but is
+expanded before GHC sees it, so it does not cut. 'staged' gives one
+scope per segment.
 
 Namespaces: values include record fields (a field is a value for a
 lookup, as for GHC with every field kind wanted). The constructors of

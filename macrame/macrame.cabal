@@ -39,6 +39,7 @@ library
     Macrame.Internal.Pending
     Macrame.Internal.Plugin
     Macrame.Internal.Reader
+    Macrame.Internal.Regroup
     Macrame.Internal.Report
     Macrame.Internal.Resolve
     Macrame.Internal.Scan
@@ -78,6 +79,7 @@ test-suite spec
     Spec.Parse
     Spec.Pattern
     Spec.Plugins
+    Spec.Regroup
     Spec.Samples
     Spec.Session
     Spec.Suspend

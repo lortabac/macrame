@@ -96,14 +96,19 @@ import Macrame.Internal.Resolve
   ( Answers (..),
     Fallback (..),
     Judged (..),
+    Leftover (..),
     Resolved (..),
     Segment (..),
     Split (..),
     classify,
+    comparable,
     judgeNames,
+    leftover,
+    nextGroup,
     resolveAt,
     segmentOf,
     segments,
+    startGroups,
   )
 import Macrame.Internal.Scope
   ( Avail (..),
@@ -166,6 +171,7 @@ import Spec.NoCode (noCodeTests)
 import Spec.Parse (parseModuleText)
 import Spec.Pattern (patternTests)
 import Spec.Plugins (Agree (..), Agreement (..), agreePlugin, noAgree, termsPlugin)
+import Spec.Regroup (regroupTests)
 import Spec.Samples (nameOf, samples, warningPlugin)
 import Spec.Session (Captured (..), Toolchain (..), compileWith, showSessionError)
 import Spec.Suspend (suspendTests)
@@ -277,6 +283,7 @@ unitTests tc root buildRoot =
     ++ checkTests tc
     ++ suspendTests tc
     ++ expandTests tc
+    ++ regroupTests tc
     ++ tableTests tc
     ++ recompileTests tc root buildRoot
     ++ noCodeTests tc root buildRoot
@@ -819,6 +826,53 @@ syntaxTests toolchain =
             && segmentOf split.splices after == Segment 2
             then Passed
             else FailedWith "wrong segment",
+    parsed "segments: a line that is a use does not cut" lineText $ \m ->
+      let split = segments m.hsmodDecls
+       in if length split.parts == 1
+            && null split.splices
+            && all (\(l, c) -> segmentOf split.splices (pos l c) == Segment 1) places
+            then Passed
+            else FailedWith ("got " ++ show (length split.parts) ++ " segments"),
+    parsed "segments: a use in $(..) cuts" spliceUseText $ \m ->
+      let split = segments m.hsmodDecls
+       in if length split.parts == 2 && segmentOf split.splices (pos 7 1) == Segment 2
+            then Passed
+            else FailedWith ("got " ++ show (length split.parts) ++ " segments"),
+    parsed "segments: a name in a line is in the line's segment" lineAfterSplice $ \m ->
+      let split = segments m.hsmodDecls
+       in if segmentOf split.splices (pos 4 10) == Segment 2
+            then Passed
+            else FailedWith "wrong segment",
+    parsed "comparable: a line left as written drops from its segment on" leftText $ \m ->
+      let split = segments m.hsmodDecls
+       in kept (comparable (leftover split.splices m.hsmodDecls) threeSegments) [1],
+    parsed "comparable: a generated splice drops its own segment" generatedText $ \m ->
+      -- The second splice stands for one an expansion generated.
+      let splices = take 1 (segments m.hsmodDecls).splices
+       in kept (comparable (leftover splices m.hsmodDecls) threeSegments) [1, 3],
+    parsed "comparable: with neither, nothing is dropped" stagedText $ \m ->
+      let split = segments m.hsmodDecls
+       in kept (comparable (leftover split.splices m.hsmodDecls) threeSegments) [1, 2, 3],
+    groupsTest
+      "groups: an empty group takes the next segment"
+      []
+      [Just 1, Nothing, Just 3]
+      [1, 2, 3],
+    groupsTest
+      "groups: an empty first group of a segment with a generated splice"
+      [2]
+      [Just 1, Nothing, Nothing]
+      [1, 2, 2],
+    groupsTest
+      "groups: an empty group after a generated splice stays on its segment"
+      [1]
+      [Just 1, Nothing, Just 2]
+      [1, 1, 2],
+    groupsTest
+      "groups: each generated splice counts one group"
+      [1, 1]
+      [Just 1, Nothing, Nothing, Nothing]
+      [1, 1, 1, 2],
     prelude "withImplicitPrelude: added when on" True dataList ["Prelude", "Data.List"],
     prelude "withImplicitPrelude: not when off" False dataList ["Data.List"],
     prelude
@@ -853,6 +907,27 @@ syntaxTests toolchain =
          in if got == want then Passed else FailedWith ("got " ++ show got)
     dataList = "import Data.List\n"
     localText = "module Local where\nx = 1\n"
+    pos l c = let p = mkSrcLoc (fsLit "Test.hs") l c in mkSrcSpan p p
+    places = [(5, 10), (7, 1)]
+    threeSegments =
+      [ MkResolved
+          { name = mkRdrUnqual (mkVarOcc "x"),
+            at = noSrcSpan,
+            segment = Segment k,
+            found = NotInScope,
+            fallback = Nothing
+          }
+      | k <- [1, 2, 3]
+      ]
+    groupsTest n generated found want =
+      Test n . pure $
+        let start = startGroups Leftover {written = [], generated = map Segment generated}
+            step (ks, g) f = let (k, g') = nextGroup (Segment <$> f) g in (ks ++ [k], g')
+            got = [k | Segment k <- fst (foldl step ([], start) found)]
+         in if got == want then Passed else FailedWith ("got " ++ show got)
+    kept rs want =
+      let got = [k | MkResolved {segment = Segment k} <- rs]
+       in if got == want then Passed else FailedWith ("got " ++ show got)
 
 definitionsText :: String
 definitionsText =
@@ -912,6 +987,68 @@ nakedText =
       "makeThings",
       "",
       "after = 2"
+    ]
+
+-- | A naked line that is a use, between two definitions.
+lineText :: String
+lineText =
+  unlines
+    [ "module Local where",
+      "",
+      "before = 1",
+      "",
+      "expand m before",
+      "",
+      "after = 2"
+    ]
+
+-- | A use in a real splice.
+spliceUseText :: String
+spliceUseText =
+  unlines
+    [ "module Local where",
+      "",
+      "before = 1",
+      "",
+      "$(expand m before)",
+      "",
+      "after = 2"
+    ]
+
+-- | A line after a splice.
+lineAfterSplice :: String
+lineAfterSplice =
+  unlines
+    [ "module Local where",
+      "before = 1",
+      "$(pure [])",
+      "expand m before",
+      "after = 2"
+    ]
+
+-- | A line in segment 2 of 3.
+leftText :: String
+leftText =
+  unlines
+    [ "module Local where",
+      "before = 1",
+      "$(pure [])",
+      "expand m before",
+      "after = 2",
+      "$(pure [])",
+      "last = 3"
+    ]
+
+-- | Two splices: three segments.
+generatedText :: String
+generatedText =
+  unlines
+    [ "module Local where",
+      "before = 1",
+      "$(pure [])",
+      "after = 2",
+      "$(pure [])",
+      "last = 3"
     ]
 
 stagedText :: String
