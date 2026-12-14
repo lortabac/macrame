@@ -1,5 +1,5 @@
--- Lib is compiled without code generation in an earlier session, with
--- its interface file written: the file has no table.
+-- Lib was checked without code generation by an earlier run of the
+-- compiler, with its interface file written: the file has no table.
 module Use (x) where
 
 import Lib (swap)

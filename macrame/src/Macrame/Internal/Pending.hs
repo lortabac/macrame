@@ -61,8 +61,8 @@ data Pending = Pending
     resolved :: [Resolved],
     -- | The last segment a group compared, if any.
     compared :: Maybe Segment,
-    -- | This module's macro table, written to the interface. Every
-    -- module gets one.
+    -- | This module's macro table, written to the interface, or kept
+    -- in memory without code generation. Every module gets one.
     table :: Stored,
     -- | Names of this module to keep alive. See Note [Kept names] in
     -- "Macrame.Internal.Plugin".

@@ -448,7 +448,8 @@ macroTests tc =
       (ex "tableless")
       (At swapSort)
       ( "'tableless' is a macro of module 'Lib', but 'Lib' has no macro table: "
-          ++ "it was compiled without the plugin or without code generation"
+          ++ "it was compiled without the plugin, or without code generation "
+          ++ "in an earlier run of the compiler"
       ),
     gives
       tc

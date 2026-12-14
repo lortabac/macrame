@@ -3,11 +3,19 @@ module Spec.Table
   ( -- * Tests
     tableTests,
     recompileTests,
+
+    -- * Samples
+    sample,
+    empty,
+
+    -- * Copies of fixtures
+    Copy (..),
+    inCopy,
   )
 where
 
 import Control.Monad (filterM)
-import Data.List (isInfixOf)
+import Data.List (isInfixOf, nub)
 import Data.List.NonEmpty (NonEmpty (..))
 import GHC (getSessionDynFlags, parseDynamicFlags, runGhc)
 import GHC.Data.EnumSet qualified as EnumSet
@@ -255,94 +263,96 @@ file.
 -- | Recompilation tests. See Note [Recompilation tests].
 recompileTests :: Toolchain -> FilePath -> FilePath -> [Test]
 recompileTests tc root buildRoot =
-  [ Test "recompile: nothing changed" $
-      inCopy "tables/imported" "recomp-1" [] $ \cp -> do
-        _ <- cp.build plugin []
-        second <- cp.build plugin []
-        -- Nothing.
-        pure (compiled 0 second),
-    Test "recompile: an edited body recompiles the user" $
-      inCopy "tables/imported" "recomp-2" [] $ \cp -> do
-        _ <- cp.build plugin []
-        cp.edit "Lib.hs" "x = x + x" "x = x * 2"
-        second <- cp.build plugin []
-        -- Lib and Use.
-        pure $ case compiled 2 second of
-          Passed
-            | any ("c = ((x * 2) * 2)" `isInfixOf`) (outputOf second) -> Passed
-            | otherwise -> FailedWith ("old clause used: " ++ unlines (outputOf second))
-          failed -> failed,
-    Test "recompile: without the dependency the user is stale" $
-      inCopy "tables/imported" "recomp-3" [] $ \cp -> do
-        _ <- cp.build noDependencyPlugin []
-        cp.edit "Lib.hs" "x = x + x" "x = x * 2"
-        second <- cp.build noDependencyPlugin []
-        -- Lib only: Use is stale.
-        pure (compiled 1 second),
-    Test "recompile: a stale interface does not hide a source edit" $
-      inCopy "tables/imported" "recomp-4" [] $ \cp -> do
-        _ <- cp.build plugin []
-        cp.edit "Lib.hs" "x = x + x" "x = x * 2"
-        second <- cp.build plugin ["-fbyte-code"]
-        -- Lib and Use.
-        pure (compiled 2 second),
-    Test "recompile: a change two imports away reaches every user" $
-      inCopy "tables/helper-chain" "recomp-5" [user2] $ \cp -> do
-        _ <- cp.build plugin []
-        cp.edit "H.hs" "x * 2" "x * 3"
-        bytecode <- cp.build plugin ["-fbyte-code"]
-        -- H, L, U and U2.
-        pure (compiled 4 bytecode),
-    Test "recompile: a change two imports away, in a batch build" $
-      inCopy "tables/helper-chain" "recomp-6" [user2] $ \cp -> do
-        _ <- cp.build plugin []
-        cp.edit "H.hs" "x * 2" "x * 3"
-        second <- cp.build plugin []
-        -- H, L, U and U2.
-        pure (compiled 4 second),
-    Test "recompile: a shape changed in a third module reaches the user" $
-      inCopy "tables/shape-elsewhere" "recomp-8" [] $ \cp -> do
-        _ <- cp.build plugin []
-        -- The use no longer fits: 1 stands where the shape now wants a
-        -- constructor. U must be checked again and fail.
-        cp.edit "T.hs" "Desc Con Expr" "Desc Expr Con"
-        second <- cp.build plugin ["-fbyte-code"]
-        pure $ case second of
-          Right c
-            | not c.allCompiled,
-              any ("U.hs" `isInfixOf`) c.diagnostics ->
-                Passed
-            | otherwise ->
-                FailedWith
-                  ( "U was not checked again; compiled "
-                      ++ show c.parsedModules
-                      ++ " modules"
-                  )
-          Left e -> FailedWith ("session failed: " ++ showSessionError e),
-    Test "recompile: users of a cached macro depend on the same files" $
-      inCopy "tables/cached-types" "recomp-9" [] $ \cp -> do
-        _ <- cp.build plugin []
-        cp.edit "T.hs" "n = 1" "n = 2"
-        second <- cp.build plugin ["-fbyte-code"]
-        -- T and L. U1 and U2 read T's shape only through L's bodies, which
-        -- L checks again: neither depends on T, whichever read L first.
-        pure (compiled 2 second),
-    Test "recompile: a SOURCE import does not depend on the module itself" $
-      inCopy "tables/source-shape" "recomp-10" [] $ \cp -> do
-        _ <- cp.build plugin []
-        cp.edit "A.hs" "f = 1" "f = 2"
-        _ <- cp.build plugin []
-        third <- cp.build plugin []
-        -- Nothing: B depends on A.hs-boot, which did not change.
-        pure (compiled 0 third),
-    Test "recompile: a dependency that does not exist fails the build" $
-      inCopy "tables/imported" "recomp-7" [] $ \cp -> do
-        r <- cp.build missingDependencyPlugin []
-        pure $ case r of
-          Left (GhcCrash e) | missing e -> Passed
-          Right c | not c.allCompiled, any missing c.diagnostics -> Passed
-          _ -> FailedWith "the build did not fail on Missing.hs"
-  ]
+  let copy = inCopy tc root buildRoot
+   in [ Test "recompile: nothing changed" $
+          copy "tables/imported" "recomp-1" [] $ \cp -> do
+            _ <- cp.build plugin []
+            second <- cp.build plugin []
+            -- Nothing.
+            pure (compiled 0 second),
+        Test "recompile: an edited body recompiles the user" $
+          copy "tables/imported" "recomp-2" [] $ \cp -> do
+            _ <- cp.build plugin []
+            cp.edit "Lib.hs" "x = x + x" "x = x * 2"
+            second <- cp.build plugin []
+            -- Lib and Use.
+            pure $ case compiled 2 second of
+              Passed
+                | any ("c = ((x * 2) * 2)" `isInfixOf`) (outputOf second) -> Passed
+                | otherwise ->
+                    FailedWith ("old clause used: " ++ unlines (outputOf second))
+              failed -> failed,
+        Test "recompile: without the dependency the user is stale" $
+          copy "tables/imported" "recomp-3" [] $ \cp -> do
+            _ <- cp.build noDependencyPlugin []
+            cp.edit "Lib.hs" "x = x + x" "x = x * 2"
+            second <- cp.build noDependencyPlugin []
+            -- Lib only: Use is stale.
+            pure (compiled 1 second),
+        Test "recompile: a stale interface does not hide a source edit" $
+          copy "tables/imported" "recomp-4" [] $ \cp -> do
+            _ <- cp.build plugin []
+            cp.edit "Lib.hs" "x = x + x" "x = x * 2"
+            second <- cp.build plugin ["-fbyte-code"]
+            -- Lib and Use.
+            pure (compiled 2 second),
+        Test "recompile: a change two imports away reaches every user" $
+          copy "tables/helper-chain" "recomp-5" [user2] $ \cp -> do
+            _ <- cp.build plugin []
+            cp.edit "H.hs" "x * 2" "x * 3"
+            bytecode <- cp.build plugin ["-fbyte-code"]
+            -- H, L, U and U2.
+            pure (compiled 4 bytecode),
+        Test "recompile: a change two imports away, in a batch build" $
+          copy "tables/helper-chain" "recomp-6" [user2] $ \cp -> do
+            _ <- cp.build plugin []
+            cp.edit "H.hs" "x * 2" "x * 3"
+            second <- cp.build plugin []
+            -- H, L, U and U2.
+            pure (compiled 4 second),
+        Test "recompile: a shape changed in a third module reaches the user" $
+          copy "tables/shape-elsewhere" "recomp-8" [] $ \cp -> do
+            _ <- cp.build plugin []
+            -- The use no longer fits: 1 stands where the shape now wants a
+            -- constructor. U must be checked again and fail.
+            cp.edit "T.hs" "Desc Con Expr" "Desc Expr Con"
+            second <- cp.build plugin ["-fbyte-code"]
+            pure $ case second of
+              Right c
+                | not c.allCompiled,
+                  any ("U.hs" `isInfixOf`) c.diagnostics ->
+                    Passed
+                | otherwise ->
+                    FailedWith
+                      ( "U was not checked again; compiled "
+                          ++ show c.parsedModules
+                          ++ " modules"
+                      )
+              Left e -> FailedWith ("session failed: " ++ showSessionError e),
+        Test "recompile: users of a cached macro depend on the same files" $
+          copy "tables/cached-types" "recomp-9" [] $ \cp -> do
+            _ <- cp.build plugin []
+            cp.edit "T.hs" "n = 1" "n = 2"
+            second <- cp.build plugin ["-fbyte-code"]
+            -- T and L. U1 and U2 read T's shape only through L's bodies, which
+            -- L checks again: neither depends on T, whichever read L first.
+            pure (compiled 2 second),
+        Test "recompile: a SOURCE import does not depend on the module itself" $
+          copy "tables/source-shape" "recomp-10" [] $ \cp -> do
+            _ <- cp.build plugin []
+            cp.edit "A.hs" "f = 1" "f = 2"
+            _ <- cp.build plugin []
+            third <- cp.build plugin []
+            -- Nothing: B depends on A.hs-boot, which did not change.
+            pure (compiled 0 third),
+        Test "recompile: a dependency that does not exist fails the build" $
+          copy "tables/imported" "recomp-7" [] $ \cp -> do
+            r <- cp.build missingDependencyPlugin []
+            pure $ case r of
+              Left (GhcCrash e) | missing e -> Passed
+              Right c | not c.allCompiled, any missing c.diagnostics -> Passed
+              _ -> FailedWith "the build did not fail on Missing.hs"
+      ]
   where
     -- A second user of L, for helper-chain.
     user2 =
@@ -354,35 +364,6 @@ recompileTests tc root buildRoot =
             "u2 = expand pub 2"
           ]
       )
-    -- Copy a fixture and its extra modules, then run the test with a
-    -- way to build them all with a plugin and extra flags.
-    inCopy ::
-      String ->
-      String ->
-      [(FilePath, String)] ->
-      (Copy -> IO Verdict) ->
-      IO Verdict
-    inCopy name sub extra k = do
-      f <- loadFixture tc.ghcMajor root name
-      let base = buildRoot </> sub
-          src = base </> "src"
-          out = base </> "build"
-      createDirectoryIfMissing True out
-      -- The modules and their boot files, if any.
-      boots <- filterM (doesFileExist . (f.dir </>)) [m ++ "-boot" | m <- f.modules]
-      let files = f.modules ++ boots
-      mapM_ (\m -> createDirectoryIfMissing True (takeDirectory (src </> m))) files
-      mapM_ (\m -> copyFile (f.dir </> m) (src </> m)) files
-      mapM_ (\(m, t) -> writeFile (src </> m) t) extra
-      let modules = f.modules ++ map fst extra
-          build p flags = compileWith p tc src out (f.flags ++ flags) modules
-          edit m old new = do
-            t <- readFile (src </> m)
-            -- Read it all before writing over it.
-            length t `seq` writeFile (src </> m) (replace old new t)
-      v <- k Copy {build, edit}
-      removePathForcibly base
-      pure v
     -- The modules compiled, from a session that must have succeeded.
     compiled n r = case r of
       Left e -> FailedWith ("session failed: " ++ showSessionError e)
@@ -394,6 +375,44 @@ recompileTests tc root buildRoot =
               ("compiled " ++ show c.parsedModules ++ " modules, not " ++ show n)
     outputOf = either (const []) (.output)
     missing = ("Missing.hs" `isInfixOf`)
+
+-- | Copy a fixture and its extra modules, then run the test with a
+-- way to build them all with a plugin and extra flags. An extra module
+-- with the name of one of the fixture replaces it.
+inCopy ::
+  Toolchain ->
+  -- | Fixture root.
+  FilePath ->
+  -- | Where tests build.
+  FilePath ->
+  -- | Fixture name.
+  String ->
+  -- | Subdirectory of the build root.
+  String ->
+  [(FilePath, String)] ->
+  (Copy -> IO Verdict) ->
+  IO Verdict
+inCopy tc root buildRoot name sub extra k = do
+  f <- loadFixture tc.ghcMajor root name
+  let base = buildRoot </> sub
+      src = base </> "src"
+      out = base </> "build"
+  createDirectoryIfMissing True out
+  -- The modules and their boot files, if any.
+  boots <- filterM (doesFileExist . (f.dir </>)) [m ++ "-boot" | m <- f.modules]
+  let files = f.modules ++ boots
+  mapM_ (\m -> createDirectoryIfMissing True (takeDirectory (src </> m))) files
+  mapM_ (\m -> copyFile (f.dir </> m) (src </> m)) files
+  mapM_ (\(m, t) -> writeFile (src </> m) t) extra
+  let modules = nub (f.modules ++ map fst extra)
+      build p flags = compileWith p tc src out (f.flags ++ flags) modules
+      edit m old new = do
+        t <- readFile (src </> m)
+        -- Read it all before writing over it.
+        length t `seq` writeFile (src </> m) (replace old new t)
+  v <- k Copy {build, edit}
+  removePathForcibly base
+  pure v
 
 -- | A copy of a fixture, for a recompilation test.
 data Copy = Copy

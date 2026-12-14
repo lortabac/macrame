@@ -1,0 +1,2 @@
+Use.hs:7:12: error:
+    [Macrame] 'fake' is a macro of module 'Lib', but 'Lib' has no macro table: it was compiled without the plugin, or without code generation in an earlier run of the compiler

@@ -33,6 +33,7 @@ library
     Macrame.Internal.Load
     Macrame.Internal.Lookup
     Macrame.Internal.Match
+    Macrame.Internal.NoCode
     Macrame.Internal.Options
     Macrame.Internal.Pattern
     Macrame.Internal.Pending
@@ -73,6 +74,7 @@ test-suite spec
     Spec.Fixture
     Spec.Golden
     Spec.Match
+    Spec.NoCode
     Spec.Parse
     Spec.Pattern
     Spec.Plugins

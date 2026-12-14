@@ -1,0 +1,44 @@
+==================== Macrame: expansion of Gen ====================
+
+module Gen (
+        gen, genPub
+    ) where
+import Language.Haskell.TH ( Exp, Q )
+import Macrame ( Expr, Macro )
+gen :: Q Exp
+gen = [| 7 :: Int |]
+genHelper :: Macro (Expr -> Expr)
+genHelper = Macro
+genPub :: Macro (Expr -> Expr)
+genPub = Macro
+==================== Macrame: expansion of Lib ====================
+
+module Lib (
+        pub
+    ) where
+import Macrame ( Expr, Macro )
+helper :: Macro (Expr -> Expr)
+helper = Macro
+pub :: Macro (Expr -> Expr)
+pub = Macro
+==================== Macrame: expansion of Plain ====================
+
+module Plain (
+        c, d
+    ) where
+import Gen ( genPub )
+import Lib ( pub )
+c :: Int
+c = (4 + 1)
+d :: Int
+d = (5 * 2)
+==================== Macrame: expansion of Use ====================
+
+module Use (
+        a, b
+    ) where
+import Gen ( gen, genPub )
+a :: Int
+a = $(gen)
+b :: Int
+b = (3 * 2)

@@ -5,11 +5,13 @@ import Control.Exception (throwIO, try)
 import Control.Monad (forM, when)
 import Data.List (isPrefixOf)
 import GHC.Driver.Plugins (Plugin)
+import GHC.Unit.Module (mkModuleName)
 import Macrame (plugin)
+import Macrame.Internal.Load (forgetAll)
 import Spec.Diff (render)
 import Spec.Fixture (Fixture (..), Stages (..), discover, loadFixture)
 import Spec.Golden (Outcome (..), check)
-import Spec.Plugins (definingPlugin, dropLinesPlugin, leftoverPlugin)
+import Spec.Plugins (definingPlugin, dropLinesPlugin, leftoverPlugin, skipping)
 import Spec.Samples (samplesPlugin)
 import Spec.Session
   ( Captured,
@@ -81,8 +83,8 @@ runAll opts = do
   let fixtures =
         filter
           (\r -> selected opts r.fixture)
-          ( [Run {fixture = f, injected = pluginFor f.name} | f <- discovered]
-              ++ [Run {fixture = rendering, injected = samplesPlugin}]
+          ( concat [runsOf f (pluginFor f.name) | f <- discovered]
+              ++ [Run {fixture = rendering, injected = samplesPlugin, pass = WithCode}]
           )
   fixtureResults <- forM fixtures (runFixture opts tc runDir)
   removeIfEmpty (runDir </> "unit")
@@ -136,28 +138,85 @@ pluginFor name = case name of
   "sorts/suspended-unseen" -> definingPlugin
   "resolve/leftover" -> leftoverPlugin
   "check/positive-uses" -> dropLinesPlugin
+  "tables/no-plugin" -> skipping (mkModuleName "Lib") plugin
   _ -> plugin
 
--- | A fixture and the plugin to compile it with.
-data Run = Run {fixture :: Fixture, injected :: Plugin}
+{- Note [Second pass without code]
+
+Every fixture with more than one module, and no -fno-code in its own
+opts, runs a second time with -fno-code added last. The golden is the
+same file: a module checked without code generation must give the same
+result, macros of other modules included.
+
+In that pass all modules go to one session, staged fixtures too:
+without code no interface file is written, and a second process can't
+see the tables kept in memory by the first.
+
+The runner picks the interpreter for -fbyte-code only when the backend
+still generates code, so -fno-code wins wherever it stands. Opts with
+both flags fail the fixture: the reader of the opts would expect the
+last one to win.
+
+--accept never writes from this pass.
+-}
+
+-- | How a fixture is compiled. See Note [Second pass without code].
+data Pass = WithCode | WithoutCode
+
+-- | A fixture, the plugin to compile it with, and how.
+data Run = Run {fixture :: Fixture, injected :: Plugin, pass :: Pass}
+
+-- | The runs of a fixture: with code, then without code if it gets a
+-- second pass. See Note [Second pass without code].
+runsOf :: Fixture -> Plugin -> [Run]
+runsOf f p =
+  Run {fixture = f, injected = p, pass = WithCode}
+    : [ Run {fixture = f, injected = p, pass = WithoutCode}
+      | length f.modules > 1,
+        noCode `notElem` f.flags
+      ]
+
+-- | The flag of the second pass.
+noCode :: String
+noCode = "-fno-code"
 
 -- | Compile a fixture with its plugin and check it. True if it passed.
+--
+-- Each run stands for a new process: the tables of earlier runs are
+-- forgotten. Fixtures share module names, and some share their sources.
 runFixture :: Options -> Toolchain -> FilePath -> Run -> IO Bool
 runFixture opts tc runDir run = do
-  let f = run.fixture
-      buildDir = runDir </> map slash f.name
+  forgetAll
+  let f0 = run.fixture
+      (f, buildDir, opts') = case run.pass of
+        WithCode -> (f0, runDir </> map slash f0.name, opts)
+        WithoutCode ->
+          ( f0
+              { name = f0.name ++ " (" ++ noCode ++ ")",
+                flags = f0.flags ++ [noCode],
+                stages = case f0.stages of
+                  BadStages why -> BadStages why
+                  _ -> OneSession
+              },
+            runDir </> (map slash f0.name ++ "-no-code"),
+            opts {accept = False}
+          )
       slash c = if c == '/' then '-' else c
-  case f.stages of
-    BadStages why -> putStrLn ("FAIL " ++ f.name ++ ": " ++ why) >> pure False
-    OneSession -> compiled f buildDir $ \dir ->
-      compileWith run.injected tc f.dir dir f.flags f.modules
-    TwoSessions one two -> compiled f buildDir $ \dir ->
-      compileStaged run.injected tc f.dir dir f.flags one two
+  if all (`elem` f0.flags) [noCode, "-fbyte-code"]
+    then
+      putStrLn ("FAIL " ++ f.name ++ ": opts has both -fno-code and -fbyte-code")
+        >> pure False
+    else case f.stages of
+      BadStages why -> putStrLn ("FAIL " ++ f.name ++ ": " ++ why) >> pure False
+      OneSession -> compiled opts' f buildDir $ \dir ->
+        compileWith run.injected tc f.dir dir f.flags f.modules
+      TwoSessions one two -> compiled opts' f buildDir $ \dir ->
+        compileStaged run.injected tc f.dir dir f.flags one two
   where
-    compiled f buildDir build = do
+    compiled o f buildDir build = do
       createDirectory buildDir
       r <- build buildDir
-      judgeRun opts f buildDir r
+      judgeRun o f buildDir r
 
 -- | Check what compiling a fixture gave, and clean up. True if it
 -- passed.

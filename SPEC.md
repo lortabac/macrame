@@ -3171,11 +3171,11 @@ import leads to is rejected on 9.10.3 and 9.12 and was accepted by
    built by the plugin; GHC evaluates nothing, unlike an `ANN` pragma.
    Every module the plugin compiles stores a table, empty when it
    defines no macro. For a module compiled without code generation
-   GHC drops the annotation. The plugin keeps the table in memory for
-   the rest of the process, and marks the values kept alive as
-   exported in the typechecker's result (below; not implemented yet).
-   So a module with no table was compiled without the plugin, or
-   without code generation in an earlier run of the compiler.
+   GHC drops the annotation: the plugin then also keeps the table in
+   memory for the rest of the process, and marks the values kept alive
+   as exported in the typechecker's result (below). So a module with
+   no table was compiled without the plugin, or without code
+   generation in an earlier run of the compiler.
 
 **Macro tables.** The table of a module holds the clauses of all its
 macros, exported or not, since an exported macro can expand an
@@ -3243,49 +3243,56 @@ top-level values the module does not export, in memory and in an
 interface written with `-fwrite-interface`; types and constructors
 stay **(verified on 9.10.3, 9.12.2, 9.12.4 and 9.14.1)**. GHC decides
 this per module: under `-fno-code` it still generates code for the
-modules a Template Haskell splice needs, and those store their table
-as usual **(verified with a probe)**.
-
-So today the macros of such a module cannot be used from other
-modules, and Haddock fails on a component whose modules use each
-other's macros. The rest of this part is the design that lifts the
-limit. It is not implemented yet. The same holds for what step 4 of
-the pipeline, the Haddock bullet under "Signatures and stubs" and the
-`UnknownMacro` row of section 12 say about it. The facts marked
-"verified with a probe" were checked once, with a throwaway plugin and
-a prototype, on 9.10.3, 9.12.2, 9.12.4 and 9.14.1 (GHCi on all but
-9.12.2); the tests of the implementation have to confirm them
-(section 15.2).
+modules that a module with Template Haskell or QuasiQuotes enabled
+imports, directly or not, and those store their table as usual
+**(verified: of three modules checked without code generation, the one
+imported by a module with Template Haskell keeps its annotation, and
+the other two keep their table in memory; GHC's code generation in the
+indirect case and for QuasiQuotes checked by hand on 9.10.3)**.
 
 For a module without code generation the plugin keeps the table in
-memory, for as long as the compiler process lives, keyed by the module
-and the hash of its source file. A using module reads the annotation
-first, and the kept table only when there is none. It accepts a kept
-table only when the hash is the one recorded in the interface it sees
-for that module, so a table left by an earlier compilation of another
-source counts as no table. When the module is compiled again, its
-users get the new table. A module compiled with code generation keeps
-nothing in memory. A table kept when a module is typechecked serves
-the modules compiled after it, with `ghc --make`, with Haddock as
-cabal runs it, and in GHCi across reloads **(verified with a
-probe)**.
+memory, for as long as the compiler process lives, under the module's
+identity and the hash of its source file. A using module reads the
+annotation first, and the kept table only when there is none. It
+accepts a kept table only when the hash is the one recorded in the
+interface it sees for that module, so a table left by an earlier
+compilation of another source counts as no table **(verified: a module
+of the same name compiled without the plugin in the same process has
+no table)**. A kept table is used only while it is the one the plugin
+holds for the module: when the module is compiled again, its users get
+the new one, also when only its flags changed **(verified in one
+process: after an edit of a macro body, and after a change of a CPP
+flag, which on 9.10 and 9.12 leaves the hash of the interface
+unchanged)**. A module compiled with code generation keeps nothing in
+memory **(verified)**. From 9.14 an interface may have no hash of its
+source: `-fno-write-if-self-recomp` leaves it out. The plugin then
+takes the hash from the module graph, which has it for a module
+compiled in the same session **(verified on 9.14.1)**. Only in
+one-shot mode, where there is no module graph, does such a module
+count as having no table.
 
 The stubs of unexported macros, from which a using module reads their
 sorts, would be dropped too. For a module without code generation the
-plugin marks the values kept alive (see "Resolving ordinary names")
-as exported in the typechecker's result. GHC then keeps them with the
-module. The module's export list does not change: such a value cannot
-be imported and is not documented **(verified with a probe, in the
-same three modes; the same holds for an unexported function referred
-to by an original name)**.
+plugin marks the values kept alive (see "Resolving ordinary names") as
+exported in the typechecker's result. GHC then keeps them with the
+module, in memory and among the declarations of an interface written
+with `-fwrite-interface`. The module's export list does not change:
+such a value can be neither imported nor documented. Every fixture of
+the test suite with several modules is also checked without code
+generation, against the same expected output, unexported helper macros
+and tables reached without an import included **(verified on the four
+compilers, with `ghc --make` and with Haddock as cabal runs it; in
+GHCi across reloads, and the declarations of such an interface, by
+hand on 9.10.3 and 9.14.1)**. Record field selectors and pattern
+synonyms among the values kept alive have not been tried.
 
 The kept tables do not outlive the process. Macros of a module that
 an earlier run of the compiler checked without code generation cannot
 be used from other modules: a use reports that the module has no
-macro table (section 12). This happens when a later run reads an
-interface written with `-fno-code -fwrite-interface`. HLS stays
-unsupported (section 13). Haddock is not affected: it checks the
-modules of a component in one process **(verified with a probe, with
+macro table (section 12). This is the case of an interface written
+with `-fno-code -fwrite-interface` and read by a later run
+**(verified)**, and of HLS (section 13). Haddock is not affected: it
+checks the modules of a component in one process **(verified with
 `cabal haddock` on one component)**, and should read other packages
 from interfaces built with code generation.
 
@@ -3306,7 +3313,7 @@ makes the load fail **(verified)**. With both registered, an edit of
 the source recompiles the user in every mode **(verified in a batch
 build, and after switching to bytecode)**. Without code generation
 the source file is enough: a reload in GHCi after an edit of a macro
-body recompiles the user **(verified with a probe, on 9.10.3)**. The scheme is coarse: any
+body recompiles the user **(verified by hand on 9.10.3 and 9.14.1)**. The scheme is coarse: any
 change to `A`'s interface recompiles the modules that use its macros.
 A finer scheme, such as a dependency on a hash of the macro table
 alone, is left to the implementation. With names resolved in the
@@ -3381,10 +3388,9 @@ package; the stub itself is verified with the implementation.
   since that is where GHC reports a macro that is defined but not
   used.
 - Haddock runs the plugin and documents each macro with its signature
-  and its comment, and each shape with its constructors **(verified)**.
-  A component whose modules use each other's macros needs the tables
-  kept in memory for that ("Cross-module tables"): not implemented
-  yet, and today Haddock fails on such a component.
+  and its comment, and each shape with its constructors **(verified)**,
+  also in a component whose modules use each other's macros,
+  unexported helper macros included **(verified)**.
 - `macro name :: Sort`, which would read better, is rejected by the
   parser ("Invalid type signature") **(verified)**.
 
@@ -3647,10 +3653,10 @@ open questions; they are listed in section 13.
 ### 15.2 To verify
 
 The mechanisms the plugin relies on have been tried in the two spikes
-(section 14), with the exceptions listed here. Thirteen items are
+(section 14), with the exceptions listed here. Twelve items are
 listed; items 5 and 9 are settled, and item 11 is settled except for
 its first and last claims. Of the items that remain, the first six and
-the last two need an implementation; the others can be settled with the
+the last one need an implementation; the others can be settled with the
 spikes:
 
 1. **The expansion rules and the sort rules themselves.** Everything
@@ -3738,23 +3744,6 @@ spikes:
     without a table, and leaving top-level uses out when the module
     is cut into segments, so that such a use no longer divides the
     module (section 11).
-13. **Macro tables without code generation** (section 14,
-    "Cross-module tables"). A probe and a prototype established the
-    mechanisms, but they were throwaway code and left no test. Not
-    done:
-    - the implementation, with tests that confirm the facts marked
-      "verified with a probe";
-    - a table cache that stays right when a module without code
-      generation is compiled again with other flags: on 9.10 and 9.12
-      its interface hash does not change then, and the prototype gave
-      the old table;
-    - record field selectors and pattern synonyms among the values
-      kept alive;
-    - whether the kept values show in an interface written with
-      `-fno-code -fwrite-interface`;
-    - Haddock on a component that uses macros of another package;
-    - an interface without a source hash, which 9.14 allows and which
-      would count as no table.
 
 ### 15.3 Set aside
 

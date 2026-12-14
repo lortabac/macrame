@@ -72,6 +72,11 @@ jobs:
         timeout-minutes: 20
         run: cabal test all --test-show-details=direct
 
+      # Haddock checks modules without code generation.
+      - name: Haddock
+        timeout-minutes: 10
+        run: cabal haddock macrame:test:examples --haddock-tests
+
   format:
     name: ormolu
     runs-on: ubuntu-latest

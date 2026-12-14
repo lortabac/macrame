@@ -32,6 +32,8 @@ module Macrame.Internal.Compat
     isHomeModule,
     moduleLocation,
     ifaceHash,
+    sourceHash,
+    graphSourceHash,
   )
 where
 
@@ -111,12 +113,17 @@ import GHC.Unit.Finder (findExactModule)
 import GHC.Unit.Finder.Types (InstalledFindResult (..))
 import GHC.Unit.Home.ModInfo (HomeModInfo)
 import GHC.Unit.Module.Location (ModLocation)
-import GHC.Unit.Module.ModIface (ModIface, mi_iface_hash)
+import GHC.Unit.Module.ModIface (ModIface, mi_iface_hash, mi_src_hash)
 import GHC.Unit.Types (moduleUnit, toUnitId)
 #if MIN_VERSION_ghc(9,14,0)
 import GHC.Driver.Env (hsc_mod_graph)
 import GHC.Unit.Home.Graph qualified as Graph
-import GHC.Unit.Module.Graph (mgLookupModule, moduleNodeInfoLocation)
+import GHC.Unit.Module.Graph
+  ( ModuleNodeInfo (..),
+    mgLookupModule,
+    moduleNodeInfoLocation,
+  )
+import GHC.Unit.Module.ModSummary (ModSummary (..))
 import GHC.Unit.Types (IsBootInterface (..))
 #else
 import GHC.Driver.Config.Finder (initFinderOpts)
@@ -328,6 +335,28 @@ ifaceHash :: ModIface -> Fingerprint
 ifaceHash = mi_iface_hash
 #else
 ifaceHash iface = mi_iface_hash (mi_final_exts iface)
+#endif
+
+-- | The hash of the module's source file, as its interface records it.
+-- From 9.14 an interface may have none: -fno-write-if-self-recomp
+-- leaves it out.
+sourceHash :: ModIface -> Maybe Fingerprint
+#if MIN_VERSION_ghc(9,14,0)
+sourceHash = mi_src_hash
+#else
+sourceHash = Just . mi_src_hash
+#endif
+
+-- | The hash of a module's source, from the module graph: for a module
+-- compiled in this session, not in one-shot mode. The fallback when the
+-- interface has none.
+graphSourceHash :: HscEnv -> Module -> Maybe Fingerprint
+#if MIN_VERSION_ghc(9,14,0)
+graphSourceHash env m = case mgLookupModule (hsc_mod_graph env) m of
+  Just (ModuleNodeCompile ms) -> Just (ms_hs_hash ms)
+  _ -> Nothing
+#else
+graphSourceHash env m = ms_hs_hash <$> mgLookupModule (hsc_mod_graph env) m
 #endif
 
 -- | The fields of a constructor in Haskell 98 syntax.
