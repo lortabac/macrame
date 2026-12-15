@@ -1,0 +1,3 @@
+UnsupportedParameters.hs:28:36: error:
+    [Macrame] 'descOf' cannot describe 'T': it has type parameters
+      UnsupportedParameters.hs:25:1: the declaration of 'T'

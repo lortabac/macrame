@@ -1,0 +1,3 @@
+UnsupportedGadt.hs:29:36: error:
+    [Macrame] 'descOf' cannot describe 'T': it is declared in GADT syntax
+      UnsupportedGadt.hs:25:1: the declaration of 'T'

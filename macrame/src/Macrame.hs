@@ -22,8 +22,21 @@ module Macrame
     -- * Repetition
     Field,
     Constr (..),
+
+    -- * Descriptions
+    descOf,
+    DataDesc (..),
   )
 where
 
 import Macrame.Internal.Plugin (plugin)
 import Macrame.Internal.Sorts
+
+-- | The description of a data type: @expand descOf T@ gives
+-- @DataDesc T [...]@, with one 'Constr' per constructor of @T@.
+--
+-- @T@ must be a @data@ or @newtype@ declared in the module being
+-- compiled, with no type parameters. The macro has no clauses: the
+-- plugin reads the declaration instead.
+descOf :: Macro (Con -> DataDesc)
+descOf = Macro

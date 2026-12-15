@@ -1,0 +1,3 @@
+ClauseUnsupported.hs:7:29: error:
+    [Macrame] 'descOf' cannot describe 'Param': it has type parameters
+      ClauseUnsupported.hs:9:1: the declaration of 'Param'

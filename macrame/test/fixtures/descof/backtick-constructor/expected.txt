@@ -1,0 +1,19 @@
+==================== Macrame: expansion of BacktickConstructor ====================
+
+module BacktickConstructor where
+import Macrame
+outline :: Macro (DataDesc -> Expr)
+outline = Macro
+constrs :: Macro ([Constr] -> Expr)
+constrs = Macro
+count :: Macro ([Ty] -> Expr)
+count = Macro
+countFields :: Macro ([Field] -> Expr)
+countFields = Macro
+firstFieldType :: Macro (DataDesc -> Ty)
+firstFieldType = Macro
+data P = Int `Pair` Int
+ps :: [(String, Int)]
+ps = [("Pair", 1 + (1 + 0))]
+left :: Int
+left = 0

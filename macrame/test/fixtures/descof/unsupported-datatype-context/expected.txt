@@ -1,0 +1,6 @@
+UnsupportedDatatypeContext.hs:1:14: warning: [GHC-53692] [-Wdeprecated-flags]
+    -XDatatypeContexts is deprecated: It was widely considered a misfeature, and has been removed from the Haskell language.
+
+UnsupportedDatatypeContext.hs:30:36: error:
+    [Macrame] 'descOf' cannot describe 'T': it has a datatype context
+      UnsupportedDatatypeContext.hs:27:1: the declaration of 'T'

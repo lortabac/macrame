@@ -1,0 +1,18 @@
+==================== Macrame: expansion of AsRecord ====================
+
+module AsRecord where
+import Macrame
+data RecordDesc = Record Con [Field]
+asRecord :: Macro (DataDesc -> RecordDesc)
+asRecord = Macro
+recordLabels :: Macro (RecordDesc -> Expr)
+recordLabels = Macro
+labels :: Macro (DataDesc -> Expr)
+labels = Macro
+recLabels :: Macro ([Constr] -> Expr)
+recLabels = Macro
+names :: Macro ([Field] -> Expr)
+names = Macro
+data User = User {userName :: String, userAge :: Int}
+userFields :: [String]
+userFields = ["userName", "userAge"]

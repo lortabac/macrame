@@ -1,0 +1,25 @@
+==================== Macrame: expansion of ReusedClause ====================
+
+module ReusedClause where
+import Macrame
+outline :: Macro (DataDesc -> Expr)
+outline = Macro
+constrs :: Macro ([Constr] -> Expr)
+constrs = Macro
+count :: Macro ([Ty] -> Expr)
+count = Macro
+countFields :: Macro ([Field] -> Expr)
+countFields = Macro
+labels :: Macro (DataDesc -> Expr)
+labels = Macro
+recLabels :: Macro ([Constr] -> Expr)
+recLabels = Macro
+names :: Macro ([Field] -> Expr)
+names = Macro
+user :: Macro DataDesc
+user = Macro
+data User = User {userName :: String, userAge :: Int}
+userOutline :: [(String, Int)]
+userOutline = [("User", 1 + (1 + 0))]
+userLabels :: [String]
+userLabels = ["userName", "userAge"]

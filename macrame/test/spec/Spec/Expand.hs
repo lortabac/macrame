@@ -14,6 +14,8 @@ import Data.Foldable (toList)
 import Data.Functor.Identity (Identity (..))
 import Data.List (intercalate, isInfixOf, nub)
 import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
+import Data.Map.Strict qualified as Map
+import Data.Set qualified as Set
 import Data.Typeable (cast)
 import GHC.Hs
   ( GhcPs,
@@ -25,9 +27,10 @@ import GHC.Hs
     LHsExpr,
     SpliceDecl (..),
     SpliceDecoration (..),
+    tyClDeclLName,
   )
 import GHC.Parser.Annotation (LocatedN, getLocA)
-import GHC.Types.Name.Occurrence (mkVarOcc, occNameString)
+import GHC.Types.Name.Occurrence (OccName, mkTcOcc, mkVarOcc, occNameString)
 import GHC.Types.Name.Reader (RdrName, mkRdrUnqual, rdrNameOcc)
 import GHC.Types.SrcLoc
   ( GenLocated (..),
@@ -42,8 +45,10 @@ import Macrame.Internal.Bodies (ClauseBody (..), MacroBody (..), clauseTable)
 import Macrame.Internal.Check
   ( Env (..),
     MacroLookup (..),
+    TypeLookup (..),
     UsePlace (..),
     checkBody,
+    checkTerm,
     checkUse,
   )
 import Macrame.Internal.Clause
@@ -56,7 +61,14 @@ import Macrame.Internal.Clause
     collect,
   )
 import Macrame.Internal.Coverage (Coverage (..))
-import Macrame.Internal.Diagnostic (Diagnostic, Shown (..))
+import Macrame.Internal.Describe (Accepted (..), accepted, readDeclaration)
+import Macrame.Internal.Description (Description (..))
+import Macrame.Internal.Diagnostic
+  ( Diagnostic,
+    Place (..),
+    Shown (..),
+    UnknownTypeReason (..),
+  )
 import Macrame.Internal.Expand
   ( ExpandEnv (..),
     Limits (..),
@@ -92,6 +104,7 @@ import Macrame.Internal.Signature (ReadyMacro (..))
 import Macrame.Internal.Signature qualified as Signature
 import Macrame.Internal.Sort (MacroSort (..), Result (..), Sort)
 import Macrame.Internal.Sort qualified as Sort
+import Macrame.Internal.Stub (descOfEntity)
 import Macrame.Internal.Term
   ( Identifier (..),
     Node (..),
@@ -107,7 +120,18 @@ import Macrame.Internal.Uses (isOutermostUse)
 import Macrame.Internal.Walk (Event (..), NameRole (..), What (..), walk)
 import Macrame.Internal.Writer (writeDecls, writeExpr, writeType)
 import Spec.Parse (parseModuleText)
-import Spec.Pattern (conS, expr, listOf, lookups, strS, tagRef, tyS, varS)
+import Spec.Pattern
+  ( conS,
+    dataDescS,
+    desc,
+    expr,
+    listOf,
+    lookups,
+    strS,
+    tagRef,
+    tyS,
+    varS,
+  )
 import Spec.Session (Toolchain)
 import Spec.Term (baseExtensions, binderSpans, moduleNamed, testModule)
 import Spec.Test (Test (..), Verdict (..))
@@ -173,7 +197,11 @@ sorts =
     ("classN", MacroSort {parameters = [conS], result = ReturnsDecls}),
     ("matchS", macroOf [varS] expr),
     ("build", macroOf [strS] varS),
-    ("unitN", MacroSort {parameters = [conS], result = ReturnsDecls})
+    ("unitN", MacroSort {parameters = [conS], result = ReturnsDecls}),
+    ("fd", macroOf [dataDescS] tyS),
+    ("gd", macroOf [dataDescS] tyS),
+    ("areaD", macroOf [desc] tyS),
+    ("wrapD", macroOf [conS] tyS)
   ]
 
 exprToExpr :: MacroSort
@@ -184,11 +212,13 @@ imported :: [(String, MacroSort)]
 imported = [("imp", exprToExpr)]
 
 macroLookup :: LocatedN RdrName -> Identity MacroLookup
-macroLookup n = Identity $ case lookup s sorts of
-  Just m -> IsMacro (Entity testModule (mkVarOcc s)) m
-  Nothing -> case lookup s imported of
-    Just m -> IsMacro (Entity (moduleNamed "Lib") (mkVarOcc s)) m
-    Nothing -> MacroNotInScope
+macroLookup n
+  | s == "descOf" = Identity (IsMacro descOfEntity (macroOf [conS] dataDescS))
+  | otherwise = Identity $ case lookup s sorts of
+      Just m -> IsMacro (Entity testModule (mkVarOcc s)) m
+      Nothing -> case lookup s imported of
+        Just m -> IsMacro (Entity (moduleNamed "Lib") (mkVarOcc s)) m
+        Nothing -> MacroNotInScope
   where
     s = occNameString (rdrNameOcc (unLoc n))
 
@@ -224,8 +254,10 @@ setupWith tc limits ls = do
     Just m -> do
       let collection = collect m.hsmodDecls
           events = walk m
-      bodies <- traverse macroBody [d | Group {status = Checked d} <- collection.groups]
-      uses <- traverse (checked collection.decls) (filter isOutermostUse events)
+      let ds = collection.decls
+      bodies <-
+        traverse (macroBody ds) [d | Group {status = Checked d} <- collection.groups]
+      uses <- traverse (checked ds) (filter isOutermostUse events)
       Right
         Setup
           { env =
@@ -233,7 +265,8 @@ setupWith tc limits ls = do
                 { table = clauseTable testModule (Just text) bodies,
                   here = testModule,
                   binders = bindingSpans events,
-                  limits
+                  limits,
+                  descriptions = describeAll ds uses
                 },
             uses,
             decls = collection.decls
@@ -241,11 +274,12 @@ setupWith tc limits ls = do
 
 -- | What checking needs, with the variables and placeholders of a
 -- clause.
-checkEnv :: ClauseNames -> Env Identity
-checkEnv cn =
+checkEnv :: [LHsDecl GhcPs] -> ClauseNames -> Env Identity
+checkEnv ds cn =
   Env
     { lookups,
       macro = macroLookup,
+      typeName = localTypes ds,
       variables = cn.variables,
       placeholders = cn.placeholders,
       shown = \_ d -> Shown d
@@ -256,8 +290,8 @@ headEnv :: Pattern.Env Identity
 headEnv = Pattern.Env {lookups, here = testModule, shown = Shown . ppr}
 
 -- | A macro's heads and bodies, read and checked.
-macroBody :: Definition -> Either String MacroBody
-macroBody d = do
+macroBody :: [LHsDecl GhcPs] -> Definition -> Either String MacroBody
+macroBody decls d = do
   let name = occNameString d.name
   srt <- maybe (Left ("no sort for " ++ name)) Right (lookup name sorts)
   hs <- traverse (readOne srt) d.equations
@@ -293,7 +327,7 @@ macroBody d = do
             TyBody _ _ -> AsType
             _ -> AsExpression
           macro = mkRdrUnqual d.name
-      s <- verdict (runIdentity (checkBody (checkEnv cn) w macro srt.result t))
+      s <- verdict (runIdentity (checkBody (checkEnv decls cn) w macro srt.result t))
       Right ClauseBody {names = cn.bindings, body = s}
 
 -- | An outermost use, read and checked.
@@ -307,13 +341,20 @@ checked ds e = do
         Use u | AsType <- u.written -> UseInType
         _ | t.at `elem` useLines -> UseAsLine
         _ -> UseInExpression
-  verdict (runIdentity (checkUse noVariables place t))
+  case t.node of
+    -- A use of descOf alone, at its own sort, to see its result.
+    Use u
+      | occNameString (rdrNameOcc u.macro.name) == "descOf" ->
+          let atSort = checkTerm noVariables AsExpression InTerm dataDescS t
+           in Sorted (Returns dataDescS) <$> verdict (runIdentity atSort)
+    _ -> verdict (runIdentity (checkUse noVariables place t))
   where
     undefinedUse = error "not a use"
     noVariables =
       Env
         { lookups,
           macro = macroLookup,
+          typeName = localTypes ds,
           variables = mempty,
           placeholders = mempty,
           shown = \_ d -> Shown d
@@ -322,6 +363,33 @@ checked ds e = do
       [ getLocA x
       | L _ (SpliceD _ (SpliceDecl _ (L _ (HsUntypedSpliceExpr _ x)) BareSplice)) <- ds
       ]
+
+-- | The data types of a module, for descOf.
+localTypes :: [LHsDecl GhcPs] -> LocatedN RdrName -> Identity TypeLookup
+localTypes ds n = Identity $ case [d | L _ (TyClD _ d) <- ds, nameOf d == o] of
+  d : _ -> case accepted d of
+    Right _ -> IsLocalType (Entity testModule o)
+    Left f -> TypeUnsupported noSrcSpan f
+  [] -> TypeNotFound NotDeclared
+  where
+    o = mkTcOcc (occNameString (rdrNameOcc (unLoc n)))
+    nameOf d = rdrNameOcc (unLoc (tyClDeclLName d))
+
+-- | The descriptions of the data types of a module, as the plugin reads
+-- them.
+describeAll :: [LHsDecl GhcPs] -> [Sorted] -> Map.Map OccName Description
+describeAll ds uses =
+  Map.fromList
+    [ (rdrNameOcc (unLoc a.name), describe (runIdentity (reading a)))
+    | L _ (TyClD _ d) <- ds,
+      Right a <- [accepted d]
+    ]
+  where
+    bySpan = Map.fromList [(r, u.term) | u <- uses, RealSrcSpan r _ <- [u.term.at]]
+    reading = readDeclaration lookups.tag testModule bySpan
+    describe g = case g of
+      Got cs -> Described cs
+      Rejected es -> Undescribable es
 
 got :: Identity (Got a) -> Either String a
 got r = case runIdentity r of
@@ -352,6 +420,7 @@ shownOutcome o = case o of
   Done t -> maybe ("term " ++ showTerm t) oneLine (writeExpr (erase t))
   Abandoned -> "abandoned"
   Failed d -> "failed: " ++ oneMessage d
+  BadDeclaration d es -> "bad declaration " ++ occNameString d ++ ": " ++ messages es
 
 showTerm :: Term -> String
 showTerm = showSDocOneLine defaultSDocContext . pprTerm
@@ -380,7 +449,7 @@ lastUseWith tc limits ls k = do
   r <- setupWith tc limits ls
   pure $
     r >>= \s -> case reverse s.uses of
-      u : _ -> k u.term (expandUse s.env u.term)
+      u : _ -> k u.term (expandUse s.env Set.empty u.term)
       [] -> Left "no use"
 
 -- | The last use expands to this.
@@ -471,6 +540,7 @@ expandTests tc =
     ++ locationTests tc
     ++ cycleTests tc
     ++ limitTests tc
+    ++ descOfTests tc
     ++ normaliseTests
     ++ [typeLevelBinders tc]
 
@@ -1141,3 +1211,159 @@ normaliseTests =
       h : rest -> plain (ConsChain (h :| rest) tl)
       [] -> tl
     tagged t = t {metadata = [Piece (tagRef "Opt" "Meta") []]}
+
+-- descOf
+
+-- | Uses of descOf, as the plugin expands them.
+descOfTests :: Toolchain -> [Test]
+descOfTests tc =
+  [ givesTerm
+      tc
+      "descOf: a sum"
+      ["data Color = Red | Green | Blue", "x = expand descOf Color"]
+      "DataDesc Color [PosCon Red [], PosCon Green [], PosCon Blue []]",
+    givesTerm
+      tc
+      "descOf: records and fields declared together"
+      [shapeD, "x = expand descOf Shape"]
+      "DataDesc Shape [PosCon Circle [Double], RecCon Rect [(width :: Double), (height :: Double)]]",
+    givesTerm
+      tc
+      "descOf: the argument as written, with its metadata"
+      ["data Color = Red", "x = expand descOf (M.Color :@ Opt)"]
+      "DataDesc (M.Color :@ Opt) [PosCon Red []]",
+    expandTest "descOf: every part is at the type name" $
+      lastUse tc [shapeD, "x = expand descOf Shape"] $
+        \t o -> case (t.node, o) of
+          (Use u, Done r)
+            | [a] <- u.arguments ->
+                let bad = filter (/= spanText a.at) (map spanText (spans r))
+                 in expect (null bad) ("other spans: " ++ show (nub bad))
+          _ -> Left ("got " ++ shownOutcome o),
+    expandTest "descOf: a field use is expanded for each reader" $ do
+      r <-
+        setup
+          tc
+          [ fdM,
+            "macro pairT t = [t| (t, t) |]",
+            "data T = T (expand pairT Int)",
+            "y1 :: expand fd (expand descOf T)",
+            "y2 :: expand fd (expand descOf T)"
+          ]
+      pure $
+        r >>= \s ->
+          let w = expandModule s.env s.uses s.decls
+              shown = map oneLine w.decls
+           in do
+                let errors = unwords (map oneMessage w.diagnostics)
+                expect (null w.diagnostics) ("got " ++ errors)
+                expect ("data T = T ((Int, Int))" `elem` shown) ("got " ++ show shown)
+                expect ("y1 :: (Int, Int)" `elem` shown) ("got " ++ show shown)
+                expect ("y2 :: (Int, Int)" `elem` shown) ("got " ++ show shown),
+    moduleGives
+      tc
+      "descOf: the cycle is reported once, at the field"
+      [ "macro gd _ = [t| Int |]",
+        "data T = T (expand gd (expand descOf T))",
+        "y :: expand gd (expand descOf T)"
+      ]
+      [ failureLine
+          "'descOf' is used again with the same arguments while it is being expanded"
+          ["Macrame.descOf, used at Test.hs:3:24", "Macrame.descOf, used at Test.hs:3:24"]
+      ],
+    moduleGives
+      tc
+      "descOf: a field use that fails is reported once"
+      [ "macro areaD (Record _ _) = [t| Int |]",
+        "data T = T (expand areaD (Sum A []))",
+        "y :: expand gd (expand descOf T)",
+        "macro gd _ = [t| Int |]"
+      ]
+      [ failureLine
+          "No clause of 'areaD' matches its arguments"
+          ["Test.areaD, used at Test.hs:3:13"]
+      ],
+    moduleGivesWith
+      tc
+      (expansionsUpTo 1)
+      "descOf: a limit hit in a reading use is that use's"
+      [ fdM,
+        "macro pairT t = [t| (t, t) |]",
+        "data T = T (expand pairT Int)",
+        "y :: expand fd (expand descOf T)"
+      ]
+      [ failureLine
+          (tooMany "fd")
+          ["Test.pairT, used at Test.hs:4:13", "Macrame.descOf, used at Test.hs:5:17"]
+      ],
+    moduleGivesWith
+      tc
+      (expansionsUpTo 1)
+      "descOf: one expansion"
+      [gdM, "data Color = Red", "y :: expand gd (expand descOf Color)"]
+      [ failureLine
+          (tooMany "gd")
+          ["Test.gd, used at Test.hs:4:6"]
+      ],
+    moduleGives
+      tc
+      "descOf: a field type that does not read, reported once"
+      [ "macro gd _ = [t| Int |]",
+        "data T = T (Int :@ Nope)",
+        "y1 :: expand gd (expand descOf T)",
+        "y2 :: expand gd (expand descOf T)"
+      ]
+      ["[Macrame] The tag 'Nope' is not a data constructor in scope"],
+    expandTest "descOf: a name from a head variable is left alone" $
+      lastUse
+        tc
+        [ gdM,
+          "macro wrapD T = [t| expand gd (expand descOf T) |]",
+          "data Color = Red",
+          "y :: expand wrapD Color"
+        ]
+        (\_ o -> expect (shownOutcome o == "abandoned") ("got " ++ shownOutcome o))
+  ]
+  where
+    fdM = "macro fd (DataDesc _ (PosCon _ (t : _) : _)) = [t| t |]"
+    gdM = "macro gd _ = [t| Int |]"
+    shapeD = "data Shape = Circle Double | Rect { width, height :: Double }"
+    tooMany m =
+      "Expanding '"
+        ++ m
+        ++ "' takes more than 1 expansions; the limit is set with "
+        ++ "-fplugin-opt=Macrame:max-expansions=<n>"
+    expansionsUpTo n = defaultLimits {expansions = n}
+    failureLine m fs = unwords (("[Macrame] " ++ m) : map ("in the expansion of " ++) fs)
+
+-- | The diagnostics of expanding a whole module, each on one line.
+moduleGives :: Toolchain -> String -> [String] -> [String] -> Test
+moduleGives tc = moduleGivesWith tc defaultLimits
+
+-- | 'moduleGives' with other limits.
+moduleGivesWith :: Toolchain -> Limits -> String -> [String] -> [String] -> Test
+moduleGivesWith tc limits n ls want = expandTest n $ do
+  r <- setupWith tc limits ls
+  pure $
+    r >>= \s ->
+      let found = map oneMessage (expandModule s.env s.uses s.decls).diagnostics
+       in expect (found == want) ("got " ++ show found)
+
+-- | Every span in a term: its own and its identifiers'. Tags are left
+-- out: they never reach code.
+spans :: Term -> [SrcSpan]
+spans t = t.at : concatMap piece t.metadata ++ inNode t.node
+  where
+    piece p = concatMap spans p.fields
+    inNode n = case n of
+      Ident i -> [i.at]
+      List xs -> concatMap spans xs
+      Tuple a b cs -> concatMap spans (a : b : cs)
+      Annotated e ty -> spans e ++ spans ty
+      App f xs -> spans f ++ concatMap spans (toList xs)
+      Node _ xs -> concatMap spans xs
+      _ -> []
+
+-- | A span as text, to compare.
+spanText :: SrcSpan -> String
+spanText = oneLine

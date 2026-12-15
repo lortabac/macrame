@@ -1,0 +1,7 @@
+AsRecordSum.hs:9:1: warning: [-Wincomplete-patterns]
+    [Macrame] The clauses of 'asRecord' do not cover every argument its signature allows
+        not matched: _
+
+AsRecordSum.hs:31:36: error:
+    [Macrame] No clause of 'asRecord' matches its arguments
+      in the expansion of AsRecordSum.asRecord, used at AsRecordSum.hs:31:36

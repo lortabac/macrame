@@ -16,6 +16,9 @@ module Macrame.Internal.Sorts
     -- * Repetition
     Field,
     Constr (..),
+
+    -- * Descriptions
+    DataDesc (..),
   )
 where
 
@@ -76,3 +79,7 @@ data Constr
     PosCon Con [Ty]
   | -- | Record fields: @C {f1 :: T1, f2 :: T2}@.
     RecCon Con [Field]
+
+-- | A data type declared in the module being compiled, as @descOf@
+-- gives it: the type's name and its constructors, in order.
+data DataDesc = DataDesc Con [Constr]

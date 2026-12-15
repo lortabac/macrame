@@ -1,0 +1,3 @@
+SpliceBetween.hs:29:40: error:
+    [Macrame] 'Color' is not a type in scope here
+        A name written before a Template Haskell splice cannot see 'Color', which is declared after it.

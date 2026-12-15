@@ -1,0 +1,16 @@
+ResultLocations.hs:13:38: error: [GHC-83865]
+    • Couldn't match expected type ‘Int’
+                  with actual type ‘User -> String’
+    • Probable cause: ‘userName’ is applied to too few arguments
+      In the expression: userName
+      In an equation for ‘n’: n = userName
+
+==================== Macrame: expansion of ResultLocations ====================
+
+module ResultLocations where
+import Macrame
+firstLabel :: Macro (DataDesc -> Expr)
+firstLabel = Macro
+data User = User {userName :: String}
+n :: Int
+n = userName

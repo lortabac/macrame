@@ -1,0 +1,3 @@
+UnsupportedSynonym.hs:28:36: error:
+    [Macrame] 'descOf' cannot describe 'T': it is a type synonym
+      UnsupportedSynonym.hs:25:1: the declaration of 'T'

@@ -3,6 +3,7 @@ module Spec.Plugins
   ( -- * Plugins
     definingPlugin,
     leftoverPlugin,
+    removingPlugin,
 
     -- * Agreement of sorts
     Agree (..),
@@ -32,13 +33,14 @@ import GHC.Data.StringBuffer (stringToStringBuffer)
 import GHC.Driver.Config.Parser (initParserOpts)
 import GHC.Driver.Main (getHscEnv)
 import GHC.Driver.Plugins (ParsedResult (..), Plugin (..))
-import GHC.Hs (HsModule (..), HsParsedModule (..))
+import GHC.Hs (HsDecl (..), HsModule (..), HsParsedModule (..), tyClDeclLName)
 import GHC.Parser (parseDeclaration)
 import GHC.Parser.Lexer (ParseResult (..), initParserState, unP)
 import GHC.Tc.Types (TcGblEnv (..))
 import GHC.Tc.Utils.Monad (updTcRef, writeTcRef)
 import GHC.Types.Name.Occurrence (OccName, occNameString)
-import GHC.Types.SrcLoc (GenLocated (..), mkRealSrcLoc)
+import GHC.Types.Name.Reader (rdrNameOcc)
+import GHC.Types.SrcLoc (GenLocated (..), mkRealSrcLoc, unLoc)
 import GHC.Unit.Module (Module, ModuleName, moduleName, moduleNameString)
 import GHC.Unit.Module.ModSummary (ModSummary (..))
 import GHC.Utils.Outputable
@@ -91,6 +93,24 @@ definingPlugin =
 -- compared after typechecking.
 leftoverPlugin :: Plugin
 leftoverPlugin = definingPlugin {renamedResultAction = \_ env g -> pure (env, g)}
+
+-- | The plugin, with the type declaration of the name given dropped
+-- from each module after the plugin ran. GHC then can't find a type the
+-- plugin found.
+removingPlugin :: OccName -> Plugin
+removingPlugin o =
+  plugin
+    { parsedResultAction = \opts ms r -> do
+        r' <- parsedResultAction plugin opts ms r
+        let hpm = r'.parsedResultModule
+            L l m = hpm.hpm_module
+            kept = filter (not . declares . unLoc) m.hsmodDecls
+        pure r' {parsedResultModule = hpm {hpm_module = L l m {hsmodDecls = kept}}}
+    }
+  where
+    declares d = case d of
+      TyClD _ t -> rdrNameOcc (unLoc (tyClDeclLName t)) == o
+      _ -> False
 
 addGen :: ModSummary -> ParsedResult -> ParsedResult
 addGen ms r = case unP parseDeclaration st of

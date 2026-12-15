@@ -20,6 +20,7 @@ module Macrame.Internal.Compat
     -- * Types
     ConFields (..),
     ConField (..),
+    RecordField (..),
     h98Fields,
     plainArrow,
     bangMarked,
@@ -37,6 +38,8 @@ module Macrame.Internal.Compat
   )
 where
 
+import Data.Data (Data, gmapQ)
+import Data.Typeable (cast)
 import GHC.Core.DataCon (HsSrcBang (..))
 import GHC.Data.FastString (FastString)
 import GHC.Hs
@@ -77,10 +80,10 @@ import GHC.Parser.Annotation (noAnn, noLocA)
 import GHC.Hs (HsBndrVar (..))
 #endif
 #if MIN_VERSION_ghc(9,14,0)
-import GHC.Hs (HsConDeclField (..), HsMultAnnOf (..), Pat (..))
+import GHC.Hs (HsConDeclField (..), HsConDeclRecField (..), HsMultAnnOf (..), Pat (..))
 import Language.Haskell.Syntax.Basic (SrcStrictness (..))
 #else
-import GHC.Hs (HsScaled (..))
+import GHC.Hs (ConDeclField (..), HsScaled (..))
 #endif
 #if MIN_VERSION_ghc(9,12,0) && !MIN_VERSION_ghc(9,14,0)
 import GHC.Hs (HsArrowOf (..))
@@ -364,37 +367,60 @@ data ConFields
   = Positional [ConField]
   | Infix ConField ConField
   | -- | Record syntax with at least one field.
-    RecordFields
+    RecordFields [RecordField]
 
 -- | A field of a constructor: its type, and whether it has a
 -- strictness mark (@!@ or @~@). An UNPACK pragma alone is no mark.
 data ConField = ConField {marked :: Bool, ty :: LHsType GhcPs}
 
+-- | One field declaration of a record, with all the labels declared
+-- together, as @width, height :: Double@.
+data RecordField = RecordField {labels :: [LocatedN RdrName], field :: ConField}
+
 -- | The fields of a constructor in Haskell 98 syntax. Before 9.14 a
 -- strictness mark is a node around the field's type. An empty record
 -- @C {}@ counts as positional: Core can't tell it apart.
+--
+-- A label is the first name inside its field occurrence, whose shape
+-- differs between versions.
 h98Fields :: HsConDeclH98Details GhcPs -> ConFields
 #if MIN_VERSION_ghc(9,14,0)
 h98Fields d = case d of
   PrefixCon fs -> Positional (map field fs)
   InfixCon a b -> Infix (field a) (field b)
   RecCon (L _ []) -> Positional []
-  RecCon _ -> RecordFields
+  RecCon (L _ fs) -> RecordFields (map (record . unLoc) fs)
   where
     field f = ConField {marked = strict f.cdf_bang, ty = f.cdf_type}
+    -- The extension constructor can't happen in parsed syntax: GHC
+    -- knows it, so it needs no case.
+    record :: HsConDeclRecField GhcPs -> RecordField
+    record (HsConDeclRecField _ ns spec) =
+      RecordField {labels = concatMap firstName ns, field = field spec}
 #else
 h98Fields d = case d of
   PrefixCon _ fs -> Positional (map (field . scaled) fs)
   InfixCon a b -> Infix (field (scaled a)) (field (scaled b))
   RecCon (L _ []) -> Positional []
-  RecCon _ -> RecordFields
+  RecCon (L _ fs) -> RecordFields (map (record . unLoc) fs)
   where
     scaled (HsScaled _ t) = t
     field t = case unLoc t of
       HsBangTy _ b inner -> ConField {marked = typeBang b, ty = inner}
       HsDocTy _ inner _ -> field inner
       _ -> ConField {marked = False, ty = t}
+    record r =
+      RecordField
+        { labels = concatMap firstName r.cd_fld_names,
+          field = field r.cd_fld_type
+        }
 #endif
+
+-- | The first name inside, if any.
+firstName :: (Data a) => a -> [LocatedN RdrName]
+firstName x = case cast x of
+  Just n -> [n]
+  Nothing -> take 1 (concat (gmapQ firstName x))
 
 #if MIN_VERSION_ghc(9,12,0) && !MIN_VERSION_ghc(9,14,0)
 typeBang :: HsBang -> Bool

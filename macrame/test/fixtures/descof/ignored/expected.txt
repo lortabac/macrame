@@ -1,0 +1,51 @@
+==================== Macrame: expansion of Ignored ====================
+
+module Ignored where
+import Data.Kind ( Type )
+import Macrame
+outline :: Macro (DataDesc -> Expr)
+outline = Macro
+constrs :: Macro ([Constr] -> Expr)
+constrs = Macro
+count :: Macro ([Ty] -> Expr)
+count = Macro
+countFields :: Macro ([Field] -> Expr)
+countFields = Macro
+labels :: Macro (DataDesc -> Expr)
+labels = Macro
+recLabels :: Macro ([Constr] -> Expr)
+recLabels = Macro
+names :: Macro ([Field] -> Expr)
+names = Macro
+firstFieldType :: Macro (DataDesc -> Ty)
+firstFieldType = Macro
+<document comment>
+data S
+  = S !Int {-# UNPACK #-} !Int ~Int
+  deriving (Show)
+type R :: Type
+<document comment>
+data R
+  = R {-- | The first field.
+       a :: !Int,
+       -- | Two more.
+       b, c :: {-# UNPACK #-} !Int}
+data W :: Type
+data D
+  = -- | A constructor.
+    D Int |
+    E {}
+ss :: [(String, Int)]
+ss = [("S", 1 + (1 + (1 + 0)))]
+rs :: [(String, Int)]
+rs = [("R", 1 + (1 + (1 + 0)))]
+ws :: [(String, Int)]
+ws = []
+ds :: [(String, Int)]
+ds = [("D", 1 + 0), ("E", 0)]
+rLabels :: [String]
+rLabels = ["a", "b", "c"]
+sFirst :: Int
+sFirst = 0
+rFirst :: Int
+rFirst = 0

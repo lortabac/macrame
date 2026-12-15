@@ -1,0 +1,3 @@
+UnsupportedOperatorConstructor.hs:28:36: error:
+    [Macrame] 'descOf' cannot describe 'T': the constructor ':+' is an operator
+      UnsupportedOperatorConstructor.hs:25:1: the declaration of 'T'

@@ -1,0 +1,11 @@
+App.hs:28:36: error:
+    [Macrame] The type name 'User' is ambiguous: it could be Lib1.User or Lib2.User
+
+==================== Macrame: expansion of Lib1 ====================
+
+module Lib1 where
+data User = User
+==================== Macrame: expansion of Lib2 ====================
+
+module Lib2 where
+data User = User

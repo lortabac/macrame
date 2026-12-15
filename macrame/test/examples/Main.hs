@@ -5,9 +5,9 @@
 module Main (main, answer, double) where
 
 import Control.Monad (unless)
-import Examples.Lib (allOf, counter, named, pair, pub)
+import Examples.Lib (allOf, constructorNames, counter, named, pair, pub)
 import Examples.Shapes (swap)
-import Macrame (Expr, Macro)
+import Macrame (Expr, Macro, descOf)
 import System.Exit (exitFailure)
 
 -- | Expands a few uses and checks their values.
@@ -21,6 +21,8 @@ main = do
           && pingName Ping == "ping"
           && origin == (0, 0)
           && show (incClicks (Clicks 1)) == "Clicks 2"
+          && colorNames == ["Red", "Green", "Blue"]
+          && start == Red
   unless ok exitFailure
 
 -- A type and a function, generated.
@@ -28,6 +30,16 @@ expand named Ping pingName "ping"
 
 -- A counter type and its increment, with names built from 'clicks'.
 expand counter clicks
+
+-- | Some colors.
+data Color = Red | Green | Blue deriving (Eq, Show)
+
+-- | Where to start.
+start :: Color
+start = Red
+
+-- The names of the colors, from the declaration.
+expand constructorNames colorNames (expand descOf Color)
 
 -- | The origin of the plane.
 origin :: expand pair Int

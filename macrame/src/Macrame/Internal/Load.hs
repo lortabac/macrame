@@ -59,7 +59,7 @@ import GHC.Unit.Module.ModSummary (ModSummary (..), ms_home_srcimps)
 import GHC.Utils.Misc (modificationTimeIfExists)
 import GHC.Utils.Outputable (ppr, text, vcat, (<+>))
 import GHC.Utils.Panic (pprPanic)
-import Macrame.Internal.Check (Env (..), MacroLookup (..), checkBody)
+import Macrame.Internal.Check (Env (..), MacroLookup (..), TypeLookup (..), checkBody)
 import Macrame.Internal.Clause
   ( Body (..),
     Equation (..),
@@ -109,6 +109,7 @@ import Macrame.Internal.Signature
     readShape,
   )
 import Macrame.Internal.Sort (MacroSort (..))
+import Macrame.Internal.Stub (descOfEntity)
 import Macrame.Internal.Table
   ( Extensions,
     NameSpaceTag (..),
@@ -165,6 +166,11 @@ is not cached: a later compile of the module may give it one. Each
 using module still records every module whose table it reached,
 cached or not: those are its dependencies (see
 Note [Table dependencies] in "Macrame.Internal.Plugin").
+
+descOf has no table and no clauses: it is never loaded. The type
+named after it in a stored clause is not looked up here: a name written
+in another module can't be a type of this one, which expansion
+decides.
 
 A clause that does not read again is a bug: it read in its own module.
 The one exception is a macro name whose module lost its table since
@@ -376,7 +382,10 @@ load cx ref ms = go Set.empty none
     go seen acc todo = case todo of
       [] -> pure acc {diagnostics = reverse acc.diagnostics}
       n : rest
-        | n.entity.home == cx.here || Set.member n.entity seen -> go seen acc rest
+        | n.entity.home == cx.here
+            || n.entity == descOfEntity
+            || Set.member n.entity seen ->
+            go seen acc rest
         | otherwise -> do
             r <- visit cx ref ms n
             let seen' = Set.insert n.entity seen
@@ -550,6 +559,8 @@ readClause cx ref e sort p = do
                   Env
                     { lookups,
                       macro = storedMacro cx ref res,
+                      -- See Note [Loading macros].
+                      typeName = \_ -> pure TypeDeferred,
                       variables = vars,
                       placeholders = cn.placeholders,
                       shown = shownIn
@@ -601,7 +612,7 @@ storedEntity n =
 
 -- | A macro name in a stored clause: what it refers to, and its sort.
 -- Its module must have a table: a module compiled without one loses
--- the macro.
+-- the macro. descOf has none: it is known by its entity.
 storedMacro ::
   TagContext ->
   IORef TagTable ->
@@ -609,6 +620,12 @@ storedMacro ::
   LocatedN RdrName ->
   IO MacroLookup
 storedMacro cx ref res (L l r) = case res (L l (asValue r)) of
+  Found e | e == descOfEntity -> do
+    v <- importedSort cx ref e
+    pure $ case v of
+      Readable s -> IsMacro e s
+      Unreadable _ -> NotMacro
+      Blocked _ -> MacroHeld e.occ
   Found e -> do
     stored <- fetch cx.env ref e.home
     case stored of

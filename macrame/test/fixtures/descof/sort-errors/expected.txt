@@ -1,0 +1,22 @@
+SortErrors.hs:16:33: error:
+    [Macrame] Wrong sort in the first argument of 'descOf'
+        expected: Con
+        found:    'swap', a lowercase name
+
+SortErrors.hs:19:6: error:
+    [Macrame] 'descOf' takes 1 argument, but is given 0
+
+SortErrors.hs:22:33: error:
+    [Macrame] Wrong sort in the first argument of 'descOf'
+        expected: Con
+        found:    '1', an expression
+
+SortErrors.hs:24:7: error:
+    [Macrame] Wrong sort in the result of 'descOf'
+        expected: Ty, Var or Con
+        found:    'expand descOf User', a use of sort DataDesc
+
+SortErrors.hs:27:1: error:
+    [Macrame] Wrong sort in the result of 'descOf'
+        expected: Decls
+        found:    'expand descOf User', a use of sort DataDesc

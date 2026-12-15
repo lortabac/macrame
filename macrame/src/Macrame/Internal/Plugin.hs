@@ -14,6 +14,7 @@ import Data.Foldable (toList)
 import Data.IORef (readIORef)
 import Data.List (nub, partition)
 import Data.List.NonEmpty qualified as NonEmpty
+import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust, mapMaybe)
 import Data.Set (Set)
@@ -44,6 +45,7 @@ import GHC.Types.Name.Occurrence (OccName, isDataOcc)
 import GHC.Types.Name.Set (extendNameSetList)
 import GHC.Types.SrcLoc
   ( GenLocated (..),
+    RealSrcSpan,
     SrcSpan (..),
     getLoc,
     mkSrcLoc,
@@ -71,6 +73,8 @@ import Macrame.Internal.Clause
   )
 import Macrame.Internal.Compat (isHomeModule)
 import Macrame.Internal.Coverage (Coverage (..))
+import Macrame.Internal.Describe (describeModule)
+import Macrame.Internal.Description (Description)
 import Macrame.Internal.Diagnostic
   ( BadPluginOption (..),
     Diagnostic (..),
@@ -113,6 +117,7 @@ import Macrame.Internal.Signature
     SuspendedMacro (..),
     readModule,
   )
+import Macrame.Internal.Stub (descOfEntity)
 import Macrame.Internal.Suspend (Edge (..), clauseEdges, closure, heldUses)
 import Macrame.Internal.Table (Ready (..), Stored, annotation, storedExtensions, tableOf)
 import Macrame.Internal.Tags
@@ -122,7 +127,7 @@ import Macrame.Internal.Tags
     tagContext,
     typeModules,
   )
-import Macrame.Internal.Term (Sorted (..))
+import Macrame.Internal.Term (Sorted (..), Term (..), referents)
 import Macrame.Internal.Uses
   ( CheckedUses (..),
     ReadUses (..),
@@ -240,6 +245,14 @@ macros ms opts result = do
               [ (b.heads.macro.definition.name, map (.body.term) (toList b.bodies))
               | b <- own
               ]
+      -- Tags in field types count for the dependencies, so this comes
+      -- before the next step.
+      let named = map (.term) checked.uses ++ concat (Map.elems ownBodies)
+          involvesDescOf = descOfEntity `elem` concatMap referents named
+      descriptions <-
+        if involvesDescOf
+          then describeModule cx ref (bySpan checked.uses)
+          else pure Map.empty
       -- The types of this module's own reading, before loading: those
       -- of loaded clauses depend on what is cached. See
       -- Note [Table dependencies].
@@ -262,7 +275,8 @@ macros ms opts result = do
             heldUseSpans = held,
             resolved = reverse table.resolved,
             loaded,
-            dependsOn = table.tables <> homeTypes env before
+            dependsOn = table.tables <> homeTypes env before,
+            descriptions
           }
     Nothing -> pure Nothing
   let suspended = maybe Set.empty (.suspended) parts
@@ -312,7 +326,8 @@ macros ms opts result = do
           { table = maybe Map.empty (\p -> Map.union (local p) p.loaded.table) parts,
             here = ms.ms_mod,
             binders = bindingSpans events <> maybe mempty (.loaded.binders) parts,
-            limits = limitsOf opts
+            limits = limitsOf opts,
+            descriptions = maybe Map.empty (.descriptions) parts
           }
       local p = clauseTable ms.ms_mod source p.bodies.macros
       source = (\b -> lexemeToString b (len b)) <$> ms.ms_hspp_buf
@@ -367,6 +382,10 @@ dumpExpansion logger name m =
         <+> ppr name
         <+> text "===================="
 
+-- | Checked outermost uses, by span.
+bySpan :: [Sorted] -> Map RealSrcSpan Term
+bySpan us = Map.fromList [(r, s.term) | s <- us, RealSrcSpan r _ <- [s.term.at]]
+
 -- | The heads, bodies and uses of a module, read and checked.
 data Parts = Parts
   { heads :: ReadHeads,
@@ -383,7 +402,9 @@ data Parts = Parts
     loaded :: LoadedMacros,
     -- | The modules whose files this module depends on. See
     -- Note [Table dependencies].
-    dependsOn :: Set Module
+    dependsOn :: Set Module,
+    -- | The local declarations descOf can read.
+    descriptions :: Map OccName Description
   }
 
 {- Note [Kept names]

@@ -545,3 +545,64 @@ Empty.hs:142:1: error:
         expand step x  (Lib.hs:4:12)
       in the expansion of Lib.step, used at Lib.hs:4:12
       in the expansion of Lib.grow, used at Empty.hs:142:1
+
+Empty.hs:143:1: error:
+    [Macrame] 'User' is not a type in scope; 'descOf' needs the name of a data type declared in this module
+
+Empty.hs:144:1: error:
+    [Macrame] 'User' is not a type in scope here
+        A name written before a Template Haskell splice cannot see 'User', which is declared after it.
+
+Empty.hs:145:1: error:
+    [Macrame] The type name 'User' is ambiguous: it could be A.User or B.User
+
+Empty.hs:146:1: error:
+    [Macrame] 'User' refers to Lib.User, declared in another module; 'descOf' can only describe a data type declared in this module
+
+Empty.hs:147:1: error:
+    [Macrame] 'descOf' cannot describe 'T': it has type parameters
+      Shapes.hs:5:1: the declaration of 'T'
+
+Empty.hs:148:1: error:
+    [Macrame] 'descOf' cannot describe 'T': it has a datatype context
+      Shapes.hs:5:1: the declaration of 'T'
+
+Empty.hs:149:1: error:
+    [Macrame] 'descOf' cannot describe 'T': it is declared in GADT syntax
+      Shapes.hs:5:1: the declaration of 'T'
+
+Empty.hs:150:1: error:
+    [Macrame] 'descOf' cannot describe 'T': the constructor 'Ex' has existential variables
+      Shapes.hs:5:1: the declaration of 'T'
+
+Empty.hs:151:1: error:
+    [Macrame] 'descOf' cannot describe 'T': the constructor 'Cx' has a context
+      Shapes.hs:5:1: the declaration of 'T'
+
+Empty.hs:152:1: error:
+    [Macrame] 'descOf' cannot describe 'T': the constructor ':+' is an operator
+      Shapes.hs:5:1: the declaration of 'T'
+
+Empty.hs:153:1: error:
+    [Macrame] 'descOf' cannot describe 'T': it is a type synonym
+      Shapes.hs:5:1: the declaration of 'T'
+
+Empty.hs:154:1: error:
+    [Macrame] 'descOf' cannot describe 'T': it is a class
+      Shapes.hs:5:1: the declaration of 'T'
+
+Empty.hs:155:1: error:
+    [Macrame] 'descOf' cannot describe 'T': it is a type family
+      Shapes.hs:5:1: the declaration of 'T'
+
+Empty.hs:156:1: error:
+    [Macrame] 'descOf' cannot describe 'T': it is a data family
+      Shapes.hs:5:1: the declaration of 'T'
+
+Empty.hs:157:1: error:
+    [Macrame] 'descOf' cannot describe 'T': it is a type data declaration
+      Shapes.hs:5:1: the declaration of 'T'
+
+Empty.hs:158:1: error:
+    [Macrame] 'descOf' cannot describe 'T': it is not a data or newtype declaration
+      Shapes.hs:5:1: the declaration of 'T'

@@ -1,0 +1,28 @@
+VariableLeftAsWritten.hs:33:10: error: [GHC-88464]
+    Variable not in scope:
+      expand :: Macro (Con -> Expr) -> t0 -> [(String, Int)]
+
+VariableLeftAsWritten.hs:33:22: error: [GHC-01928]
+    • Illegal term-level use of the type constructor ‘Color’
+    • defined at VariableLeftAsWritten.hs:30:1
+    • In the second argument of ‘expand’, namely ‘Color’
+      In the expression: expand wrap Color
+      In an equation for ‘colors’: colors = expand wrap Color
+
+==================== Macrame: expansion of VariableLeftAsWritten ====================
+
+module VariableLeftAsWritten where
+import Macrame
+outline :: Macro (DataDesc -> Expr)
+outline = Macro
+constrs :: Macro ([Constr] -> Expr)
+constrs = Macro
+count :: Macro ([Ty] -> Expr)
+count = Macro
+countFields :: Macro ([Field] -> Expr)
+countFields = Macro
+wrap :: Macro (Con -> Expr)
+wrap = Macro
+data Color = Red | Green
+colors :: [(String, Int)]
+colors = expand wrap Color

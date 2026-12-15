@@ -1,0 +1,7 @@
+App.hs:9:28: error:
+    [Macrame] 'User' refers to Lib.User, declared in another module; 'descOf' can only describe a data type declared in this module
+
+==================== Macrame: expansion of Lib ====================
+
+module Lib where
+data User = User

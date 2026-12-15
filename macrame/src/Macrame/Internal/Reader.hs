@@ -16,6 +16,7 @@ module Macrame.Internal.Reader
     -- * Reading
     readExpr,
     readType,
+    readTypeWith,
     readExprUse,
     readTypeUse,
 
@@ -182,6 +183,9 @@ placeholders of its where part, by spelling. Where a part goes, a head
 variable reads as a Bound. The name after expand is never one: the use
 is found before its parts.
 
+A hook can give the term of each use in a type, in place of reading
+it. Then nothing inside the use is read.
+
 Sites: in opaque code, a site is a use, a ':@' chain, or any place a
 head variable stands. Also a naked line of a declaration quotation
 that is a use. The kinds of site: see Note [Terms] in
@@ -233,35 +237,57 @@ type Reading m = Compose m Got
 type Variables = Map LexicalFastString Sort
 
 -- | What the readers carry.
-data Env m = Env {tags :: Tags m, here :: Module, variables :: Variables}
+data Env m = Env
+  { tags :: Tags m,
+    here :: Module,
+    variables :: Variables,
+    -- | Gives the term of a use in a type, in place of reading it.
+    onTypeUse :: Maybe (TypeUse -> Term)
+  }
+
+-- | The readers' context, with no hook for uses.
+envOf :: Tags m -> Module -> Variables -> Env m
+envOf tags here variables = Env {tags, here, variables, onTypeUse = Nothing}
 
 -- | Read an expression.
 readExpr :: (Applicative m) => Tags m -> Module -> LHsExpr GhcPs -> m (Got Term)
-readExpr tags here = getCompose . expr Env {tags, here, variables = Map.empty}
+readExpr tags here = getCompose . expr (envOf tags here Map.empty)
 
 -- | Read a type.
 readType :: (Applicative m) => Tags m -> Module -> LHsType GhcPs -> m (Got Term)
-readType tags here = getCompose . ty Env {tags, here, variables = Map.empty}
+readType tags here = getCompose . ty (envOf tags here Map.empty)
+
+-- | Read a type, with the term of each use in it given by the
+-- function: the use is not read.
+readTypeWith ::
+  (Applicative m) =>
+  Tags m ->
+  Module ->
+  (TypeUse -> Term) ->
+  LHsType GhcPs ->
+  m (Got Term)
+readTypeWith tags here hook =
+  getCompose . ty (envOf tags here Map.empty) {onTypeUse = Just hook}
 
 -- | Read a use of @expand@ in an expression.
 readExprUse :: (Applicative m) => Tags m -> Module -> ExprUse -> m (Got Term)
 readExprUse tags here =
-  getCompose . exprUseTerm Env {tags, here, variables = Map.empty}
+  getCompose . exprUseTerm (envOf tags here Map.empty)
 
 -- | Read a use of @expand@ in a type.
 readTypeUse :: (Applicative m) => Tags m -> Module -> TypeUse -> m (Got Term)
 readTypeUse tags here =
-  getCompose . typeUseTerm Env {tags, here, variables = Map.empty}
+  getCompose . typeUseTerm (envOf tags here Map.empty)
 
 -- | Read an expression body, with the head's variables.
 readBodyExpr ::
   (Applicative m) => Tags m -> Module -> Variables -> LHsExpr GhcPs -> m (Got Term)
-readBodyExpr tags here variables = getCompose . expr Env {tags, here, variables}
+readBodyExpr tags here variables = getCompose . expr (envOf tags here variables)
 
 -- | Read a type body (inside @[t| |]@), with the head's variables.
 readBodyType ::
   (Applicative m) => Tags m -> Module -> Variables -> LHsType GhcPs -> m (Got Term)
-readBodyType tags here variables = getCompose . ty Env {tags, here, variables}
+readBodyType tags here variables = getCompose . ty (envOf tags here variables)
 
 -- | Read a declarations body (inside @[d| |]@), with the head's
 -- variables. Always opaque code; the span is the quotation's.
@@ -274,7 +300,7 @@ readBodyDecls ::
   [LHsDecl GhcPs] ->
   m (Got Term)
 readBodyDecls tags here variables at ds =
-  getCompose (opaque Env {tags, here, variables} (DeclsSyntax ds) at)
+  getCompose (opaque (envOf tags here variables) (DeclsSyntax ds) at)
 
 -- | The sort of a head variable, if the name is one.
 boundSort :: Variables -> RdrName -> Maybe Sort
@@ -513,7 +539,7 @@ sourceOr st fallback = case st of
 
 ty :: (Applicative m) => Env m -> LHsType GhcPs -> Reading m Term
 ty env lt@(L l t)
-  | Just u <- typeUse lt = typeUseTerm env u
+  | Just u <- typeUse lt = maybe (typeUseTerm env u) (\f -> pure (f u)) env.onTypeUse
   | otherwise = case t of
       HsParTy _ x -> ty env x
       HsDocTy _ x _ -> ty env x

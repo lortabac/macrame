@@ -198,7 +198,7 @@ data Identifier = Identifier
     at :: SrcSpan,
     writtenIn :: Module,
     -- | What it refers to. The readers leave it empty; the checker
-    -- fills it for macro names.
+    -- fills it for macro names, and for the type named after descOf.
     referent :: Maybe Entity
   }
 
@@ -581,7 +581,8 @@ tagsIn t = concatMap piece t.metadata ++ inNode t.node
 
 -- | Every macro a term names: the macro of each use and each macro
 -- name passed, in its parts, arguments, metadata and holes. Only
--- names the checker resolved.
+-- names the checker resolved. The type named after descOf comes too:
+-- it is local, and never a macro.
 referents :: Term -> [Entity]
 referents t = concatMap piece t.metadata ++ inNode t.node
   where

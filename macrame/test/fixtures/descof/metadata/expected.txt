@@ -1,0 +1,16 @@
+==================== Macrame: expansion of Metadata ====================
+
+module Metadata where
+import Macrame
+data Meta = Tagged
+keep :: Macro (DataDesc -> Expr)
+keep = Macro
+pick :: Macro (DataDesc -> Expr)
+pick = Macro
+data User = User {userName :: String}
+kept :: Bool
+kept = True
+notKept :: Bool
+notKept = False
+picked :: Bool
+picked = True
