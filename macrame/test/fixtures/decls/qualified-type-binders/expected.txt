@@ -1,0 +1,34 @@
+QualifiedTypeBinders.hs:31:1: error:
+    [Macrame] 'M.A' is a binder or part of a name expression, so it cannot be qualified
+        N  (QualifiedTypeBinders.hs:11:33)
+      in the expansion of QualifiedTypeBinders.dataCon, used at QualifiedTypeBinders.hs:31:1
+
+QualifiedTypeBinders.hs:33:1: error:
+    [Macrame] 'M.B' is a binder or part of a name expression, so it cannot be qualified
+        N  (QualifiedTypeBinders.hs:14:37)
+      in the expansion of QualifiedTypeBinders.gadtCon, used at QualifiedTypeBinders.hs:33:1
+
+QualifiedTypeBinders.hs:35:1: error:
+    [Macrame] 'M.C' is a binder or part of a name expression, so it cannot be qualified
+        N  (QualifiedTypeBinders.hs:17:31)
+      in the expansion of QualifiedTypeBinders.className, used at QualifiedTypeBinders.hs:35:1
+
+QualifiedTypeBinders.hs:37:1: error:
+    [Macrame] 'M.D' is a binder or part of a name expression, so it cannot be qualified
+        N  (QualifiedTypeBinders.hs:20:35)
+      in the expansion of QualifiedTypeBinders.newtypeName, used at QualifiedTypeBinders.hs:37:1
+
+QualifiedTypeBinders.hs:39:1: error:
+    [Macrame] 'M.E' is a binder or part of a name expression, so it cannot be qualified
+        N  (QualifiedTypeBinders.hs:23:28)
+      in the expansion of QualifiedTypeBinders.synonym, used at QualifiedTypeBinders.hs:39:1
+
+QualifiedTypeBinders.hs:41:1: error:
+    [Macrame] 'M.F' is a binder or part of a name expression, so it cannot be qualified
+        N  (QualifiedTypeBinders.hs:26:38)
+      in the expansion of QualifiedTypeBinders.typeFamily, used at QualifiedTypeBinders.hs:41:1
+
+QualifiedTypeBinders.hs:43:1: error:
+    [Macrame] 'M.G' is a binder or part of a name expression, so it cannot be qualified
+        N  (QualifiedTypeBinders.hs:29:35)
+      in the expansion of QualifiedTypeBinders.patternName, used at QualifiedTypeBinders.hs:43:1

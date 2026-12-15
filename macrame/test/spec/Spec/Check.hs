@@ -12,6 +12,7 @@ import Data.Functor.Identity (Identity (..))
 import Data.List (intercalate, sort)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
+import Data.Set qualified as Set
 import GHC.Data.FastString (LexicalFastString (..), fsLit)
 import GHC.Parser.Annotation (LocatedN)
 import GHC.Types.Name.Occurrence
@@ -153,7 +154,12 @@ moduleText s = "module Test where\nx = " ++ rhs ++ "\n"
 
 -- | Read a body, and give the environment to check it in.
 readText :: Toolchain -> Vars -> Source -> IO (Either String (Env Identity, Term))
-readText tc vs s = do
+readText tc vs = readTextWith tc vs []
+
+-- | 'readText', with some of the variables placeholders.
+readTextWith ::
+  Toolchain -> Vars -> [String] -> Source -> IO (Either String (Env Identity, Term))
+readTextWith tc vs ps s = do
   let src = moduleText s
       extensions =
         baseExtensions ++ ["TemplateHaskell", "LambdaCase", "ScopedTypeVariables"]
@@ -163,6 +169,7 @@ readText tc vs s = do
           { lookups,
             macro = macroLookup,
             variables,
+            placeholders = Set.fromList [LexicalFastString (fsLit p) | p <- ps],
             shown = \sp d -> Shown (text (snippet (Just src) sp d))
           }
       got r = case runIdentity r of
@@ -220,8 +227,12 @@ data How
 
 -- | Check a body, and compare the outcome.
 gives :: Toolchain -> Vars -> Source -> How -> String -> Test
-gives tc vs s how want = Test ("check: " ++ s.text ++ " " ++ describeHow) $ do
-  r <- readText tc vs s
+gives tc vs = givesWith tc vs []
+
+-- | 'gives', with some of the variables placeholders.
+givesWith :: Toolchain -> Vars -> [String] -> Source -> How -> String -> Test
+givesWith tc vs ps s how want = Test ("check: " ++ s.text ++ " " ++ describeHow) $ do
+  r <- readTextWith tc vs ps s
   pure $ case r of
     Left e -> FailedWith e
     Right (env, t) ->
@@ -273,6 +284,7 @@ checkTests tc =
     ++ polymorphicUseTests tc
     ++ rigidTests tc
     ++ lookupTests tc
+    ++ placeholderTests tc
     ++ [respelling]
 
 structureTests :: Toolchain -> [Test]
@@ -685,6 +697,65 @@ bodyTests tc =
       (mismatchIn "in the body of a clause of 'm'" "Expr" "'Maybe Int', a type")
   ]
 
+-- | Placeholders: variables of sort Var, Con or Str, told apart only in
+-- messages.
+placeholderTests :: Toolchain -> [Test]
+placeholderTests tc =
+  [ givesWith
+      tc
+      [("getField", varS)]
+      ["getField"]
+      (ex "expand getField 1")
+      (Body (Returns expr))
+      (forName "getField" "Macro (...)" "'getField', a placeholder of sort Var"),
+    givesWith
+      tc
+      [("g", varS)]
+      ["g"]
+      (ex "expand applyTo 1 g")
+      (Body (Returns expr))
+      ( mismatchIn
+          "in the second argument of 'applyTo'"
+          "Macro (Expr -> Expr)"
+          "'g', a placeholder of sort Var"
+      ),
+    givesWith
+      tc
+      [("s", strS)]
+      ["s"]
+      (ds "s = 1")
+      (Body ReturnsDecls)
+      (forName "s" "Var" "'s', a placeholder of sort Str"),
+    givesWith
+      tc
+      [("s", strS)]
+      ["s"]
+      (ex "\\case s -> True; _ -> False")
+      (Body (Returns expr))
+      (ok "{e: \\case Hole%0 -> True _ -> False | Hole%0 = <s>}"),
+    givesWith
+      tc
+      [("Name", conS)]
+      ["Name"]
+      (ty "Name Int")
+      (Body (Returns tyS))
+      (ok "<Name> Int"),
+    givesWith
+      tc
+      [("label", strS)]
+      ["label"]
+      (ex "expand same label")
+      (At strS)
+      (ok "expand same <label>"),
+    givesWith
+      tc
+      [("label", strS)]
+      ["label"]
+      (ex "expand same label")
+      (At varS)
+      (inResult "same" "Var" "'expand same label', a use of sort Str")
+  ]
+
 -- | Uses of macros with sort variables.
 polymorphicUseTests :: Toolchain -> [Test]
 polymorphicUseTests tc =
@@ -1007,6 +1078,7 @@ looksUp tc vs src want = Test ("check: names looked up by " ++ src) $ do
                     },
                 macro = \n -> ([spelling n], runIdentity (macroLookup n)),
                 variables = env.variables,
+                placeholders = env.placeholders,
                 shown = env.shown
               }
           (names, _) = checkUse counting UseInExpression t

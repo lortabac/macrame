@@ -1,0 +1,22 @@
+==================== Macrame: expansion of JsonKey ====================
+
+module JsonKey where
+import Macrame
+jsonKey :: Macro (Con -> Var -> Str)
+jsonKey = Macro
+k1 :: String
+k1 = "name"
+keyOf :: Macro (Con -> Var -> Str)
+keyOf = Macro
+k2 :: String
+k2 = "id"
+greet :: Macro (Str -> Expr)
+greet = Macro
+hello :: Macro (Var -> Expr)
+hello = Macro
+h :: String
+h = ("Hello, " ++ "world")
+keyS :: Macro (Con -> Str)
+keyS = Macro
+k3 :: String
+k3 = "(,)"

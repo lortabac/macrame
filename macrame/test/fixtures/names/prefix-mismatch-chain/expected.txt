@@ -1,0 +1,5 @@
+App.hs:10:5: error:
+    [Macrame] The name 'accountId' does not start with "user"
+        dropPrefix "user" field  (Lib.hs:9:19)
+      in the expansion of Lib.labelled, used at Lib.hs:13:3
+      in the expansion of Lib.checked, used at App.hs:10:5

@@ -5,8 +5,9 @@
 -- * swap, allOf;
 -- * pub, whose body expands a macro this module does not export;
 -- * named, a declaration macro;
+-- * counter, a declaration macro with built names;
 -- * pair, a type macro.
-module Examples.Lib (swap, allOf, pub, named, pair) where
+module Examples.Lib (swap, allOf, pub, named, counter, pair) where
 
 import Macrame (Con, Decls, Expr, Macro, Str, Ty, Var)
 
@@ -41,6 +42,21 @@ macro named T f s =
     f :: T -> String
     f T = s
     |]
+
+-- | A counter type, named after the argument, and a function that adds
+-- one to it.
+counter :: Macro (Var -> Decls)
+
+macro counter name =
+  [d|
+    newtype Name = Name Int deriving (Show)
+
+    incName :: Name -> Name
+    incName (Name n) = Name (n + 1)
+    |]
+  where
+    Name = capitalize name
+    incName = "inc" ++ capitalize name
 
 -- | Two values of one type.
 pair :: Macro (Ty -> Ty)

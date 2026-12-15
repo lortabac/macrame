@@ -126,10 +126,11 @@ GHC would reject it as an unbound constructor.
 Identifiers keep the name as written. The writers remake its namespace
 from its spelling and where it goes.
 
-Variables: in a clause body, a variable bound by the head is a Bound
-where a part goes (in a list, a tuple, an application, an argument of
-expand), and a hole where it stands in opaque code. A Bound is never
-written: it must be replaced first.
+Variables: in a clause body, a variable bound by the head, or a
+placeholder of the where part, is a Bound where a part goes (in a list,
+a tuple, an application, an argument of expand), and a hole where it
+stands in opaque code. A Bound is never written: it must be replaced
+first.
 
 A : chain is a List when its last tail is a list. When the last tail
 could have a list sort (a Bound or a use) it is a ConsChain: elements
@@ -178,7 +179,7 @@ data Node
   | -- | @type T@ in an expression; the inner term was read as a type.
     TypeForm Term
   | Use Use
-  | -- | A variable bound by the head of a clause.
+  | -- | A variable bound by the head of a clause, or a placeholder.
     Bound Bound
   | -- | A @:@ chain whose last tail could have a list sort: a 'Bound'
     -- or a 'Use'. With a list as the tail the chain is a 'List'; with

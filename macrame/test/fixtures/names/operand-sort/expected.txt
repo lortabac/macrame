@@ -1,0 +1,14 @@
+OperandSort.hs:8:20: error:
+    [Macrame] Wrong sort in an operand of a name expression
+        expected: Var, Con or Str
+        found:    'e', a variable of sort Expr
+
+OperandSort.hs:12:24: error:
+    [Macrame] Wrong sort in an operand of a name expression
+        expected: Var, Con or Str
+        found:    'm', a variable of sort Macro (Expr -> Expr)
+
+OperandSort.hs:16:13: error:
+    [Macrame] Wrong sort in an operand of a name expression
+        expected: Var, Con or Str
+        found:    'v', a variable of sort a

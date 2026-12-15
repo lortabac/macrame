@@ -1,5 +1,4 @@
-QualifiedConBinder.hs:17:1: error: [GHC-28329]
-    Qualified name in binding position: M.Red
-
-QualifiedConBinder.hs:17:1: error: [GHC-28329]
-    Qualified name in binding position: M.Red
+QualifiedConBinder.hs:17:1: error:
+    [Macrame] 'M.Red' is a binder or part of a name expression, so it cannot be qualified
+        N  (QualifiedConBinder.hs:13:10)
+      in the expansion of QualifiedConBinder.unitTypes, used at QualifiedConBinder.hs:17:1

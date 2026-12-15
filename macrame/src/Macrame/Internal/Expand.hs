@@ -43,7 +43,8 @@ import GHC.Parser.Annotation (getLocA)
 import GHC.Types.Name.Occurrence (occNameFS)
 import GHC.Types.Name.Reader (RdrName (..), rdrNameOcc)
 import GHC.Types.SrcLoc (RealSrcSpan, SrcSpan (..), unLoc)
-import GHC.Utils.Outputable (ppr, text, (<+>))
+import GHC.Unit.Module (Module)
+import GHC.Utils.Outputable (SDoc, ppr, text, (<+>))
 import GHC.Utils.Panic (pprPanic)
 import Macrame.Internal.Clause (snippet)
 import Macrame.Internal.Diagnostic
@@ -60,6 +61,7 @@ import Macrame.Internal.Diagnostic
     SizeLimit (..),
   )
 import Macrame.Internal.Match (Bindings, matchHead)
+import Macrame.Internal.Names (NameBindings, NameFailure (..), buildNames)
 import Macrame.Internal.Options (Options (..))
 import Macrame.Internal.Pattern (Pattern)
 import Macrame.Internal.Regroup (Origin (..), Sourced (..), regroupDecls)
@@ -108,19 +110,22 @@ Each outermost use is expanded on its own, as a root:
 2. The first clause whose head matches the arguments is picked. None:
    NoMatchingMacroClause, even if coverage said complete: that would
    be a bug of the coverage check.
-3. The body is instantiated: each head variable becomes the term it
-   is bound to, as it is; each use in the body is expanded there, with
-   the same rules; the rest of the body is copied.
+3. The name bindings of the clause are built: see Note [Name bindings]
+   in "Macrame.Internal.Names". Then the body is instantiated: each
+   head variable becomes the term it is bound to, as it is, and each
+   placeholder the name built for it; each use in the body is expanded
+   there, with the same rules; the rest of the body is copied.
 4. The use's own metadata goes after the result's: metadata passes
    from one macro to the next. It is erased only when the whole
    outermost use is done.
 
-Locations: the code a body gives carries the location of the root use.
-The terms a head variable is bound to keep their own. So an error GHC
-finds in generated code points at the use, and one in an argument
-points into the argument. A use nested in an argument is its own root,
-so its code carries its own location. Relocation is done while
-instantiating: afterwards the two can't be told apart.
+Locations: the code a body gives carries the location of the root use,
+and so does a built name. The terms a head variable is bound to keep
+their own. So an error GHC finds in generated code points at the use,
+and one in an argument points into the argument. A use nested in an
+argument is its own root, so its code carries its own location.
+Relocation is done while instantiating: afterwards the two can't be
+told apart.
 
 A name at a binder in code (a pattern variable, a function name, a
 type variable binder) can't take a qualified name: ArgumentNotAName.
@@ -174,8 +179,11 @@ The first error stops the whole outermost use, so it is reported once.
 
 Quoted line: an error at a use written in a clause quotes that use,
 from the clause's text, with its position. For ArgumentNotAName it is
-the head variable at the binder. An error at the outermost use, or at
-a root in its arguments, quotes nothing: the use is in the module.
+the head variable, at the binder or in the name expression. Another
+error of a name binding quotes the part that fails: the dropPrefix for
+NamePrefixMismatch, the whole binding for MalformedMacroName. An error
+at the outermost use, or at a root in its arguments, quotes nothing:
+the use is in the module.
 -}
 
 -- * Tables
@@ -183,6 +191,8 @@ a root in its arguments, quotes nothing: the use is in the module.
 -- | One clause of a macro.
 data Clause = Clause
   { patterns :: [Pattern],
+    -- | The @where@ part.
+    names :: NameBindings,
     body :: Term,
     -- | The text the body's buffer offsets point into, for quoted
     -- lines: the module's source, or the clause's stored text.
@@ -198,6 +208,8 @@ type Table = Map Entity Clauses
 -- | What expansion needs from the module.
 data ExpandEnv = ExpandEnv
   { table :: Table,
+    -- | The module being compiled: built names are written there.
+    here :: Module,
     -- | Where names bind, in the clause bodies: binders and top-level
     -- definitions, from the walk.
     binders :: Set RealSrcSpan,
@@ -427,16 +439,28 @@ inClause cl = local (\c -> c {place = InClause cl.source})
 -- | Stop with an error at a term: the chain, and the term quoted if it
 -- is written in a clause. See Note [Expansion].
 failAt :: Term -> (Expansion -> Diagnostic) -> Expanding a
-failAt t k = do
+failAt t = failAtSpan t.at (pprTerm t)
+
+-- | Stop with an error: the chain, and the code at the span quoted if it
+-- is written in a clause. The text is for when there is no source.
+failAtSpan :: SrcSpan -> SDoc -> (Expansion -> Diagnostic) -> Expanding a
+failAtSpan at written k = do
   c <- context
   case reverse (map (.frame) c.active) of
     r : inner ->
       stop . Stopped $ k Expansion {line = quoted c, inner = reverse inner, use = r}
-    [] -> pprPanic "Macrame.Internal.Expand.failAt" (text "no use")
+    [] -> pprPanic "Macrame.Internal.Expand.failAtSpan" (text "no use")
   where
     quoted c = case c.place of
       InModule -> Nothing
-      InClause s -> Just ClauseLine {text = snippet s t.at (pprTerm t), at = t.at}
+      InClause s -> Just ClauseLine {text = snippet s at written, at}
+
+-- | The bindings with the placeholders of a clause added. See
+-- Note [Name bindings] in "Macrame.Internal.Names".
+named :: Module -> SrcSpan -> Bindings -> NameBindings -> Expanding Bindings
+named here at b ns = case buildNames here at b ns of
+  Right b' -> pure b'
+  Left f -> failAtSpan f.at f.written f.report
 
 -- | Stop with MacroExpansionTooLarge at a use.
 tooLarge :: Term -> SizeLimit -> Expanding a
@@ -523,7 +547,9 @@ apply enter at t u = do
             NoMatchingMacroClause
               MkNoMatchingMacroClause {expansion = x, macro = cs.macro}
           Just (b, cl) -> do
-            r <- inClause cl (instantiate at b cl.body)
+            r <- inClause cl $ do
+              b' <- named c.env.here at b cl.names
+              instantiate at b' cl.body
             let r' = r {metadata = r.metadata ++ t.metadata}
             checkNodes t (size r')
             pure r'

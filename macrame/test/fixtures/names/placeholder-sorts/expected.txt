@@ -1,0 +1,19 @@
+PlaceholderSorts.hs:9:21: error:
+    [Macrame] Wrong sort for 'getField'
+        expected: Macro (...)
+        found:    'getField', a placeholder of sort Var
+
+PlaceholderSorts.hs:16:31: error:
+    [Macrame] Wrong sort in the second argument of 'applyTo'
+        expected: Macro (Expr -> Expr)
+        found:    'g', a placeholder of sort Var
+
+PlaceholderSorts.hs:20:18: error:
+    [Macrame] Wrong sort for 's'
+        expected: Var
+        found:    's', a placeholder of sort Str
+
+PlaceholderSorts.hs:24:24: error:
+    [Macrame] Wrong sort for 's'
+        expected: Ty, Var or Con
+        found:    's', a placeholder of sort Str

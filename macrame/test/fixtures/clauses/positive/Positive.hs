@@ -21,7 +21,7 @@ macro counter name = [d|
   name = start
   |]
   where
-    start = 0
+    start = "zero"
 macro nothing = [d| |]
 
 macro later = 'id

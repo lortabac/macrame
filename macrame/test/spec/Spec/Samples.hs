@@ -193,13 +193,33 @@ builders =
         MkMalformedNameBinding
           { problem =
               BoundTwice
-                MkBoundTwice {name = con "Name", first = loc "A.hs" 3 12, second = h}
+                MkBoundTwice
+                  { name = con "Name",
+                    first = loc "A.hs" 3 12,
+                    second = h,
+                    binders = TwoBindings
+                  }
+          },
+    \h ->
+      MalformedNameBinding
+        MkMalformedNameBinding
+          { problem =
+              BoundTwice
+                MkBoundTwice
+                  { name = var "field",
+                    first = loc "A.hs" 3 16,
+                    second = h,
+                    binders = HeadVariableAndBinding
+                  }
           },
     \h ->
       MalformedNameBinding
         MkMalformedNameBinding
           { problem = UppercaseString MkUppercaseString {at = h, name = con "X"}
           },
+    \h ->
+      MalformedNameBinding
+        MkMalformedNameBinding {problem = ShowNotAtTop MkShowNotAtTop {at = h}},
     \h -> malformedEach h EachNotInFront,
     \h -> malformedEach h LoopLineNotSignature,
     \h -> malformedEach h EachNotOutermost,
@@ -331,6 +351,13 @@ builders =
         (sortsOr [Leaf VarSort, Leaf StrSort])
         (VariableTerm (shown "Expr"))
         "e",
+    \h ->
+      termMismatch
+        h
+        (ForName (var "label"))
+        (sortsOr [Leaf VarSort])
+        (PlaceholderTerm (shown "Str"))
+        "label",
     \h ->
       termMismatch
         h

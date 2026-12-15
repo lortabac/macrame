@@ -1,0 +1,59 @@
+MalformedMacroName.hs:15:6: error:
+    [Macrame] The placeholder 'p' gives "get-x", which is not a valid name
+        p = s  (MalformedMacroName.hs:8:9)
+      in the expansion of MalformedMacroName.build, used at MalformedMacroName.hs:15:6
+
+MalformedMacroName.hs:18:6: error:
+    [Macrame] The placeholder 'p' gives "", which is not a valid name
+        p = s  (MalformedMacroName.hs:8:9)
+      in the expansion of MalformedMacroName.build, used at MalformedMacroName.hs:18:6
+
+MalformedMacroName.hs:21:6: error:
+    [Macrame] The placeholder 'p' gives "1a", which is not a valid name
+        p = s  (MalformedMacroName.hs:8:9)
+      in the expansion of MalformedMacroName.build, used at MalformedMacroName.hs:21:6
+
+MalformedMacroName.hs:24:6: error:
+    [Macrame] The placeholder 'p' gives "foo#", which is not a valid name
+        p = s  (MalformedMacroName.hs:8:9)
+      in the expansion of MalformedMacroName.build, used at MalformedMacroName.hs:24:6
+
+MalformedMacroName.hs:27:6: error:
+    [Macrame] The placeholder 'p' gives "Size", but it must give a lowercase name
+        p = s  (MalformedMacroName.hs:8:9)
+      in the expansion of MalformedMacroName.build, used at MalformedMacroName.hs:27:6
+
+MalformedMacroName.hs:30:6: error:
+    [Macrame] The placeholder 'P' gives "size", but it must give an uppercase name
+        P = s  (MalformedMacroName.hs:12:9)
+      in the expansion of MalformedMacroName.buildC, used at MalformedMacroName.hs:30:6
+
+MalformedMacroName.hs:33:6: error:
+    [Macrame] The placeholder 'p' gives "type", which is reserved
+        p = s  (MalformedMacroName.hs:8:9)
+      in the expansion of MalformedMacroName.build, used at MalformedMacroName.hs:33:6
+
+MalformedMacroName.hs:36:6: error:
+    [Macrame] The placeholder 'p' gives "forall", which is reserved
+        p = s  (MalformedMacroName.hs:8:9)
+      in the expansion of MalformedMacroName.build, used at MalformedMacroName.hs:36:6
+
+MalformedMacroName.hs:39:6: error:
+    [Macrame] The placeholder 'p' gives "macro", which is reserved
+        p = s  (MalformedMacroName.hs:8:9)
+      in the expansion of MalformedMacroName.build, used at MalformedMacroName.hs:39:6
+
+MalformedMacroName.hs:42:7: error:
+    [Macrame] The placeholder 'p' gives "expand", which is reserved
+        p = s  (MalformedMacroName.hs:8:9)
+      in the expansion of MalformedMacroName.build, used at MalformedMacroName.hs:42:7
+
+MalformedMacroName.hs:45:7: error:
+    [Macrame] The placeholder 'p' gives "_", which is reserved
+        p = s  (MalformedMacroName.hs:8:9)
+      in the expansion of MalformedMacroName.build, used at MalformedMacroName.hs:45:7
+
+MalformedMacroName.hs:53:7: error:
+    [Macrame] The placeholder 'P' gives "(,)", which is not a valid name
+        P = c  (MalformedMacroName.hs:50:9)
+      in the expansion of MalformedMacroName.buildFrom, used at MalformedMacroName.hs:53:7

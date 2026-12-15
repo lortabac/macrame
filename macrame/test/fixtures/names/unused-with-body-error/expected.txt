@@ -1,0 +1,5 @@
+UnusedWithBodyError.hs:7:11: warning: [-Wunused-matches]
+    [Macrame] The head variable 'a' is not used in its clause
+
+UnusedWithBodyError.hs:7:24: error:
+    [Macrame] 'nope' is not in scope; 'expand' needs the name of a macro

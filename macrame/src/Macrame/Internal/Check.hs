@@ -24,6 +24,8 @@ import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (listToMaybe)
+import Data.Set (Set)
+import Data.Set qualified as Set
 import GHC.Data.FastString (LexicalFastString (..))
 import GHC.Parser.Annotation (LocatedN, getLocA, noAnnSrcSpan)
 import GHC.Types.Name.Occurrence (OccName, mkTyVarOccFS, occNameFS)
@@ -123,9 +125,10 @@ Structure: what each sort takes.
 - Macro (...): the name of a macro of that sort.
 
 A head variable of the same sort, or a use whose result is that sort,
-fits there too. Anything else is a mismatch. A sort variable of the
-clause is a sort like any other: only a head variable or a use of that
-sort fits it. See Note [Sort variables].
+fits there too. So does a placeholder: it is a variable of sort Var,
+Con or Str, and only messages tell the two apart. Anything else is a
+mismatch. A sort variable of the clause is a sort like any other: only
+a head variable or a use of that sort fits it. See Note [Sort variables].
 
 Code: at Expr and Ty, a term is code. How it may look depends on how it
 was written. In an expression, Expr takes any term (type (..) too) and
@@ -190,8 +193,10 @@ data Env m = Env
     lookups :: Lookups m,
     -- | Look a macro name up.
     macro :: LocatedN RdrName -> m MacroLookup,
-    -- | The variables of the clause's head.
+    -- | The variables of the clause's head, and its placeholders.
     variables :: Variables,
+    -- | Which of 'variables' are placeholders, for messages.
+    placeholders :: Set LexicalFastString,
     -- | A term for a message: its source, or else its printed form.
     shown :: SrcSpan -> SDoc -> Shown
   }
@@ -284,6 +289,13 @@ byWriting w = case w of
 sortShown :: Sort -> Shown
 sortShown = Shown . pprSort
 
+-- | What a head variable or a placeholder is, with its sort.
+boundTerm :: Env m -> RdrName -> Sort -> TermKind
+boundTerm env n s
+  | Set.member (LexicalFastString (occNameFS (rdrNameOcc n))) env.placeholders =
+      PlaceholderTerm (sortShown s)
+  | otherwise = VariableTerm (sortShown s)
+
 -- | What a use is, by its result.
 useTerm :: Result -> TermKind
 useTerm = UseTerm . Shown . pprResult
@@ -360,7 +372,7 @@ bare env w s t = case s of
   _ -> case t.node of
     Bound b
       | b.sort == s -> pure t
-      | otherwise -> mismatch env w.place expected (VariableTerm (sortShown b.sort)) t
+      | otherwise -> mismatch env w.place expected (boundTerm env (unLoc b.name) b.sort) t
     Use u -> (.term) <$> use env t u (useResult env s t u)
     _ -> structure env w s t
   where
@@ -583,7 +595,7 @@ use env t u result
         mismatchAt
           (ForName name)
           (Shown (text "Macro (...)"))
-          (VariableTerm (sortShown s))
+          (boundTerm env name s)
           u.macro.at
           (Shown (ppr name))
   | otherwise =
@@ -914,7 +926,7 @@ hole env w k t =
             mismatchAt
               (ForName (unLoc b.name))
               (holeExpected k)
-              (VariableTerm (sortShown b.sort))
+              (boundTerm env (unLoc b.name) b.sort)
               (getLocA b.name)
               (Shown (ppr (unLoc b.name)))
       Use u -> (.term) <$> use env x u (holeResult env k x u)

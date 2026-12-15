@@ -1,0 +1,4 @@
+App.hs:7:1: error:
+    [Macrame] 'M.Red' is a binder or part of a name expression, so it cannot be qualified
+        N  (Lib.hs:11:10)
+      in the expansion of Lib.unitType, used at App.hs:7:1

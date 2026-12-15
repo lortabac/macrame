@@ -1,0 +1,14 @@
+BoundTwice.hs:9:9: error:
+    [Macrame] 'x' is bound twice
+      BoundTwice.hs:8:10: head variable
+      BoundTwice.hs:9:9: name binding
+
+BoundTwice.hs:15:5: error:
+    [Macrame] 'p' is bound twice
+      BoundTwice.hs:14:5: first binding
+      BoundTwice.hs:15:5: second binding
+
+BoundTwice.hs:19:9: error:
+    [Macrame] 'T' is bound twice
+      BoundTwice.hs:18:10: head variable
+      BoundTwice.hs:19:9: name binding

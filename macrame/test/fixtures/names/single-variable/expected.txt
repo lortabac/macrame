@@ -1,0 +1,8 @@
+==================== Macrame: expansion of SingleVariable ====================
+
+module SingleVariable where
+import Macrame
+wrap :: Macro (Con -> Decls)
+wrap = Macro
+w :: Maybe Int
+w = Just 1

@@ -44,7 +44,9 @@ module Macrame.Internal.Diagnostic
     BindingProblem (..),
     Cycle (..),
     BoundTwice (..),
+    Binders (..),
     UppercaseString (..),
+    ShowNotAtTop (..),
     MalformedEach (..),
     EachProblem (..),
     MalformedSpread (..),
@@ -298,6 +300,8 @@ data TermKind
     TypeTerm
   | -- | A head variable, with its sort.
     VariableTerm Shown
+  | -- | A placeholder, with its sort.
+    PlaceholderTerm Shown
   | -- | A use, with the sort of its result.
     UseTerm Shown
   | -- | A macro passed by name, with its sort.
@@ -397,16 +401,33 @@ data BindingProblem
   | BoundTwice BoundTwice
   | -- | A string placeholder with an uppercase name.
     UppercaseString UppercaseString
+  | -- | @show e@ below the top of a name binding.
+    ShowNotAtTop ShowNotAtTop
 
 -- | Name bindings that depend on each other, or one that depends on
 -- itself.
 data Cycle = MkCycle {at :: SrcSpan, names :: NonEmpty RdrName}
 
 -- | Reported at the 'second' binding.
-data BoundTwice = MkBoundTwice {name :: RdrName, first :: SrcSpan, second :: SrcSpan}
+data BoundTwice = MkBoundTwice
+  { name :: RdrName,
+    first :: SrcSpan,
+    second :: SrcSpan,
+    binders :: Binders
+  }
+
+-- | What binds a name twice.
+data Binders
+  = -- | Two name bindings, or two loop variables.
+    TwoBindings
+  | -- | A head variable, then a name binding.
+    HeadVariableAndBinding
 
 -- | A string placeholder with an uppercase name.
 data UppercaseString = MkUppercaseString {at :: SrcSpan, name :: RdrName}
+
+-- | At that @show e@.
+newtype ShowNotAtTop = MkShowNotAtTop {at :: SrcSpan}
 
 data MalformedEach = MkMalformedEach {at :: SrcSpan, problem :: EachProblem}
 
@@ -845,6 +866,7 @@ location d = case d of
     Cycle c -> c.at
     BoundTwice b -> b.second
     UppercaseString u -> u.at
+    ShowNotAtTop s -> s.at
   MalformedEach p -> p.at
   MalformedSpread p -> p.at
   ReservedName p -> p.at

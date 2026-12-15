@@ -67,353 +67,366 @@ Empty.hs:19:1: error:
       Empty.hs:19:1: second binding
 
 Empty.hs:20:1: error:
-    [Macrame] The string placeholder 'X' must be lowercase
+    [Macrame] 'field' is bound twice
+      A.hs:3:16: head variable
+      Empty.hs:20:1: name binding
 
 Empty.hs:21:1: error:
-    [Macrame] 'each' must stand in front of a list comprehension or a prefix equation
+    [Macrame] The string placeholder 'X' must be lowercase
 
 Empty.hs:22:1: error:
-    [Macrame] A loop that stands as a line of a declaration body must produce signatures, 'name :: Type'
+    [Macrame] 'show' can only stand at the top of a name binding
 
 Empty.hs:23:1: error:
-    [Macrame] 'Each' must be the outermost word of a case alternative's pattern
+    [Macrame] 'each' must stand in front of a list comprehension or a prefix equation
 
 Empty.hs:24:1: error:
-    [Macrame] A qualifier of a loop must be a generator or a 'let' of name bindings
+    [Macrame] A loop that stands as a line of a declaration body must produce signatures, 'name :: Type'
 
 Empty.hs:25:1: error:
-    [Macrame] The generator pattern 'Just x' can fail on an element of its list
+    [Macrame] 'Each' must be the outermost word of a case alternative's pattern
 
 Empty.hs:26:1: error:
-    [Macrame] A repeated equation or alternative cannot have several guarded right-hand sides
+    [Macrame] A qualifier of a loop must be a generator or a 'let' of name bindings
 
 Empty.hs:27:1: error:
-    [Macrame] 'spread' can only stand in a list, a tuple, an argument list, a deriving clause or a context
+    [Macrame] The generator pattern 'Just x' can fail on an element of its list
 
 Empty.hs:28:1: error:
-    [Macrame] 'Spread' cannot be a direct argument of 'expand'
+    [Macrame] A repeated equation or alternative cannot have several guarded right-hand sides
 
 Empty.hs:29:1: error:
-    [Macrame] 'macro' is reserved and cannot be defined
+    [Macrame] 'spread' can only stand in a list, a tuple, an argument list, a deriving clause or a context
 
 Empty.hs:30:1: error:
-    [Macrame] 'expand' is reserved and cannot be bound
+    [Macrame] 'Spread' cannot be a direct argument of 'expand'
 
 Empty.hs:31:1: error:
-    [Macrame] 'macro' is reserved and cannot be named in an import list
+    [Macrame] 'macro' is reserved and cannot be defined
 
 Empty.hs:32:1: error:
-    [Macrame] 'expand' is reserved and cannot be the name of a macro
+    [Macrame] 'expand' is reserved and cannot be bound
 
 Empty.hs:33:1: error:
-    [Macrame] 'macro' is reserved and cannot be used as an ordinary name
+    [Macrame] 'macro' is reserved and cannot be named in an import list
 
 Empty.hs:34:1: error:
-    [Macrame] 'each' is reserved and cannot be bound in a macro clause
+    [Macrame] 'expand' is reserved and cannot be the name of a macro
 
 Empty.hs:35:1: error:
-    [Macrame] 'spread' is reserved and cannot be used as an ordinary name in a macro clause
+    [Macrame] 'macro' is reserved and cannot be used as an ordinary name
 
 Empty.hs:36:1: error:
-    [Macrame] 'Each' is reserved and cannot be used as a tag in a macro clause
+    [Macrame] 'each' is reserved and cannot be bound in a macro clause
 
 Empty.hs:37:1: error:
-    [Macrame] 'Spread' is reserved and cannot be the name of a macro in a macro clause
+    [Macrame] 'spread' is reserved and cannot be used as an ordinary name in a macro clause
 
 Empty.hs:38:1: error:
-    [Macrame] ':@' cannot be mixed with '+' in one operator chain
+    [Macrame] 'Each' is reserved and cannot be used as a tag in a macro clause
 
 Empty.hs:39:1: error:
-    [Macrame] The right side of ':@' must be a tag, alone or applied to its fields
+    [Macrame] 'Spread' is reserved and cannot be the name of a macro in a macro clause
 
 Empty.hs:40:1: error:
-    [Macrame] 'Person' cannot be a shape: it uses record syntax
+    [Macrame] ':@' cannot be mixed with '+' in one operator chain
 
 Empty.hs:41:1: error:
-    [Macrame] 'Person' cannot be a shape: it has type parameters
+    [Macrame] The right side of ':@' must be a tag, alone or applied to its fields
 
 Empty.hs:42:1: error:
-    [Macrame] 'Person' cannot be a shape: it has strictness marks
+    [Macrame] 'Person' cannot be a shape: it uses record syntax
 
 Empty.hs:43:1: error:
-    [Macrame] 'Person' cannot be a shape: it has a context
+    [Macrame] 'Person' cannot be a shape: it has type parameters
 
 Empty.hs:44:1: error:
-    [Macrame] 'Person' cannot be a shape: it has a constructor in GADT syntax
+    [Macrame] 'Person' cannot be a shape: it has strictness marks
 
 Empty.hs:45:1: error:
-    [Macrame] 'Person' cannot be a shape: it has a constructor with existential variables
+    [Macrame] 'Person' cannot be a shape: it has a context
 
 Empty.hs:46:1: error:
-    [Macrame] 'Person' cannot be a shape: it has an operator constructor
+    [Macrame] 'Person' cannot be a shape: it has a constructor in GADT syntax
 
 Empty.hs:47:1: error:
-    [Macrame] 'Person' cannot be a shape: it has a field of type Maybe Int, which is not a sort
+    [Macrame] 'Person' cannot be a shape: it has a constructor with existential variables
 
 Empty.hs:48:1: error:
-    [Macrame] 'Desc' cannot be a shape: it comes through a {-# SOURCE #-} import, which does not give its constructors
+    [Macrame] 'Person' cannot be a shape: it has an operator constructor
 
 Empty.hs:49:1: error:
-    [Macrame] A quotation can only be the whole body of a macro, as [d| ... |] or [t| ... |]
+    [Macrame] 'Person' cannot be a shape: it has a field of type Maybe Int, which is not a sort
 
 Empty.hs:50:1: error:
-    [Macrame] A quotation cannot be an argument of 'expand'
+    [Macrame] 'Desc' cannot be a shape: it comes through a {-# SOURCE #-} import, which does not give its constructors
 
 Empty.hs:51:1: error:
-    [Macrame] 'expand' must be applied to the name of a macro
+    [Macrame] A quotation can only be the whole body of a macro, as [d| ... |] or [t| ... |]
 
 Empty.hs:52:1: error:
-    [Macrame] 'foo' is not in scope; 'expand' needs the name of a macro
+    [Macrame] A quotation cannot be an argument of 'expand'
 
 Empty.hs:53:1: error:
-    [Macrame] The first argument of 'map' must be the name of a macro, but 'foo' is not in scope
+    [Macrame] 'expand' must be applied to the name of a macro
 
 Empty.hs:54:1: error:
-    [Macrame] The 12th argument of 'map' must be the name of a macro, but 'foo' is not in scope
+    [Macrame] 'foo' is not in scope; 'expand' needs the name of a macro
 
 Empty.hs:55:1: error:
-    [Macrame] 'foo' is not in scope; a macro of sort Macro (Expr -> Expr) is needed here
+    [Macrame] The first argument of 'map' must be the name of a macro, but 'foo' is not in scope
 
 Empty.hs:56:1: error:
-    [Macrame] 'length' is not a macro: it has no 'macro' clauses
+    [Macrame] The 12th argument of 'map' must be the name of a macro, but 'foo' is not in scope
 
 Empty.hs:57:1: error:
-    [Macrame] 'swap' is a macro, but macros cannot be used through a {-# SOURCE #-} import
+    [Macrame] 'foo' is not in scope; a macro of sort Macro (Expr -> Expr) is needed here
 
 Empty.hs:58:1: error:
-    [Macrame] 'swap' is a macro of module 'Lib', but 'Lib' has no macro table: it was compiled without the plugin, or without code generation in an earlier run of the compiler
+    [Macrame] 'length' is not a macro: it has no 'macro' clauses
 
 Empty.hs:59:1: error:
-    [Macrame] The macro name 'swap' is ambiguous: it could be A.swap or B.swap
+    [Macrame] 'swap' is a macro, but macros cannot be used through a {-# SOURCE #-} import
 
 Empty.hs:60:1: error:
-    [Macrame] 'swap' takes 1 argument, but is given 3
+    [Macrame] 'swap' is a macro of module 'Lib', but 'Lib' has no macro table: it was compiled without the plugin, or without code generation in an earlier run of the compiler
 
 Empty.hs:61:1: error:
-    [Macrame] 'pair' takes 2 arguments, but is given 1
+    [Macrame] The macro name 'swap' is ambiguous: it could be A.swap or B.swap
 
 Empty.hs:62:1: error:
+    [Macrame] 'swap' takes 1 argument, but is given 3
+
+Empty.hs:63:1: error:
+    [Macrame] 'pair' takes 2 arguments, but is given 1
+
+Empty.hs:64:1: error:
     [Macrame] Wrong sort in the first argument of 'allOf'
         expected: [Expr]
         found:    'xs', an expression
 
-Empty.hs:63:1: error:
+Empty.hs:65:1: error:
     [Macrame] Wrong sort in the body of a clause of 'allOf'
         expected: [Expr]
         found:    'xs', an expression
 
-Empty.hs:64:1: error:
+Empty.hs:66:1: error:
     [Macrame] Wrong sort in the body of a clause of 'swap'
         expected: Expr
         found:    '[d| ... |]', declarations
 
-Empty.hs:65:1: error:
+Empty.hs:67:1: error:
     [Macrame] Wrong sort in the body of a clause of 'swap'
         expected: Expr
         found:    '[t| ... |]', a type
 
-Empty.hs:66:1: error:
+Empty.hs:68:1: error:
     [Macrame] Wrong sort in the body of a clause of 'swap'
         expected: Decls
         found:    '(a, b)', an expression
 
-Empty.hs:67:1: error:
+Empty.hs:69:1: error:
     [Macrame] Wrong sort in a term
         expected: [Expr]
         found:    'xs', an expression
 
-Empty.hs:68:1: error:
+Empty.hs:70:1: error:
     [Macrame] Wrong sort for 'x'
         expected: [Expr]
         found:    'xs', an expression
 
-Empty.hs:69:1: error:
+Empty.hs:71:1: error:
     [Macrame] Wrong sort in the list of a generator
         expected: [Expr]
         found:    'xs', an expression
 
-Empty.hs:70:1: error:
+Empty.hs:72:1: error:
     [Macrame] Wrong sort in the list of a spread
         expected: [Expr]
         found:    'xs', an expression
 
-Empty.hs:71:1: error:
+Empty.hs:73:1: error:
     [Macrame] Wrong sort in an operand of a name expression
         expected: [Expr]
         found:    'xs', an expression
 
-Empty.hs:72:1: error:
-    [Macrame] Wrong sort in a pattern
-        expected: [Expr]
-        found:    'xs', an expression
-
-Empty.hs:73:1: error:
-    [Macrame] Wrong sort in the result of 'allOf'
-        expected: [Expr]
-        found:    'xs', an expression
-
 Empty.hs:74:1: error:
-    [Macrame] Wrong sort in the macro 'f', passed by name
+    [Macrame] Wrong sort in a pattern
         expected: [Expr]
         found:    'xs', an expression
 
 Empty.hs:75:1: error:
+    [Macrame] Wrong sort in the result of 'allOf'
+        expected: [Expr]
+        found:    'xs', an expression
+
+Empty.hs:76:1: error:
+    [Macrame] Wrong sort in the macro 'f', passed by name
+        expected: [Expr]
+        found:    'xs', an expression
+
+Empty.hs:77:1: error:
     [Macrame] Wrong sort for 'xs'
         expected: Expr, Var, Con or Str
         found:    'xs', a variable of sort [Expr]
 
-Empty.hs:76:1: error:
+Empty.hs:78:1: error:
     [Macrame] Wrong sort in the result of 'user'
         expected: Ty, Var or Con
         found:    'expand user', a use of sort RecordDesc
 
-Empty.hs:77:1: error:
+Empty.hs:79:1: error:
     [Macrame] Wrong sort in the macro 'swap', passed by name
         expected: Macro (Expr -> Expr)
         found:    'swap', a macro of sort Macro ((Expr, Expr) -> Expr)
 
-Empty.hs:78:1: error:
+Empty.hs:80:1: error:
     [Macrame] Wrong sort in the first argument of 'k'
         expected: Expr
         found:    'Maybe Int', a type
 
-Empty.hs:79:1: error:
+Empty.hs:81:1: error:
     [Macrame] Wrong sort for 'e'
         expected: Var or Str
         found:    'e', a variable of sort Expr
 
-Empty.hs:80:1: error:
+Empty.hs:82:1: error:
+    [Macrame] Wrong sort for 'label'
+        expected: Var
+        found:    'label', a placeholder of sort Str
+
+Empty.hs:83:1: error:
     [Macrame] Wrong sort in the result of 'swap'
         expected: Decls
         found:    'expand swap (1, 2)', a use of sort Expr
 
-Empty.hs:81:1: error:
+Empty.hs:84:1: error:
     [Macrame] Wrong sort in the first argument of 'def'
         expected: Var
         found:    'Foo', an uppercase name
 
-Empty.hs:82:1: error:
+Empty.hs:85:1: error:
     [Macrame] Wrong sort in the first argument of 'enum'
         expected: Con
         found:    'foo', a lowercase name
 
-Empty.hs:83:1: error:
+Empty.hs:86:1: error:
     [Macrame] Wrong sort in the first argument of 'def'
         expected: Var
         found:    '(+)', an operator
 
-Empty.hs:84:1: error:
+Empty.hs:87:1: error:
     [Macrame] The macro 'f' has sort variables, so it cannot be passed by name
 
-Empty.hs:85:1: error:
+Empty.hs:88:1: error:
     [Macrame] 'Decls' can only be the result of a signature
 
-Empty.hs:86:1: error:
+Empty.hs:89:1: error:
     [Macrame] The variable 'x' has two different sorts
       A.hs:3:5: Expr
-      Empty.hs:86:1: [Expr]
+      Empty.hs:89:1: [Expr]
 
-Empty.hs:87:1: error:
+Empty.hs:90:1: error:
     [Macrame] Wrong sort in a pattern
         expected: Var
         found:    '[a, b]', a list pattern
 
-Empty.hs:88:1: error:
+Empty.hs:91:1: error:
     [Macrame] The right side of '::' in a pattern must be a lowercase variable or '_'
 
-Empty.hs:89:1: error:
+Empty.hs:92:1: error:
     [Macrame] The tag 'Record' takes 2 fields, but is given 1
 
-Empty.hs:90:1: error:
+Empty.hs:93:1: error:
     [Macrame] No argument of 'pair' fixes its sort variable 'a'
 
-Empty.hs:91:1: error:
+Empty.hs:94:1: error:
     [Macrame] The tag 'Foo' is not a data constructor in scope
 
-Empty.hs:92:1: error:
+Empty.hs:95:1: error:
     [Macrame] The tag 'P' is a pattern synonym, not a data constructor
 
-Empty.hs:93:1: error:
+Empty.hs:96:1: error:
     [Macrame] The tag 'DI' is a constructor of a data family instance, which cannot be a shape
 
-Empty.hs:94:1: error:
+Empty.hs:97:1: error:
     [Macrame] The tag 'Foo' is ambiguous: it could be A.Foo, B.Foo or C.Foo
 
-Empty.hs:95:1: error:
+Empty.hs:98:1: error:
     [Macrame] The plugin resolved 'x' to A.x, but GHC resolves it to B.x
         This is a bug in Macrame; please report it.
 
-Empty.hs:96:1: error:
+Empty.hs:99:1: error:
     [Macrame] The plugin resolved 'x' to A.x, but GHC finds it not in scope
         This is a bug in Macrame; please report it.
 
-Empty.hs:97:1: error:
+Empty.hs:100:1: error:
     [Macrame] The plugin resolved 'x' to A.x, but GHC finds it ambiguous (B.x or C.x)
         This is a bug in Macrame; please report it.
 
-Empty.hs:98:1: error:
+Empty.hs:101:1: error:
     [Macrame] The plugin found 'x' ambiguous (A.x or B.x), but GHC resolves it to B.x
         This is a bug in Macrame; please report it.
 
-Empty.hs:99:1: error:
+Empty.hs:102:1: error:
     [Macrame] The plugin found 'x' ambiguous (A.x or B.x), but GHC finds it not in scope
         This is a bug in Macrame; please report it.
 
-Empty.hs:100:1: error:
+Empty.hs:103:1: error:
     [Macrame] The plugin found 'x' ambiguous (A.x or B.x), but GHC finds it ambiguous (A.x or C.x)
         This is a bug in Macrame; please report it.
 
-Empty.hs:101:1: error:
+Empty.hs:104:1: error:
     [Macrame] Macros cannot use 'x': a Template Haskell splice or an expansion defines it
         Macros only see the names that the source of module 'App' defines or imports.
 
-Empty.hs:102:1: error:
+Empty.hs:105:1: error:
     [Macrame] 'x' is ambiguous: it could be A.x or B.x
         Some of these come from a Template Haskell splice or an expansion.
 
-Empty.hs:103:1: error:
-    [Macrame] No clause of 'swap' matches its arguments
-      in the expansion of Lib.swap, used at Empty.hs:103:1
-
-Empty.hs:104:1: error:
-    [Macrame] 'M.x' is a binder or part of a name expression, so it cannot be qualified
-      in the expansion of Lib.swap, used at Empty.hs:104:1
-
-Empty.hs:105:1: error:
-    [Macrame] The name 'accountId' does not start with "user"
-        dropPrefix "user" field  (Lib.hs:9:17)
-      in the expansion of Lib.labelled, used at Lib.hs:14:22
-      in the expansion of Lib.checked, used at Empty.hs:105:1
-
 Empty.hs:106:1: error:
-    [Macrame] The placeholder 'P' gives "x-y", which is not a valid name
+    [Macrame] No clause of 'swap' matches its arguments
       in the expansion of Lib.swap, used at Empty.hs:106:1
 
 Empty.hs:107:1: error:
-    [Macrame] The placeholder 'p' gives "Foo", but it must give a lowercase name
+    [Macrame] 'M.x' is a binder or part of a name expression, so it cannot be qualified
       in the expansion of Lib.swap, used at Empty.hs:107:1
 
 Empty.hs:108:1: error:
-    [Macrame] The placeholder 'p' gives "foo", but it must give an uppercase name
-      in the expansion of Lib.swap, used at Empty.hs:108:1
+    [Macrame] The name 'accountId' does not start with "user"
+        dropPrefix "user" field  (Lib.hs:9:17)
+      in the expansion of Lib.labelled, used at Lib.hs:14:22
+      in the expansion of Lib.checked, used at Empty.hs:108:1
 
 Empty.hs:109:1: error:
-    [Macrame] The placeholder 'p' gives "where", which is reserved
+    [Macrame] The placeholder 'P' gives "x-y", which is not a valid name
       in the expansion of Lib.swap, used at Empty.hs:109:1
 
 Empty.hs:110:1: error:
-    [Macrame] 'x', written in a body in module 'Lib', is ambiguous there: it could be A.x or B.x
+    [Macrame] The placeholder 'p' gives "Foo", but it must give a lowercase name
       in the expansion of Lib.swap, used at Empty.hs:110:1
 
 Empty.hs:111:1: error:
-    [Macrame] The name 'x' from a clause lands inside the scope of a local variable of the same name, bound at A.hs:5:9
+    [Macrame] The placeholder 'p' gives "foo", but it must give an uppercase name
       in the expansion of Lib.swap, used at Empty.hs:111:1
 
 Empty.hs:112:1: error:
-    [Macrame] 'loop' is used again with the same arguments while it is being expanded
+    [Macrame] The placeholder 'p' gives "where", which is reserved
       in the expansion of Lib.swap, used at Empty.hs:112:1
 
 Empty.hs:113:1: error:
+    [Macrame] 'x', written in a body in module 'Lib', is ambiguous there: it could be A.x or B.x
+      in the expansion of Lib.swap, used at Empty.hs:113:1
+
+Empty.hs:114:1: error:
+    [Macrame] The name 'x' from a clause lands inside the scope of a local variable of the same name, bound at A.hs:5:9
+      in the expansion of Lib.swap, used at Empty.hs:114:1
+
+Empty.hs:115:1: error:
+    [Macrame] 'loop' is used again with the same arguments while it is being expanded
+      in the expansion of Lib.swap, used at Empty.hs:115:1
+
+Empty.hs:116:1: error:
     [Macrame] Expansions are nested more than 1000 deep; the limit is set with -fplugin-opt=Macrame:max-depth=<n>
       in the expansion of Lib.count, used at Lib.hs:11:3
       in the expansion of Lib.count, used at Lib.hs:10:3
@@ -425,22 +438,22 @@ Empty.hs:113:1: error:
       in the expansion of Lib.count, used at Lib.hs:3:3
       in the expansion of Lib.count, used at Lib.hs:2:3
       in the expansion of Lib.count, used at Lib.hs:1:3
-      in the expansion of Lib.count, used at Empty.hs:113:1
+      in the expansion of Lib.count, used at Empty.hs:116:1
 
-Empty.hs:114:1: error:
+Empty.hs:117:1: error:
     [Macrame] Expanding 'build' takes more than 100000 expansions; the limit is set with -fplugin-opt=Macrame:max-expansions=<n>
-      in the expansion of Lib.build, used at Empty.hs:114:1
+      in the expansion of Lib.build, used at Empty.hs:117:1
 
-Empty.hs:115:1: error:
+Empty.hs:118:1: error:
     [Macrame] Expanding 'build' handles a term of more than 1000000 syntax nodes; the limit is set with -fplugin-opt=Macrame:max-nodes=<n>
-      in the expansion of Lib.build, used at Empty.hs:115:1
+      in the expansion of Lib.build, used at Empty.hs:118:1
 
-Empty.hs:116:1: warning: [-Wincomplete-patterns]
+Empty.hs:119:1: warning: [-Wincomplete-patterns]
     [Macrame] The clauses of 'swap' do not cover every argument its signature allows
         not matched: []
         not matched: (_ : _ : _)
 
-Empty.hs:117:1: warning: [-Wincomplete-patterns]
+Empty.hs:120:1: warning: [-Wincomplete-patterns]
     [Macrame] The clauses of 'option' do not cover every argument its signature allows
         not matched: (Key _)
         not matched: (Default _)
@@ -448,71 +461,71 @@ Empty.hs:117:1: warning: [-Wincomplete-patterns]
         not matched: Opt
         ...
 
-Empty.hs:118:1: warning: [-Wunused-matches]
+Empty.hs:121:1: warning: [-Wunused-matches]
     [Macrame] The head variable 'x' is not used in its clause
 
-Empty.hs:119:1: warning: [-Wunused-matches]
+Empty.hs:122:1: warning: [-Wunused-matches]
     [Macrame] The placeholder 'x' is not used in its clause
 
-Empty.hs:120:1: warning: [-Wunused-matches]
+Empty.hs:123:1: warning: [-Wunused-matches]
     [Macrame] The loop variable 'x' is not used in its clause
 
-Empty.hs:121:1: warning: [-Wunused-matches]
+Empty.hs:124:1: warning: [-Wunused-matches]
     [Macrame] The local binder 'y' is not used in the body of 'swap'
 
-Empty.hs:122:1: warning: [-Wunused-local-binds]
+Empty.hs:125:1: warning: [-Wunused-local-binds]
     [Macrame] The local binder 'y' is not used in the body of 'swap'
 
-Empty.hs:123:1: warning:
+Empty.hs:126:1: warning:
     [Macrame] 'x' refers to A.x, but a use at A.hs:7:3 generates a top-level 'x' in module 'App'
         (turn off with -fplugin-opt=Macrame:no-warn-generated-name-mismatch)
 
-Empty.hs:124:1: warning:
+Empty.hs:127:1: warning:
     [Macrame] Module 'App' defines an operator ':@', which macros read as metadata
         (turn off with -fplugin-opt=Macrame:no-warn-metadata-operator)
 
-Empty.hs:125:1: warning:
+Empty.hs:128:1: warning:
     [Macrame] The import of 'Data.Tagged' brings an operator ':@' into scope, which macros read as metadata
         (turn off with -fplugin-opt=Macrame:no-warn-metadata-operator)
 
-Empty.hs:126:1: error:
+Empty.hs:129:1: error:
     [Macrame] Unknown option "foo"; the options are max-depth, max-expansions, max-nodes, dump-expansions, no-warn-generated-name-mismatch and no-warn-metadata-operator
 
-Empty.hs:127:1: error:
+Empty.hs:130:1: error:
     [Macrame] The option max-nodes needs a value, as in max-nodes=1000000
 
-Empty.hs:128:1: error:
+Empty.hs:131:1: error:
     [Macrame] The option dump-expansions takes no value, but is given "yes"
 
-Empty.hs:129:1: error:
+Empty.hs:132:1: error:
     [Macrame] The option max-depth needs a positive whole number, not "abc"
 
-Empty.hs:130:1: error:
+Empty.hs:133:1: error:
     [Macrame] The value "99999999999999999999" of option max-expansions is too large; the largest is 9223372036854775807
 
-Empty.hs:131:1: error:
+Empty.hs:134:1: error:
     [Macrame] The name bindings of 'Get', 'Set' and 'Put' depend on each other in a cycle
 
-Empty.hs:132:1: error:
+Empty.hs:135:1: error:
     [Macrame] The 21st argument of 'map' must be the name of a macro, but 'foo' is not in scope
 
-Empty.hs:133:1: error:
+Empty.hs:136:1: error:
     [Macrame] The 22nd argument of 'map' must be the name of a macro, but 'foo' is not in scope
 
-Empty.hs:134:1: error:
+Empty.hs:137:1: error:
     [Macrame] The 23rd argument of 'map' must be the name of a macro, but 'foo' is not in scope
 
-Empty.hs:135:1: error:
+Empty.hs:138:1: error:
     [Macrame] The 111th argument of 'map' must be the name of a macro, but 'foo' is not in scope
 
-Empty.hs:136:1: error:
+Empty.hs:139:1: error:
     [Macrame] The name 'x' from a clause lands inside the scope of a local variable of the same name, bound at <no location info>
-      in the expansion of Lib.swap, used at Empty.hs:136:1
+      in the expansion of Lib.swap, used at Empty.hs:139:1
 
-Empty.hs:137:1: error:
+Empty.hs:140:1: error:
     [Macrame] 'counter' returns Decls, but the sort variable 'b' of 'applyTo' cannot be Decls
 
-Empty.hs:138:1: error:
+Empty.hs:141:1: error:
     [Macrame] Expansions are nested more than 10 deep; the limit is set with -fplugin-opt=Macrame:max-depth=<n>
         expand count xs  (Lib.hs:10:3)
       in the expansion of Lib.count, used at Lib.hs:10:3
@@ -525,10 +538,10 @@ Empty.hs:138:1: error:
       in the expansion of Lib.count, used at Lib.hs:3:3
       in the expansion of Lib.count, used at Lib.hs:2:3
       in the expansion of Lib.count, used at Lib.hs:1:3
-      in the expansion of Lib.count, used at Empty.hs:138:1
+      in the expansion of Lib.count, used at Empty.hs:141:1
 
-Empty.hs:139:1: error:
+Empty.hs:142:1: error:
     [Macrame] Expanding 'build' takes more than 50 expansions; the limit is set with -fplugin-opt=Macrame:max-expansions=<n>
         expand step x  (Lib.hs:4:12)
       in the expansion of Lib.step, used at Lib.hs:4:12
-      in the expansion of Lib.grow, used at Empty.hs:139:1
+      in the expansion of Lib.grow, used at Empty.hs:142:1

@@ -1,0 +1,2 @@
+UppercaseString.hs:8:9: error:
+    [Macrame] The string placeholder 'Label' must be lowercase

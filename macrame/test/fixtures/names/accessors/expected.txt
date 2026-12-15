@@ -1,0 +1,13 @@
+==================== Macrame: expansion of Accessors ====================
+
+module Accessors where
+import Macrame
+accessors :: Macro (Var -> Var -> Decls)
+accessors = Macro
+data User = User {size :: Int}
+getSize :: User -> Int
+getSize = size
+setSize :: Int -> User -> User
+setSize v r = r {size = v}
+bump :: User -> User
+bump u = setSize (getSize u + 1) u

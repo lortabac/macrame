@@ -38,7 +38,7 @@ import GHC.Types.SrcLoc
     unLoc,
   )
 import GHC.Utils.Outputable (Outputable, defaultSDocContext, ppr, showSDocOneLine)
-import Macrame.Internal.Bodies (MacroBody (..), clauseTable)
+import Macrame.Internal.Bodies (ClauseBody (..), MacroBody (..), clauseTable)
 import Macrame.Internal.Check
   ( Env (..),
     MacroLookup (..),
@@ -69,12 +69,12 @@ import Macrame.Internal.Expand
     normalise,
   )
 import Macrame.Internal.Heads (MacroHeads (..))
+import Macrame.Internal.Names (ClauseNames (..), readClauseNames)
 import Macrame.Internal.Options (defaultOptions)
 import Macrame.Internal.Pattern
   ( Head (..),
     Lookups (..),
     Position (..),
-    Variable (..),
     readHead,
   )
 import Macrame.Internal.Pattern qualified as Pattern
@@ -104,7 +104,7 @@ import Macrame.Internal.Term
     pprTerm,
   )
 import Macrame.Internal.Uses (isOutermostUse)
-import Macrame.Internal.Walk (Event (..), What (..), walk)
+import Macrame.Internal.Walk (Event (..), NameRole (..), What (..), walk)
 import Macrame.Internal.Writer (writeDecls, writeExpr, writeType)
 import Spec.Parse (parseModuleText)
 import Spec.Pattern (conS, expr, listOf, lookups, strS, tagRef, tyS, varS)
@@ -163,7 +163,17 @@ sorts =
     ("withEnv", macroOf [tyS] tyS),
     ("quadT", macroOf [tyS] tyS),
     ("idT", macroOf [tyS] tyS),
-    ("annot", macroOf [expr, tyS] expr)
+    ("annot", macroOf [expr, tyS] expr),
+    ("getter", macroOf [varS] varS),
+    ("labelled", macroOf [varS] expr),
+    ("useGetter", macroOf [varS] expr),
+    ("newtypeN", MacroSort {parameters = [varS], result = ReturnsDecls}),
+    ("boxedT", macroOf [varS] tyS),
+    ("fieldN", MacroSort {parameters = [varS], result = ReturnsDecls}),
+    ("classN", MacroSort {parameters = [conS], result = ReturnsDecls}),
+    ("matchS", macroOf [varS] expr),
+    ("build", macroOf [strS] varS),
+    ("unitN", MacroSort {parameters = [conS], result = ReturnsDecls})
   ]
 
 exprToExpr :: MacroSort
@@ -221,6 +231,7 @@ setupWith tc limits ls = do
           { env =
               ExpandEnv
                 { table = clauseTable testModule (Just text) bodies,
+                  here = testModule,
                   binders = bindingSpans events,
                   limits
                 },
@@ -228,13 +239,15 @@ setupWith tc limits ls = do
             decls = collection.decls
           }
 
--- | What checking needs, with the head variables given.
-checkEnv :: Head -> Env Identity
-checkEnv h =
+-- | What checking needs, with the variables and placeholders of a
+-- clause.
+checkEnv :: ClauseNames -> Env Identity
+checkEnv cn =
   Env
     { lookups,
       macro = macroLookup,
-      variables = fmap (.sort) h.variables,
+      variables = cn.variables,
+      placeholders = cn.placeholders,
       shown = \_ d -> Shown d
     }
 
@@ -268,7 +281,9 @@ macroBody d = do
         Signature.Readable h -> Right h
         _ -> Left ("the head of " ++ occNameString d.name ++ " does not read")
     body srt eq h = do
-      let vars = fmap (.sort) h.variables
+      cn <-
+        either (Left . ("names: " ++) . messages) Right (readClauseNames h.variables eq)
+      let vars = cn.variables
           tags = lookups.tag
       t <- got $ case eq.body of
         ExprBody e -> readBodyExpr tags testModule vars e
@@ -277,8 +292,9 @@ macroBody d = do
       let w = case eq.body of
             TyBody _ _ -> AsType
             _ -> AsExpression
-      verdict
-        (runIdentity (checkBody (checkEnv h) w (mkRdrUnqual d.name) srt.result t))
+          macro = mkRdrUnqual d.name
+      s <- verdict (runIdentity (checkBody (checkEnv cn) w macro srt.result t))
+      Right ClauseBody {names = cn.bindings, body = s}
 
 -- | An outermost use, read and checked.
 checked :: [LHsDecl GhcPs] -> Event -> Either String Sorted
@@ -295,7 +311,13 @@ checked ds e = do
   where
     undefinedUse = error "not a use"
     noVariables =
-      Env {lookups, macro = macroLookup, variables = mempty, shown = \_ d -> Shown d}
+      Env
+        { lookups,
+          macro = macroLookup,
+          variables = mempty,
+          placeholders = mempty,
+          shown = \_ d -> Shown d
+        }
     useLines =
       [ getLocA x
       | L _ (SpliceD _ (SpliceDecl _ (L _ (HsUntypedSpliceExpr _ x)) BareSplice)) <- ds
@@ -400,12 +422,48 @@ failureQuoting m q at fs =
 
 -- Tests
 
+-- | The walk gives Defines to the names of type-level declarations, but
+-- not to the family of an instance, nor to the names in a pattern
+-- synonym signature or a standalone kind signature.
+typeLevelBinders :: Toolchain -> Test
+typeLevelBinders tc = expandTest "binders of type-level declarations" $ do
+  let extensions = baseExtensions ++ ["PatternSynonyms", "TypeFamilies", "GADTs"]
+      text =
+        unlines
+          [ "module Test where",
+            "data D1 = C1 | C2 Int",
+            "newtype N1 = MkN1 Int",
+            "type S1 = Int",
+            "type family F1 a",
+            "data family DF a",
+            "class K1 a",
+            "data G1 where G1C :: G1",
+            "pattern P1 = ()",
+            "type instance F1 Int = Bool",
+            "pattern P1 :: ()",
+            "type K2 :: Type",
+            "data K2"
+          ]
+  parsed <- parseModuleText tc extensions text
+  pure $ case parsed of
+    Nothing -> Left "does not parse"
+    Just m ->
+      let defined =
+            [ occNameString (rdrNameOcc (unLoc n))
+            | Event {what = NameEvent Defines n} <- walk m
+            ]
+          want =
+            ["D1", "C1", "C2", "N1", "MkN1", "S1", "F1", "DF", "K1"]
+              ++ ["G1", "G1C", "P1", "K2"]
+       in expect (defined == want) ("got " ++ show defined)
+
 -- | All expansion tests.
 expandTests :: Toolchain -> [Test]
 expandTests tc =
   basicTests tc
     ++ metadataTests tc
     ++ nameTests tc
+    ++ builtNameTests tc
     ++ typeTests tc
     ++ errorTests tc
     ++ abandonTests tc
@@ -414,6 +472,7 @@ expandTests tc =
     ++ cycleTests tc
     ++ limitTests tc
     ++ normaliseTests
+    ++ [typeLevelBinders tc]
 
 -- Macros used by several tests.
 swapM, allOfM, doubleM, addTwiceM, applyToM, totalM, nilEM :: [String]
@@ -477,6 +536,115 @@ metadataTests tc =
   where
     optM = ["macro opt = x :@ Optional"]
     checkM = ["macro check (_ :@ Optional) = True", "macro check _ = False"]
+
+-- | The last use, a line, expands to these declarations.
+givesDecls :: Toolchain -> String -> [String] -> [String] -> Test
+givesDecls tc n ls want = expandTest n $ lastUse tc ls $ \_ o -> case o of
+  Done t -> case map oneLine <$> writeDecls (erase t) of
+    Just ds -> expect (ds == want) ("got " ++ show ds)
+    Nothing -> Left "not written"
+  _ -> Left ("got " ++ shownOutcome o)
+
+builtNameTests :: Toolchain -> [Test]
+builtNameTests tc =
+  [ gives tc "getter" (getterM ++ ["x = (expand getter size) config"]) "getSize",
+    gives
+      tc
+      "labelled"
+      (labelledM ++ ["x = expand labelled userName"])
+      "(\"Name\",  userName)",
+    givesDecls
+      tc
+      "an uppercase placeholder in a newtype"
+      [ "macro newtypeN n = [d| newtype Name = Name Int |] where Name = capitalize n",
+        "expand newtypeN clicks"
+      ]
+      ["newtype Clicks = Clicks Int"],
+    givesType
+      tc
+      "an uppercase placeholder in a type body"
+      [ "macro boxedT n = [t| Name Int |] where Name = capitalize n",
+        "x :: expand boxedT box"
+      ]
+      "Box Int",
+    givesDecls
+      tc
+      "a placeholder at a record field label"
+      [ "macro fieldN n = [d| data R = R { f :: Int } |] where f = n ++ \"Field\"",
+        "expand fieldN size"
+      ]
+      ["data R = R {sizeField :: Int}"],
+    givesDecls
+      tc
+      "a placeholder at a class name"
+      [ "macro classN T = [d| class HasT a |] where HasT = \"Has\" ++ T",
+        "expand classN Box"
+      ]
+      ["class HasBox a"],
+    gives
+      tc
+      "a string placeholder at a pattern"
+      [ "macro matchS f = (\\case k -> True; _ -> False) where k = show f",
+        "x = expand matchS name"
+      ]
+      "\\case \"name\" -> True _ -> False",
+    gives
+      tc
+      "a placeholder passed to a nested use"
+      ( getterM
+          ++ [ "macro useGetter f = expand getter g where g = f ++ \"Value\"",
+               "x = expand useGetter size"
+             ]
+      )
+      "getSizeValue",
+    gives
+      tc
+      "dropPrefix failing"
+      (labelledM ++ ["x = expand labelled accountId"])
+      ( failureQuoting
+          "The name 'accountId' does not start with \"user\""
+          "dropPrefix \"user\" field"
+          "Test.hs:2:59"
+          ["Test.labelled, used at Test.hs:3:5"]
+      ),
+    gives
+      tc
+      "a qualified name in a name expression"
+      (getterM ++ ["x = expand getter M.size"])
+      ( failureQuoting
+          "'M.size' is a binder or part of a name expression, so it cannot be qualified"
+          "field"
+          "Test.hs:2:68"
+          ["Test.getter, used at Test.hs:3:5"]
+      ),
+    gives
+      tc
+      "a built name that is reserved"
+      ["macro build s = p where p = s", "x = expand build \"type\""]
+      ( failureQuoting
+          "The placeholder 'p' gives \"type\", which is reserved"
+          "p = s"
+          "Test.hs:2:25"
+          ["Test.build, used at Test.hs:3:5"]
+      ),
+    gives
+      tc
+      "a qualified name at data N"
+      ["macro unitN N = [d| data N = N |]", "expand unitN M.Red"]
+      ( failureQuoting
+          "'M.Red' is a binder or part of a name expression, so it cannot be qualified"
+          "N"
+          "Test.hs:2:26"
+          ["Test.unitN, used at Test.hs:3:1"]
+      )
+  ]
+  where
+    getterM =
+      ["macro getter field = getField where getField = \"get\" ++ capitalize field"]
+    labelledM =
+      [ "macro labelled field = (label, field) where label = "
+          ++ "show (dropPrefix \"user\" field)"
+      ]
 
 typeTests :: Toolchain -> [Test]
 typeTests tc =

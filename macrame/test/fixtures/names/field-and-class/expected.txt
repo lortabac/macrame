@@ -1,0 +1,13 @@
+==================== Macrame: expansion of FieldAndClass ====================
+
+module FieldAndClass where
+import Macrame
+lens :: Macro (Con -> Decls)
+lens = Macro
+data Box = Box {boxField :: Int}
+class HasBox a where
+  getBox :: a -> Int
+instance HasBox Box where
+  getBox = boxField
+total :: Int
+total = getBox (Box 3) + boxField (Box 4)

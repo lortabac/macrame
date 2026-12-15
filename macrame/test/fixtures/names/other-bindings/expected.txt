@@ -1,0 +1,17 @@
+==================== Macrame: expansion of OtherBindings ====================
+
+module OtherBindings where
+import Macrame
+other :: Macro (Var -> Decls)
+other = Macro
+data TypeUserName
+  = TypeUserName
+  deriving Show
+name :: String
+name = "name"
+each :: Int
+each = 1
+k :: TypeUserName
+k = TypeUserName
+total :: Int
+total = each + length name

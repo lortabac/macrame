@@ -1,0 +1,13 @@
+==================== Macrame: expansion of Counter ====================
+
+module Counter where
+import Macrame
+counter :: Macro (Var -> Decls)
+counter = Macro
+newtype Clicks
+  = Clicks Int
+  deriving Show
+incClicks :: Clicks -> Clicks
+incClicks (Clicks n) = Clicks (n + 1)
+start :: Clicks
+start = incClicks (Clicks 0)

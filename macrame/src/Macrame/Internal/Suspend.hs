@@ -119,6 +119,8 @@ clauseEdges resolve checked groups events =
             AfterExpand -> useBinders
             Plain -> allBinders
           _ -> False
+    -- The where part counts too: a name expression word spelled like a
+    -- local macro gives a false edge, only while the macro is unchecked.
     inBody r = case r of
       ClauseBody -> True
       ClauseWhere -> True

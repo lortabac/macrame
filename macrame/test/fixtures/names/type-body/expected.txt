@@ -1,0 +1,13 @@
+==================== Macrame: expansion of TypeBody ====================
+
+module TypeBody where
+import Macrame
+data Box a = Box a
+boxed :: Macro (Var -> Ty)
+boxed = Macro
+b :: (Box Int)
+b = Box 1
+poly :: Macro (Var -> Ty)
+poly = Macro
+i :: (forall a. a -> a)
+i x = x

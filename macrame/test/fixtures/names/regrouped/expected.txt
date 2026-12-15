@@ -1,0 +1,11 @@
+==================== Macrame: expansion of Regrouped ====================
+
+module Regrouped where
+import Macrame
+caseOf :: Macro (Var -> Con -> Str -> Decls)
+caseOf = Macro
+data Color = Red | Green | Blue
+describe :: Color -> String
+describe Red = "red"
+describe Green = "green"
+describe _ = "other"

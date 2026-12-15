@@ -1,0 +1,5 @@
+Cycle.hs:8:9: error:
+    [Macrame] The name binding of 'p' depends on itself
+
+Cycle.hs:13:5: error:
+    [Macrame] The name bindings of 'p' and 'q' depend on each other in a cycle
