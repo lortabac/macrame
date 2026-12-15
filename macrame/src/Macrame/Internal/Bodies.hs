@@ -38,6 +38,7 @@ import Macrame.Internal.Clause
     readable,
     snippet,
   )
+import Macrame.Internal.Describe (typeLookup)
 import Macrame.Internal.Diagnostic (Shown (..))
 import Macrame.Internal.Expand (Clause (..), Clauses (..), Table)
 import Macrame.Internal.Heads (MacroHeads (..), ReadHeads (..))
@@ -198,6 +199,7 @@ readBodies cx ref ms macros groups held scanned heads = do
                 macro = \n -> do
                   modifyIORef' named (n :)
                   macroLookup cx ref macros groups held seg n,
+                typeName = typeLookup cx ref seg,
                 variables = vars,
                 placeholders,
                 shown = \s d -> Shown (text (snippet source s d))

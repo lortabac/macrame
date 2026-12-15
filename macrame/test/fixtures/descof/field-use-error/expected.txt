@@ -1,0 +1,2 @@
+FieldUseError.hs:30:13: error:
+    [Macrame] 'pair' takes 1 argument, but is given 0

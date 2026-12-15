@@ -7,6 +7,7 @@ module Macrame.Internal.Check
   ( -- * Types
     Env (..),
     MacroLookup (..),
+    TypeLookup (..),
     UsePlace (..),
 
     -- * Checking
@@ -39,10 +40,13 @@ import Macrame.Internal.Diagnostic
   ( Alternatives (..),
     AmbiguousMacro (..),
     AmbiguousSort (..),
+    AmbiguousType (..),
     Argument (..),
     DeclsVariable (..),
     Diagnostic (..),
     Mismatch (..),
+    NotLocalReason (..),
+    NotLocalType (..),
     PassedMacroHasSortVariables (..),
     Place (..),
     Shown (..),
@@ -52,6 +56,10 @@ import Macrame.Internal.Diagnostic
     UnknownMacro (..),
     UnknownPlace (..),
     UnknownReason (..),
+    UnknownType (..),
+    UnknownTypeReason,
+    UnsupportedDeclaration (..),
+    UnsupportedFeature,
     WrongFieldCount (..),
     WrongNumberOfArguments (..),
   )
@@ -87,6 +95,7 @@ import Macrame.Internal.Sort
     substituteMacro,
   )
 import Macrame.Internal.Sort qualified as Sort
+import Macrame.Internal.Stub (descOfEntity)
 import Macrame.Internal.Term
   ( Bound (..),
     Code,
@@ -159,6 +168,12 @@ which must be Macro (...).
 Metadata: the fields of each piece are checked against the tag's
 fields. Metadata never changes the sort of a term.
 
+descOf: a name written as its argument is looked up as a type, which
+must be a data type of this module that descOf can describe. It
+becomes the name's referent. A head variable or placeholder is a
+Bound, not a name: it is not looked up. Neither is a name in a clause
+of another module.
+
 A name that refers to a suspended macro blocks the check: nothing is
 reported. Mismatches are reported where the term is, with the place it
 inherits (an argument, a body). One binder can give two holes (a
@@ -186,6 +201,19 @@ data MacroLookup
   | -- | A macro of a module that has no macro table.
     NoTableIn Module
 
+-- | What the name after descOf turned out to be.
+data TypeLookup
+  = -- | A data or newtype of this module that descOf can describe.
+    IsLocalType Entity
+  | TypeNotFound UnknownTypeReason
+  | TypeAmbiguous Entity (NonEmpty Entity)
+  | -- | A type of another module, imported here.
+    TypeNotLocal Entity
+  | -- | A local declaration descOf can't describe: where it is, and why.
+    TypeUnsupported SrcSpan UnsupportedFeature
+  | -- | Decided during expansion: a clause of another module.
+    TypeDeferred
+
 -- | What checking needs from outside.
 data Env m = Env
   { -- | Constructor and shape lookups. The tag lookup is not used
@@ -193,6 +221,8 @@ data Env m = Env
     lookups :: Lookups m,
     -- | Look a macro name up.
     macro :: LocatedN RdrName -> m MacroLookup,
+    -- | Look up the type named after descOf.
+    typeName :: LocatedN RdrName -> m TypeLookup,
     -- | The variables of the clause's head, and its placeholders.
     variables :: Variables,
     -- | Which of 'variables' are placeholders, for messages.
@@ -617,9 +647,10 @@ use env t u result
                 given = length u.arguments
               }
       | null vs =
-          (\as () -> Used {term = rebuilt as e, sort = Just m})
-            <$> sequenceA (zipWith3 checkArg [1 ..] m.parameters u.arguments)
-            <*> result m
+          (\as -> Used {term = rebuilt as e, sort = Just m})
+            <$> ( (sequenceA (zipWith3 checkArg [1 ..] m.parameters u.arguments) <* result m)
+                    `andThen` described e
+                )
       | otherwise =
           getCompose (sequenceA (zipWith3 laterArg [1 ..] m.parameters u.arguments))
             `andThen` decide t (u' e) m result
@@ -627,9 +658,39 @@ use env t u result
     rebuilt as e = t {node = Use (useWithArguments as (u' e))}
     checkArg n = sorted env (argAt n)
     laterArg n = pending env (argAt n)
+    -- The name written after descOf. See Note [Checking sorts].
+    described e as = case as of
+      [a] | e == Just descOfEntity, Ident i <- a.node -> (: []) <$> typeNamed env a i
+      _ -> pure as
     argAt n =
       let arg = Argument {macro = name, position = n}
        in Where {place = InArgument arg, writtenAs = u.written, argument = Just arg}
+
+-- | The argument of descOf, a name: with the type it names as its
+-- referent.
+typeNamed :: (Functor m) => Env m -> Term -> Identifier -> Reading m Term
+typeNamed env a i = Compose (judge <$> env.typeName (L (noAnnSrcSpan i.at) i.name))
+  where
+    at = i.at
+    name = i.name
+    failWith d = Unreadable (d :| [])
+    judge l = case l of
+      IsLocalType te -> Readable a {node = Ident i {referent = Just te}}
+      TypeDeferred -> Readable a
+      TypeNotFound reason -> failWith (UnknownType MkUnknownType {at, name, reason})
+      TypeAmbiguous e es ->
+        failWith . AmbiguousType $
+          MkAmbiguousType
+            { at,
+              name,
+              candidates = Alternatives (toGlobal e) (fmap toGlobal es)
+            }
+      TypeNotLocal e ->
+        failWith . NotLocalType $
+          MkNotLocalType {at, name, reason = ImportedType (toGlobal e)}
+      TypeUnsupported declaredAt feature ->
+        failWith . UnsupportedDeclaration $
+          MkUnsupportedDeclaration {at, name, declaredAt, feature}
 
 {- Note [Sort variables]
 

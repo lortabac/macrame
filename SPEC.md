@@ -2126,10 +2126,10 @@ descOf :: Macro (Con -> DataDesc)
 data DataDesc = DataDesc Con [Constr]
 ```
 
-Nothing in this subsection has been tried (section 15.2). This first
-version is small on purpose: it works on a type declared in the module
-being compiled, in ordinary syntax and without type parameters.
-Section 13 lists what is left out.
+Most of this subsection is implemented; section 15.2 says what is
+left. This first version is small on purpose: it works on a type
+declared in the module being compiled, in ordinary syntax and without
+type parameters. Section 13 lists what is left out.
 
 - `DataDesc` holds the name of the type and its constructors, in the
   order of the declaration. `Constr` is the shape of section 3.
@@ -2196,6 +2196,12 @@ Details:
 - A constructor declared infix with an identifier, as in
   ``data P = Int `Pair` Int``, is a `PosCon`.
 - A type with no constructors gives an empty list.
+- A constructor written with empty braces, as `C {}`, is a `PosCon`
+  with no fields.
+- A kind signature, written on the declaration or standalone, is
+  accepted and ignored. GHC rejects one that gives parameters to a
+  declaration with constructors; a declaration with no constructors
+  and such a kind, as `data W :: Type -> Type`, gives an empty list.
 - These are accepted and ignored: strictness marks, `UNPACK` pragmas,
   `deriving` clauses and doc comments. A field `!Int` is described as
   `Int`.
@@ -2328,8 +2334,8 @@ When each is reported depends on where the type name is written:
 
 | The name is | Reported |
 |---|---|
-| Written as the argument, at a use in the code of the module | At the use, before expansion. |
-| Written as the argument, in a clause | When the defining module is compiled, even if the macro is never used, like every error that a definition decides (section 3). An imported type is `NotLocalType` there too: it can be local to no module that uses the macro. |
+| Written as the argument, at a use in the code of the module | At the type name in the use, before expansion. |
+| Written as the argument, in a clause | At the type name in the clause, when the defining module is compiled, even if the macro is never used, like every error that a definition decides (section 3). An imported type is `NotLocalType` there too: it can be local to no module that uses the macro. |
 | The same clause, expanded in another module | `NotLocalType`, during expansion, with a chain. |
 | Anything else: a variable, a built name, the result of a use | During expansion, with a chain. |
 
@@ -2882,7 +2888,8 @@ other frame is an
 `expand` written in a clause of the macro of the next frame, in its
 body or in an argument of another `expand` of that body. A use in
 the type of a field, reached through `descOf` (section 9), is a frame
-too: it is written in the declaration. A use
+too: it is written in the declaration. No line is quoted for it: the
+declaration is in the module. A use
 written in an argument is not in the expansion of the use it is an
 argument of, which therefore adds no frame for it
 ([Termination](#termination)). A line quoted from a clause is given
@@ -2991,11 +2998,11 @@ The type named after `descOf`. These are reported at the use or at
 the clause where the name is written as the argument, without a
 chain; or during expansion, with a chain, when the name arrives
 through a variable, is a built name, or was written in another module
-(section 9). The names and the wording are provisional:
+(section 9):
 
 | Name | Condition |
 |---|---|
-| `UnknownType` | The argument of `descOf` is not a type in scope where it was written. If an expansion of the module defines a type of that name, the message says so (section 9). |
+| `UnknownType` | The argument of `descOf` is not a type in scope where it was written. If an expansion of the module defines a type of that name, the message says so (section 9). If the type is declared after a top-level Template Haskell splice that the name stands before, the message says so too. |
 | `AmbiguousType` | The argument refers to two different types where it was written. |
 | `NotLocalType` | The argument is a type that the module being compiled imports, or a name written in another module. |
 | `UnsupportedDeclaration` | The argument names a declaration that `descOf` does not accept (section 9). The message names the feature. |
@@ -3510,17 +3517,34 @@ each local binder scopes over. This is determined by syntax alone, but
 it means implementing Haskell's scoping rules for every binding form,
 including `where` blocks that scope over guards, and `do` blocks.
 
-**`descOf`.** Not implemented yet; the feasibility was judged by
-reading the code (section 15.2).
+**`descOf`.** Implemented for a name written as the argument, at a
+use or in a clause of the module being compiled **(verified)**. Not
+yet: a name that arrives through a variable, a built name or the
+result of a use, and a name written in another module; such a use is
+left as written.
 
 - *Reading the declaration.* A reader turns a parsed data declaration
   into a term. The types of the fields are read like types written in
   an argument. The plugin already reads local declarations at parse
   time, for shapes, so the declarations are at hand.
-- *Resolving.* The resolver is a pure function of the scopes of the
-  module being compiled, so it can be called during expansion. Each
-  identifier of a term records the module where it was written, which
-  is enough to tell a name of this module from any other.
+- *Resolving.* A name written as the argument is resolved when the
+  use or the clause is checked, before expansion, with the resolver
+  used for tags and macro names, and compared with GHC like them. The
+  resolver is a pure function of the scopes of the module being
+  compiled, so it can also be called during expansion, for a name
+  that arrives through a variable or a built name; that is not done
+  yet. Each identifier of a term records the module where it was
+  written, which is enough to tell a name of this module from any
+  other.
+- *Reading the declaration, when.* Every local declaration that
+  `descOf` accepts is read once, after the uses are checked, if the
+  module names `descOf` at all. A use in a field type is an outermost
+  use of the module: its checked term is taken as it is, its
+  arguments are not read again, and it is expanded before the other
+  uses. A `descOf` that reads a declaration whose field use failed is
+  abandoned without a message. Errors of a field type outside its uses
+  are kept with the description and reported once, when a use reads
+  it.
 - *Recognising `descOf`.* It is an ordinary exported value with a
   stub, so the lookup of an imported macro reads its signature as for
   any macro. The plugin then recognises the entity and does not look
@@ -3660,9 +3684,6 @@ is left is deliberately left to the implementation:
 
 - **The names `Constr`, `PosCon` and `RecCon`** of the shape that
   `Spread` requires (section 3) are provisional.
-- **The names `descOf` and `DataDesc`**, and those of the four errors
-  about the type named after `descOf` (section 12), are provisional
-  too, as is the wording of their messages.
 - **The spelling of the fresh names** made by the hygiene rule. Two
   constraints are fixed (section 6): starting with an underscore, and
   unwritable in source. The names should also be readable in GHC's
@@ -3768,13 +3789,14 @@ be settled with the spikes:
       at a use in another package (section 11). This needs a second
       package: the task that resolves ordinary names, or the one that
       adds the macro library package.
-12. **`descOf`** (section 9). Nothing of it has been tried: reading a
-    data declaration into a term, resolving a type name during
-    expansion, comparing it with GHC afterwards, and recognising a
-    macro without a table. Leaving top-level uses out when the module
-    is cut into segments, so that such a use no longer divides the
-    module (section 11), is settled by the implementation: fixtures
-    compare the names around such uses with GHC.
+12. **`descOf`** (section 9). Reading a data declaration into a term,
+    resolving a name written at a use or in a clause, comparing it
+    with GHC afterwards, and recognising a macro without a table are
+    done **(verified: a fixture compares the type name with GHC
+    through a plugin that removes the declaration after the plugin
+    ran)**. Not yet: resolving a name during expansion (a variable, a
+    built name, a name written in another module), and `descOf`
+    passed by name.
 
 ### 15.3 Set aside
 

@@ -1,0 +1,11 @@
+ReadEachOther.hs:12:23: error:
+    [Macrame] 'descOf' is used again with the same arguments while it is being expanded
+      in the expansion of Macrame.descOf, used at ReadEachOther.hs:12:23
+      in the expansion of Macrame.descOf, used at ReadEachOther.hs:14:23
+      in the expansion of Macrame.descOf, used at ReadEachOther.hs:12:23
+
+ReadEachOther.hs:14:23: error:
+    [Macrame] 'descOf' is used again with the same arguments while it is being expanded
+      in the expansion of Macrame.descOf, used at ReadEachOther.hs:14:23
+      in the expansion of Macrame.descOf, used at ReadEachOther.hs:12:23
+      in the expansion of Macrame.descOf, used at ReadEachOther.hs:14:23

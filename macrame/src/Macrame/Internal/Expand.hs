@@ -29,6 +29,7 @@ where
 import Control.Monad (ap, liftM, when)
 import Data.Data (Data, gmapT)
 import Data.Foldable (toList, traverse_)
+import Data.List (partition)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
@@ -40,13 +41,14 @@ import Data.Typeable (eqT)
 import GHC.Data.FastString (LexicalFastString (..))
 import GHC.Hs (GhcPs, LHsDecl, LHsExpr, LHsType)
 import GHC.Parser.Annotation (getLocA)
-import GHC.Types.Name.Occurrence (occNameFS)
+import GHC.Types.Name.Occurrence (OccName, occNameFS)
 import GHC.Types.Name.Reader (RdrName (..), rdrNameOcc)
 import GHC.Types.SrcLoc (RealSrcSpan, SrcSpan (..), unLoc)
 import GHC.Unit.Module (Module)
 import GHC.Utils.Outputable (SDoc, ppr, text, (<+>))
 import GHC.Utils.Panic (pprPanic)
 import Macrame.Internal.Clause (snippet)
+import Macrame.Internal.Description (Constructors (..), Description (..), dataDescTerm)
 import Macrame.Internal.Diagnostic
   ( ArgumentNotAName (..),
     ClauseLine (..),
@@ -67,6 +69,7 @@ import Macrame.Internal.Pattern (Pattern)
 import Macrame.Internal.Regroup (Origin (..), Sourced (..), regroupDecls)
 import Macrame.Internal.Scope (Entity (..), toGlobal)
 import Macrame.Internal.Sort (Result (..))
+import Macrame.Internal.Stub (descOfEntity)
 import Macrame.Internal.Term
   ( Bound (..),
     Hole (..),
@@ -177,6 +180,24 @@ are for it, but are reported at the use that fails, with its chain.
 
 The first error stops the whole outermost use, so it is reported once.
 
+descOf has no clauses. Its body is the description of the declaration
+it names (see Note [Describing a type] in "Macrame.Internal.Describe"),
+instantiated at the type name, under its own frame. It is checked and
+counted like any use.
+
+Uses in field types of described declarations are expanded first, as
+roots. Then the other uses. Each descOf expands its declaration's
+field uses again, nested on its chain.
+
+- A field use that failed as a root has its error already, at the
+  declaration. A descOf that reads that declaration is abandoned with
+  no message.
+- A field use that only fails inside a descOf (a limit of that
+  outermost use, say) is that use's error.
+- Errors in field uses quote nothing: the declaration is in the
+  module.
+- A declaration whose field types don't read is reported once.
+
 Quoted line: an error at a use written in a clause quotes that use,
 from the clause's text, with its position. For ArgumentNotAName it is
 the head variable, at the binder or in the name expression. Another
@@ -213,7 +234,9 @@ data ExpandEnv = ExpandEnv
     -- | Where names bind, in the clause bodies: binders and top-level
     -- definitions, from the walk.
     binders :: Set RealSrcSpan,
-    limits :: Limits
+    limits :: Limits,
+    -- | The local declarations descOf can read, by name.
+    descriptions :: Map OccName Description
   }
 
 -- | The limits on expansion. See Note [Expansion].
@@ -253,16 +276,29 @@ bindingSpans events =
 data Rewritten = Rewritten {decls :: [LHsDecl GhcPs], diagnostics :: [Diagnostic]}
 
 -- | Expand the outermost uses given, and put the results in the
--- declarations. A use that can't be expanded is left alone. See
--- Note [Expansion].
+-- declarations. A use that can't be expanded is left alone. The uses
+-- written in field types of the declarations descOf reads go first.
+-- See Note [Expansion].
 expandModule :: ExpandEnv -> [Sorted] -> [LHsDecl GhcPs] -> Rewritten
 expandModule env uses ds =
   Rewritten
     { decls = rewrite replacements ds,
-      diagnostics = [d | (_, Failed d) <- outcomes]
+      diagnostics =
+        [d | (_, Failed d) <- outcomes]
+          -- Once per declaration, however many uses read it.
+          ++ concatMap toList (Map.elems (Map.fromList undescribed))
     }
   where
-    outcomes = [(s, expandUse env s.term) | s <- uses]
+    fieldSpans =
+      Set.fromList [r | Described cs <- Map.elems env.descriptions, r <- cs.fieldUses]
+    inField s = case s.term.at of
+      RealSrcSpan r _ -> Set.member r fieldSpans
+      UnhelpfulSpan _ -> False
+    (fields, others) = partition inField uses
+    first = [(s, expandUse env Set.empty s.term) | s <- fields]
+    failed = Set.fromList [r | (s, Failed _) <- first, RealSrcSpan r _ <- [s.term.at]]
+    outcomes = first ++ [(s, expandUse env failed s.term) | s <- others]
+    undescribed = [(o, d) | (_, BadDeclaration o d) <- outcomes]
     replacements =
       Map.fromList
         [ (r, replacement s (erase x))
@@ -327,10 +363,14 @@ data Outcome
   | -- | Something in it can't be expanded yet. See Note [Expansion].
     Abandoned
   | Failed Diagnostic
+  | -- | It reads a declaration whose field types don't read: the
+    -- declaration and the errors.
+    BadDeclaration OccName (NonEmpty Diagnostic)
 
--- | Expand a use, as a root. See Note [Expansion].
-expandUse :: ExpandEnv -> Term -> Outcome
-expandUse env t = case t.node of
+-- | Expand a use, as a root. The set has the field uses that failed as
+-- roots. See Note [Expansion].
+expandUse :: ExpandEnv -> Set RealSrcSpan -> Term -> Outcome
+expandUse env failed t = case t.node of
   Use u -> case u.macro.referent of
     -- Checked uses always have one.
     Nothing -> Abandoned
@@ -338,9 +378,18 @@ expandUse env t = case t.node of
       (Right x, _) -> Done x
       (Left Unexpandable, _) -> Abandoned
       (Left (Stopped d), _) -> Failed d
+      (Left (Undescribed o ds), _) -> BadDeclaration o ds
   _ -> pprPanic "Macrame.Internal.Expand.expandUse" (pprTerm t)
   where
-    start g = Context {env, outermost = g, active = [], depth = 0, place = InModule}
+    start g =
+      Context
+        { env,
+          outermost = g,
+          active = [],
+          depth = 0,
+          place = InModule,
+          failedFields = failed
+        }
 
 -- | Join a @:@ chain whose tail became a list: @x : [a]@ is @[x, a]@,
 -- and @x : (y : t)@ is @x : y : t@. Any other tail stays.
@@ -360,6 +409,8 @@ data Stop
   = -- | Something can't be expanded yet. See Note [Expansion].
     Unexpandable
   | Stopped Diagnostic
+  | -- | A declaration descOf can't read: its name and the errors.
+    Undescribed OccName (NonEmpty Diagnostic)
 
 -- | Where expansion is now.
 data Context = Context
@@ -371,7 +422,9 @@ data Context = Context
     -- | The length of 'active'.
     depth :: !Int,
     -- | Where the term being expanded is written.
-    place :: Place
+    place :: Place,
+    -- | The field uses that failed as roots. See Note [Expansion].
+    failedFields :: Set RealSrcSpan
   }
 
 -- | Where a term is written, for a quoted line.
@@ -514,8 +567,8 @@ argument t = case t.node of
     pure (normalise t {metadata = ms, node = n})
 
 -- | Expand a use whose arguments are done: check it, pick a clause and
--- instantiate its body. The code gets the location given. See
--- Note [Expansion].
+-- instantiate its body, or read the declaration for descOf. The code
+-- gets the location given. See Note [Expansion].
 apply ::
   (Active -> Expanding Term -> Expanding Term) ->
   SrcSpan ->
@@ -524,35 +577,77 @@ apply ::
   Expanding Term
 apply enter at t u = do
   c <- context
-  case u.macro.referent >>= \e -> (,) e <$> Map.lookup e c.env.table of
-    Nothing -> stop Unexpandable
-    Just (e, cs) -> do
-      let sizes = map size u.arguments
-          here =
-            Active
-              { frame = Frame {macro = cs.macro, at = t.at},
-                macro = e,
-                arguments = u.arguments,
-                sizes
-              }
-          again = any (repeats here) c.active
-      enter here $ do
-        when again . failAt t $ \x ->
-          MacroCycle MkMacroCycle {expansion = x, macro = cs.macro}
-        checkDepth t
-        countExpansion t
-        traverse_ (checkNodes t) sizes
-        case firstMatch cs.clauses u.arguments of
-          Nothing -> failAt t $ \x ->
-            NoMatchingMacroClause
-              MkNoMatchingMacroClause {expansion = x, macro = cs.macro}
-          Just (b, cl) -> do
-            r <- inClause cl $ do
+  case u.macro.referent of
+    Just e
+      | e == descOfEntity -> describe enter t u
+      | Just cs <- Map.lookup e c.env.table ->
+          entering enter cs.macro e t u $ case firstMatch cs.clauses u.arguments of
+            Nothing -> failAt t $ \x ->
+              NoMatchingMacroClause
+                MkNoMatchingMacroClause {expansion = x, macro = cs.macro}
+            Just (b, cl) -> inClause cl $ do
               b' <- named c.env.here at b cl.names
               instantiate at b' cl.body
-            let r' = r {metadata = r.metadata ++ t.metadata}
-            checkNodes t (size r')
-            pure r'
+    _ -> stop Unexpandable
+
+-- | Expand a use of descOf whose argument is done: the description of
+-- the type it names, instantiated at the type name. If a field use of
+-- that type failed as a root, the use is left alone with no message:
+-- the field use reported its error. See Note [Expansion].
+describe :: (Active -> Expanding Term -> Expanding Term) -> Term -> Use -> Expanding Term
+describe enter t u = do
+  c <- context
+  case u.arguments of
+    [a]
+      | Ident i <- a.node,
+        Just te <- i.referent ->
+          case Map.lookup te.occ c.env.descriptions of
+            Just (Described cs)
+              | any (`Set.member` c.failedFields) cs.fieldUses -> stop Unexpandable
+              | otherwise ->
+                  entering enter (toGlobal descOfEntity) descOfEntity t u $
+                    inModule (dataDescTerm i.at a <$> instantiate i.at Map.empty cs.term)
+            Just (Undescribable ds) -> stop (Undescribed te.occ ds)
+            -- The check fills the referent only for a declaration that
+            -- is read.
+            Nothing -> pprPanic "Macrame.Internal.Expand.describe" (ppr te.occ)
+    -- Its name arrives during expansion: not done yet.
+    _ -> stop Unexpandable
+  where
+    inModule = local (\x -> x {place = InModule})
+
+-- | Run the expansion of a use, as the macro given: one frame more, the
+-- checks of Note [Expansion], then the use's metadata after the
+-- result's.
+entering ::
+  (Active -> Expanding Term -> Expanding Term) ->
+  Global ->
+  Entity ->
+  Term ->
+  Use ->
+  Expanding Term ->
+  Expanding Term
+entering enter g e t u body = do
+  c <- context
+  let sizes = map size u.arguments
+      here =
+        Active
+          { frame = Frame {macro = g, at = t.at},
+            macro = e,
+            arguments = u.arguments,
+            sizes
+          }
+      again = any (repeats here) c.active
+  enter here $ do
+    when again . failAt t $ \x ->
+      MacroCycle MkMacroCycle {expansion = x, macro = g}
+    checkDepth t
+    countExpansion t
+    traverse_ (checkNodes t) sizes
+    r <- body
+    let r' = r {metadata = r.metadata ++ t.metadata}
+    checkNodes t (size r')
+    pure r'
 
 -- | Whether a use repeats another: the same macro, identical arguments.
 repeats :: Active -> Active -> Bool

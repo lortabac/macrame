@@ -1,0 +1,3 @@
+LimitExpansions.hs:28:10: error:
+    [Macrame] Expanding 'outline' takes more than 1 expansions; the limit is set with -fplugin-opt=Macrame:max-expansions=<n>
+      in the expansion of LimitExpansions.outline, used at LimitExpansions.hs:28:10

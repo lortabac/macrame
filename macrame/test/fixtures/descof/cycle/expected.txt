@@ -1,0 +1,4 @@
+Cycle.hs:31:23: error:
+    [Macrame] 'descOf' is used again with the same arguments while it is being expanded
+      in the expansion of Macrame.descOf, used at Cycle.hs:31:23
+      in the expansion of Macrame.descOf, used at Cycle.hs:31:23

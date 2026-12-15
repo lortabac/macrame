@@ -1,0 +1,3 @@
+OwnAsRecord.hs:32:35: error:
+    [Macrame] No clause of 'asRecord' matches its arguments
+      in the expansion of OwnAsRecord.asRecord, used at OwnAsRecord.hs:32:35

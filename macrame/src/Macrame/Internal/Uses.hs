@@ -27,6 +27,7 @@ import GHC.Unit.Module.ModSummary (ModSummary (..))
 import GHC.Utils.Outputable (text)
 import Macrame.Internal.Check (Env (..), UsePlace (..), checkUse)
 import Macrame.Internal.Clause (Group, snippet)
+import Macrame.Internal.Describe (typeLookup)
 import Macrame.Internal.Diagnostic (Diagnostic, Shown (..))
 import Macrame.Internal.Lookup (macroLookup)
 import Macrame.Internal.Pattern (Lookups (..))
@@ -151,6 +152,7 @@ checkUses cx ref ms macros groups held heldAt decls used = do
                         pure (readShape table.known (Just (tagAnchor n)) e)
                     },
                 macro = macroLookup cx ref macros groups held seg,
+                typeName = typeLookup cx ref seg,
                 variables = mempty,
                 placeholders = mempty,
                 shown = \s d -> Shown (text (snippet source s d))

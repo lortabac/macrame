@@ -91,6 +91,16 @@ module Macrame.Internal.Diagnostic
     Answer (..),
     GhcAnswer (..),
 
+    -- * The type named after descOf
+    UnknownType (..),
+    UnknownTypeReason (..),
+    AmbiguousType (..),
+    NotLocalType (..),
+    NotLocalReason (..),
+    UnsupportedDeclaration (..),
+    UnsupportedFeature (..),
+    DeclarationKind (..),
+
     -- * Expansion
     NoMatchingMacroClause (..),
     ArgumentNotAName (..),
@@ -208,6 +218,14 @@ data Diagnostic
     AmbiguousTag AmbiguousTag
   | -- | A name the plugin resolved differently from GHC.
     ResolutionMismatch ResolutionMismatch
+  | -- | The name after @descOf@ is not a type in scope.
+    UnknownType UnknownType
+  | -- | The name after @descOf@ refers to two types.
+    AmbiguousType AmbiguousType
+  | -- | The name after @descOf@ is a type of another module.
+    NotLocalType NotLocalType
+  | -- | The name after @descOf@ is a declaration it can't describe.
+    UnsupportedDeclaration UnsupportedDeclaration
   | -- | No clause of a macro matches a use.
     NoMatchingMacroClause NoMatchingMacroClause
   | -- | A qualified name in a binding position or a name expression.
@@ -717,6 +735,77 @@ data Answer = One Global | Several Alternatives
 -- | What GHC made of a name.
 data GhcAnswer = GhcFound Answer | GhcNotInScope
 
+-- The type named after descOf. All four are at the type name, at a use
+-- or in a clause of the module.
+
+-- | The name after descOf is not a type in scope. At the name.
+data UnknownType = MkUnknownType
+  { at :: SrcSpan,
+    name :: RdrName,
+    reason :: UnknownTypeReason
+  }
+
+-- | Why the type is not in scope.
+data UnknownTypeReason
+  = -- | Not declared anywhere the plugin sees.
+    NotDeclared
+  | -- | Declared after a top-level splice that the name stands before.
+    DeclaredAfterSplice
+
+-- | The name after descOf refers to two types. At the name.
+data AmbiguousType = MkAmbiguousType
+  { at :: SrcSpan,
+    name :: RdrName,
+    candidates :: Alternatives
+  }
+
+-- | The name after descOf is a type of another module. At the name.
+data NotLocalType = MkNotLocalType
+  { at :: SrcSpan,
+    name :: RdrName,
+    reason :: NotLocalReason
+  }
+
+-- | Why the type is not one of this module.
+newtype NotLocalReason
+  = -- | Imported here, declared in that module.
+    ImportedType Global
+
+-- | The name after descOf is a declaration it can't describe. At the
+-- name, with the declaration's place.
+data UnsupportedDeclaration = MkUnsupportedDeclaration
+  { at :: SrcSpan,
+    name :: RdrName,
+    -- | The declaration.
+    declaredAt :: SrcSpan,
+    feature :: UnsupportedFeature
+  }
+
+-- | What descOf can't describe in a declaration.
+data UnsupportedFeature
+  = HasTypeParameters
+  | DatatypeContext
+  | GadtSyntax
+  | -- | This constructor has existential variables.
+    ExistentialVariables RdrName
+  | -- | This constructor has a context.
+    ConstructorContext RdrName
+  | -- | This constructor is an operator.
+    ConstructorIsOperator RdrName
+  | -- | Not a @data@ or @newtype@ declaration.
+    NotDataDeclaration DeclarationKind
+
+-- | A declaration that is not a @data@ or @newtype@.
+data DeclarationKind
+  = TypeSynonym
+  | ClassDeclaration
+  | TypeFamily
+  | DataFamily
+  | TypeDataDeclaration
+  | -- | Anything else: an associated type, a constructor of a
+    -- @type data@.
+    OtherDeclaration
+
 -- Expansion
 
 data NoMatchingMacroClause = MkNoMatchingMacroClause
@@ -889,6 +978,10 @@ location d = case d of
   UnknownTag p -> p.at
   AmbiguousTag p -> p.at
   ResolutionMismatch p -> p.at
+  UnknownType p -> p.at
+  AmbiguousType p -> p.at
+  NotLocalType p -> p.at
+  UnsupportedDeclaration p -> p.at
   NoMatchingMacroClause p -> p.expansion.use.at
   ArgumentNotAName p -> p.expansion.use.at
   NamePrefixMismatch p -> p.expansion.use.at
@@ -955,6 +1048,10 @@ level d = case d of
   UnknownTag _ -> Error
   AmbiguousTag _ -> Error
   ResolutionMismatch _ -> Error
+  UnknownType _ -> Error
+  AmbiguousType _ -> Error
+  NotLocalType _ -> Error
+  UnsupportedDeclaration _ -> Error
   NoMatchingMacroClause _ -> Error
   ArgumentNotAName _ -> Error
   NamePrefixMismatch _ -> Error

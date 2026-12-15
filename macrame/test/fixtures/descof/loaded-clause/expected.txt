@@ -1,0 +1,29 @@
+App.hs:29:6: error: [GHC-88464]
+    Variable not in scope:
+      expand :: Macro (DataDesc -> Expr) -> t0 -> [(String, Int)]
+
+App.hs:29:22: error: [GHC-88464]
+    Variable not in scope: expand :: Macro DataDesc -> t0
+
+==================== Macrame: expansion of Lib ====================
+
+module Lib where
+import Macrame
+user :: Macro DataDesc
+user = Macro
+data User = User {userName :: String}
+==================== Macrame: expansion of App ====================
+
+module App where
+import Lib
+import Macrame
+outline :: Macro (DataDesc -> Expr)
+outline = Macro
+constrs :: Macro ([Constr] -> Expr)
+constrs = Macro
+count :: Macro ([Ty] -> Expr)
+count = Macro
+countFields :: Macro ([Field] -> Expr)
+countFields = Macro
+xs :: [(String, Int)]
+xs = expand outline (expand user)

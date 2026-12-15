@@ -24,7 +24,7 @@ import GHC.Driver.DynFlags (DynFlags (..))
 import GHC.Driver.Plugins (Plugin)
 import GHC.Hs (GhcPs, HsModule (..))
 import GHC.Types.Annotations (mkAnnEnv)
-import GHC.Types.Name.Occurrence (mkDataOcc, mkVarOcc, occNameString)
+import GHC.Types.Name.Occurrence (mkDataOcc, mkTcOcc, mkVarOcc, occNameString)
 import GHC.Types.Name.Reader (RdrName, mkRdrQual, mkRdrUnqual)
 import GHC.Types.SrcLoc (SrcSpan, mkSrcLoc, mkSrcSpan, noLoc)
 import GHC.Unit.Module (Module, mkModule, mkModuleName, stringToUnit)
@@ -127,13 +127,16 @@ tableTests tc =
       [ Ready {definition = d, complete = occNameString d.name /= "pick"}
       | Group {status = Checked d} <- (collect m.hsmodDecls).groups
       ]
-    -- One name inside the first clause of pick, one outside any clause.
+    -- Names inside the first clause of pick, one outside any clause.
+    -- The type name, as after descOf, is not stored.
     resolved =
       [ resolvedAt (spanAt 10 5 10 8) (mkRdrUnqual opt) (Entity lib opt),
+        resolvedAt (spanAt 9 5 9 6) (mkRdrUnqual typeX) (Entity lib typeX),
         resolvedAt (spanAt 10 11 10 17) (mkRdrQual (mkModuleName "L") swap) swapE,
         resolvedAt (spanAt 3 1 3 5) (mkRdrUnqual (mkVarOcc "swap")) swapE
       ]
     opt = mkDataOcc "Opt"
+    typeX = mkTcOcc "X"
     swap = mkVarOcc "swap"
     swapE = Entity lib swap
     expected =

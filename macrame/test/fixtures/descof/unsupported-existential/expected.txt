@@ -1,0 +1,3 @@
+UnsupportedExistential.hs:28:36: error:
+    [Macrame] 'descOf' cannot describe 'T': the constructor 'T' has existential variables
+      UnsupportedExistential.hs:25:1: the declaration of 'T'

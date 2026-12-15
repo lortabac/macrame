@@ -1,0 +1,3 @@
+LimitNodes.hs:28:26: error:
+    [Macrame] Expanding 'outline' handles a term of more than 8 syntax nodes; the limit is set with -fplugin-opt=Macrame:max-nodes=<n>
+      in the expansion of Macrame.descOf, used at LimitNodes.hs:28:26

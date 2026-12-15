@@ -20,6 +20,7 @@ import Macrame.Internal.Load (fetch, importedSort)
 import Macrame.Internal.Resolve (Resolved (..), Segment, resolveAt)
 import Macrame.Internal.Scope (Entity (..), Resolution (..), asValue, entities, resolve)
 import Macrame.Internal.Signature (Macros (..), ReadyMacro (..), Verdict (..))
+import Macrame.Internal.Stub (descOfEntity)
 import Macrame.Internal.Table (Stored (..), StoredMacro (..))
 import Macrame.Internal.Tags (TagContext (..), TagTable (..), recordResolved)
 
@@ -33,6 +34,7 @@ import Macrame.Internal.Tags (TagContext (..), TagTable (..), recordResolved)
 -- An imported name is a macro when the type of its value is a sort,
 -- and then, in this order:
 --
+-- - descOf is a macro: it has no table, it is known by its entity;
 -- - if it reaches the module only through @{-# SOURCE #-}@ imports, it
 --   can't be used: its module may not be compiled yet, so it has no
 --   table to read;
@@ -65,6 +67,7 @@ macroLookup cx ref ms groups held seg (L l r) = do
           v <- importedSort cx ref e
           case v of
             Readable s
+              | e == descOfEntity -> pure (IsMacro e s)
               | throughSourceOnly cx seg (L l (asValue r)) e -> pure ThroughSource
               | otherwise -> do
                   stored <- fetch cx.env ref e.home

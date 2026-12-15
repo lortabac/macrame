@@ -5,13 +5,14 @@ import Control.Exception (throwIO, try)
 import Control.Monad (forM, when)
 import Data.List (isPrefixOf)
 import GHC.Driver.Plugins (Plugin)
+import GHC.Types.Name.Occurrence (mkTcOcc)
 import GHC.Unit.Module (mkModuleName)
 import Macrame (plugin)
 import Macrame.Internal.Load (forgetAll)
 import Spec.Diff (render)
 import Spec.Fixture (Fixture (..), Stages (..), discover, loadFixture)
 import Spec.Golden (Outcome (..), check)
-import Spec.Plugins (definingPlugin, leftoverPlugin, skipping)
+import Spec.Plugins (definingPlugin, leftoverPlugin, removingPlugin, skipping)
 import Spec.Samples (samplesPlugin)
 import Spec.Session
   ( Captured,
@@ -138,6 +139,7 @@ pluginFor name = case name of
   "sorts/suspended-unseen" -> definingPlugin
   "resolve/leftover" -> leftoverPlugin
   "tables/no-plugin" -> skipping (mkModuleName "Lib") plugin
+  "descof/compared-with-ghc" -> removingPlugin (mkTcOcc "Gen")
   _ -> plugin
 
 {- Note [Second pass without code]

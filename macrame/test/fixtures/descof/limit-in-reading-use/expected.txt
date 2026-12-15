@@ -1,0 +1,4 @@
+LimitInReadingUse.hs:35:22: error:
+    [Macrame] Expanding 'outline' takes more than 1 expansions; the limit is set with -fplugin-opt=Macrame:max-expansions=<n>
+      in the expansion of LimitInReadingUse.pair, used at LimitInReadingUse.hs:32:13
+      in the expansion of Macrame.descOf, used at LimitInReadingUse.hs:35:22

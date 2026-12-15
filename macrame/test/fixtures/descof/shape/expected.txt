@@ -1,0 +1,38 @@
+==================== Macrame: expansion of Shapes ====================
+
+module Shapes where
+import Macrame
+data Color = Red | Green | Blue
+data Shape = Circle Double | Rect {width, height :: Double}
+newtype Age = Age Int
+data Void
+outline :: Macro (DataDesc -> Expr)
+outline = Macro
+constrs :: Macro ([Constr] -> Expr)
+constrs = Macro
+count :: Macro ([Ty] -> Expr)
+count = Macro
+countFields :: Macro ([Field] -> Expr)
+countFields = Macro
+labels :: Macro (DataDesc -> Expr)
+labels = Macro
+recLabels :: Macro ([Constr] -> Expr)
+recLabels = Macro
+names :: Macro ([Field] -> Expr)
+names = Macro
+firstFieldType :: Macro (DataDesc -> Ty)
+firstFieldType = Macro
+colors :: [(String, Int)]
+colors = [("Red", 0), ("Green", 0), ("Blue", 0)]
+shapes :: [(String, Int)]
+shapes = [("Circle", 1 + 0), ("Rect", 1 + (1 + 0))]
+ages :: [(String, Int)]
+ages = [("Age", 1 + 0)]
+voids :: [(String, Int)]
+voids = []
+shapeLabels :: [String]
+shapeLabels = ["width", "height"]
+radius :: Double
+radius = 1
+years :: Int
+years = 1

@@ -6,10 +6,11 @@
 -- * pub, whose body expands a macro this module does not export;
 -- * named, a declaration macro;
 -- * counter, a declaration macro with built names;
--- * pair, a type macro.
-module Examples.Lib (swap, allOf, pub, named, counter, pair) where
+-- * pair, a type macro;
+-- * constructorNames, a declaration macro that takes a description.
+module Examples.Lib (swap, allOf, pub, named, counter, pair, constructorNames) where
 
-import Macrame (Con, Decls, Expr, Macro, Str, Ty, Var)
+import Macrame (Con, Constr (..), DataDesc (..), Decls, Expr, Macro, Str, Ty, Var)
 
 -- | The two parts, the other way round.
 swap :: Macro ((Expr, Expr) -> Expr)
@@ -62,3 +63,24 @@ macro counter name =
 pair :: Macro (Ty -> Ty)
 
 macro pair t = [t|(t, t)|]
+
+-- | A list of the constructor names of a type, as strings, named by
+-- the first argument. Use it with @expand descOf T@.
+constructorNames :: Macro (Var -> DataDesc -> Decls)
+
+macro constructorNames f (DataDesc _ cs) =
+  [d|
+    f :: [String]
+    f = expand conNames cs
+    |]
+
+-- | The names of some constructors, as strings.
+conNames :: Macro ([Constr] -> Expr)
+
+macro conNames [] = []
+macro conNames (PosCon c _ : rest) = n : expand conNames rest
+  where
+    n = show c
+macro conNames (RecCon c _ : rest) = n : expand conNames rest
+  where
+    n = show c

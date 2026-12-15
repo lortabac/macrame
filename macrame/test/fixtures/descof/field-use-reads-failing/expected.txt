@@ -1,0 +1,8 @@
+ReadsFailing.hs:17:23: error:
+    [Macrame] No clause of 'area' matches its arguments
+      in the expansion of ReadsFailing.area, used at ReadsFailing.hs:19:13
+      in the expansion of Macrame.descOf, used at ReadsFailing.hs:17:23
+
+ReadsFailing.hs:19:13: error:
+    [Macrame] No clause of 'area' matches its arguments
+      in the expansion of ReadsFailing.area, used at ReadsFailing.hs:19:13

@@ -85,6 +85,10 @@ nameOf d = case d of
   UnknownTag _ -> "UnknownTag"
   AmbiguousTag _ -> "AmbiguousTag"
   ResolutionMismatch _ -> "ResolutionMismatch"
+  UnknownType _ -> "UnknownType"
+  AmbiguousType _ -> "AmbiguousType"
+  NotLocalType _ -> "NotLocalType"
+  UnsupportedDeclaration _ -> "UnsupportedDeclaration"
   NoMatchingMacroClause _ -> "NoMatchingMacroClause"
   ArgumentNotAName _ -> "ArgumentNotAName"
   NamePrefixMismatch _ -> "NamePrefixMismatch"
@@ -640,9 +644,50 @@ builders =
                 },
             macro = glob "Lib" "build",
             limit = TooManyExpansions 50
+          },
+    -- The type named after descOf
+    \h -> UnknownType MkUnknownType {at = h, name = tc "User", reason = NotDeclared},
+    \h ->
+      UnknownType MkUnknownType {at = h, name = tc "User", reason = DeclaredAfterSplice},
+    \h ->
+      AmbiguousType
+        MkAmbiguousType
+          { at = h,
+            name = tc "User",
+            candidates = Alternatives (globTc "A" "User") (globTc "B" "User" :| [])
+          },
+    \h ->
+      NotLocalType
+        MkNotLocalType
+          { at = h,
+            name = tc "User",
+            reason = ImportedType (globTc "Lib" "User")
           }
   ]
+    ++ map
+      unsupported
+      [ HasTypeParameters,
+        DatatypeContext,
+        GadtSyntax,
+        ExistentialVariables (con "Ex"),
+        ConstructorContext (con "Cx"),
+        ConstructorIsOperator (con ":+"),
+        NotDataDeclaration TypeSynonym,
+        NotDataDeclaration ClassDeclaration,
+        NotDataDeclaration TypeFamily,
+        NotDataDeclaration DataFamily,
+        NotDataDeclaration TypeDataDeclaration,
+        NotDataDeclaration OtherDeclaration
+      ]
   where
+    unsupported f h =
+      UnsupportedDeclaration
+        MkUnsupportedDeclaration
+          { at = h,
+            name = tc "T",
+            declaredAt = loc "Shapes.hs" 5 1,
+            feature = f
+          }
     malformedEach h p = MalformedEach MkMalformedEach {at = h, problem = p}
     reserved h u = ReservedName MkReservedName {at = h, use = u}
     shape h p = MalformedShape MkMalformedShape {at = h, shape = tc "Person", problem = p}
@@ -732,6 +777,9 @@ tc = mkRdrUnqual . mkTcOcc
 
 glob :: String -> String -> Global
 glob m n = Global {home = mkModuleName m, name = mkVarOcc n}
+
+globTc :: String -> String -> Global
+globTc m n = Global {home = mkModuleName m, name = mkTcOcc n}
 
 globCon :: String -> String -> Global
 globCon m n = Global {home = mkModuleName m, name = mkDataOcc n}

@@ -1,0 +1,13 @@
+==================== Macrame: expansion of FieldUse ====================
+
+module FieldUse where
+import Macrame
+firstFieldType :: Macro (DataDesc -> Ty)
+firstFieldType = Macro
+pair :: Macro (Ty -> Ty)
+pair = Macro
+data T = T ((Int, Int))
+one :: (Int, Int)
+one = (1, 2)
+two :: (Int, Int)
+two = (3, 4)

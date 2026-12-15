@@ -1,0 +1,23 @@
+NotKept.hs:26:1: warning: [GHC-40910] [-Wunused-top-binds]
+    Defined but not used: type constructor or class ‘Hidden’
+
+NotKept.hs:26:15: warning: [GHC-40910] [-Wunused-top-binds]
+    Defined but not used: data constructor ‘Hidden’
+
+==================== Macrame: expansion of NotKept ====================
+
+module NotKept (
+        names, outline, constrs, count, countFields
+    ) where
+import Macrame
+outline :: Macro (DataDesc -> Expr)
+outline = Macro
+constrs :: Macro ([Constr] -> Expr)
+constrs = Macro
+count :: Macro ([Ty] -> Expr)
+count = Macro
+countFields :: Macro ([Field] -> Expr)
+countFields = Macro
+data Hidden = Hidden
+names :: [(String, Int)]
+names = [("Hidden", 0)]

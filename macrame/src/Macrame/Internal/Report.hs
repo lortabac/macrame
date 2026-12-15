@@ -39,7 +39,7 @@ import GHC.Types.Error
     noHints,
     unionMessages,
   )
-import GHC.Types.Name.Reader (RdrName)
+import GHC.Types.Name.Reader (RdrName, rdrNameOcc)
 import GHC.Types.SrcLoc
   ( SrcSpan (..),
     leftmost_smallest,
@@ -463,6 +463,46 @@ message d = case d of
         [ nest 4 $
             text "Some of these come from a Template Haskell splice or an expansion."
         ]
+  UnknownType p -> case p.reason of
+    NotDeclared ->
+      line $
+        q p.name
+          <+> text "is not a type in scope;"
+          <+> descOf
+          <+> text "needs the name of a data type declared in this module"
+    DeclaredAfterSplice ->
+      lines'
+        (q p.name <+> text "is not a type in scope here")
+        [ nest 4 $
+            text "A name written before a Template Haskell splice cannot see"
+              <+> q p.name
+              <> text ", which is declared after it."
+        ]
+  AmbiguousType p ->
+    line $
+      text "The type name"
+        <+> q p.name
+        <+> text "is ambiguous: it could be"
+        <+> alternatives p.candidates
+  NotLocalType p -> line $ case p.reason of
+    ImportedType g ->
+      q p.name
+        <+> text "refers to"
+        <+> global g
+        <> text ", declared in another module;"
+        <+> descOf
+        <+> text "can only describe a data type declared in this module"
+  UnsupportedDeclaration p ->
+    lines'
+      ( descOf
+          <+> text "cannot describe"
+          <+> q p.name
+          <> colon
+          <+> unsupportedFeature p.feature
+      )
+      ( positionLines
+          [(p.declaredAt, text "the declaration of" <+> q (rdrNameOcc p.name))]
+      )
   NoMatchingMacroClause p ->
     expanded p.expansion $
       text "No clause of" <+> quoted (ppr p.macro.name) <+> text "matches its arguments"
@@ -622,6 +662,28 @@ optionError e = case e of
       <+> text (show (maxBound :: Int))
 
 -- Pieces of sentences
+
+-- | The name of the built-in macro, quoted.
+descOf :: SDoc
+descOf = text "'descOf'"
+
+-- | What descOf can't describe in a declaration.
+unsupportedFeature :: UnsupportedFeature -> SDoc
+unsupportedFeature f = case f of
+  HasTypeParameters -> text "it has type parameters"
+  DatatypeContext -> text "it has a datatype context"
+  GadtSyntax -> text "it is declared in GADT syntax"
+  ExistentialVariables c ->
+    text "the constructor" <+> q c <+> text "has existential variables"
+  ConstructorContext c -> text "the constructor" <+> q c <+> text "has a context"
+  ConstructorIsOperator c -> text "the constructor" <+> q c <+> text "is an operator"
+  NotDataDeclaration k -> text $ case k of
+    TypeSynonym -> "it is a type synonym"
+    ClassDeclaration -> "it is a class"
+    TypeFamily -> "it is a type family"
+    DataFamily -> "it is a data family"
+    TypeDataDeclaration -> "it is a type data declaration"
+    OtherDeclaration -> "it is not a data or newtype declaration"
 
 -- | What the plugin made of a name, after "The plugin".
 pluginAnswer :: RdrName -> Answer -> SDoc

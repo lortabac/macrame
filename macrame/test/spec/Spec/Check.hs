@@ -24,18 +24,27 @@ import GHC.Types.Name.Occurrence
     occNameString,
   )
 import GHC.Types.Name.Reader (RdrName (..), mkRdrUnqual, rdrNameOcc)
-import GHC.Types.SrcLoc (SrcSpan (..), srcSpanStartCol, unLoc)
+import GHC.Types.SrcLoc (SrcSpan (..), noSrcSpan, srcSpanStartCol, unLoc)
+import GHC.Unit.Module (moduleName, moduleNameString)
 import GHC.Utils.Outputable (defaultSDocContext, showSDocOneLine, text)
 import Macrame.Internal.Check
   ( Env (..),
     MacroLookup (..),
+    TypeLookup (..),
     UsePlace (..),
     checkBody,
     checkTerm,
     checkUse,
   )
 import Macrame.Internal.Clause (Body (..), snippet, wholeBodyQuotation)
-import Macrame.Internal.Diagnostic (Argument (..), Diagnostic, Place (..), Shown (..))
+import Macrame.Internal.Diagnostic
+  ( Argument (..),
+    Diagnostic,
+    Place (..),
+    Shown (..),
+    UnknownTypeReason (..),
+    UnsupportedFeature (..),
+  )
 import Macrame.Internal.Pattern (Lookups (..))
 import Macrame.Internal.Reader (Got (..), readBodyDecls, readBodyExpr, readBodyType)
 import Macrame.Internal.Report (message)
@@ -48,10 +57,30 @@ import Macrame.Internal.Sort
     Sort (..),
     SortVariable (..),
   )
-import Macrame.Internal.Term (Sorted (..), Term, WrittenAs (..), pprTerm)
+import Macrame.Internal.Stub (descOfEntity)
+import Macrame.Internal.Term
+  ( Identifier (..),
+    Node (Ident, Use),
+    Sorted (..),
+    Term (..),
+    Use (..),
+    WrittenAs (..),
+    pprTerm,
+  )
 import Spec.Body (firstRhs)
 import Spec.Parse (parseModuleText)
-import Spec.Pattern (conS, desc, expr, field, listOf, lookups, strS, tyS, varS)
+import Spec.Pattern
+  ( conS,
+    dataDescS,
+    desc,
+    expr,
+    field,
+    listOf,
+    lookups,
+    strS,
+    tyS,
+    varS,
+  )
 import Spec.Session (Toolchain)
 import Spec.Term (baseExtensions, moduleNamed, tags, testModule)
 import Spec.Test (Test (..), Verdict (..))
@@ -111,7 +140,9 @@ macros =
     ("hof", macroOf [Macro (macroOf [Macro (macroOf [varS] sortB)] sortC)] expr),
     ("dd", decls [Macro (decls [varS])]),
     ("forEach", decls [sortA, Macro (decls [sortA])]),
-    ("withEndo", macroOf [Macro (macroOf [sortA] sortA)] expr)
+    ("withEndo", macroOf [Macro (macroOf [sortA] sortA)] expr),
+    ("outline", macroOf [dataDescS] expr),
+    ("conC", macroOf [] conS)
   ]
 
 -- | Look a macro name up by its spelling.
@@ -123,9 +154,23 @@ macroLookup n = Identity $ case occNameString (rdrNameOcc (unLoc n)) of
   "skipped" -> MacroSkipped
   "sourced" -> ThroughSource
   "tableless" -> NoTableIn (moduleNamed "Lib")
+  "descOf" -> IsMacro descOfEntity (macroOf [conS] dataDescS)
   s -> maybe MacroNotInScope (IsMacro (Entity testModule (mkVarOcc s))) (lookup s macros)
   where
     other m = Entity (moduleNamed m) (mkVarOcc "swap")
+
+-- | Look up the type named after descOf.
+typeLookup :: LocatedN RdrName -> Identity TypeLookup
+typeLookup n = Identity $ case occNameString (rdrNameOcc (unLoc n)) of
+  "Missing" -> TypeNotFound NotDeclared
+  "Late" -> TypeNotFound DeclaredAfterSplice
+  "Amb" -> TypeAmbiguous (other "A") (other "B" :| [])
+  "Ext" -> TypeNotLocal (other "Lib")
+  "Param" -> TypeUnsupported noSrcSpan HasTypeParameters
+  "Later" -> TypeDeferred
+  s -> IsLocalType (Entity testModule (mkTcOcc s))
+  where
+    other m = Entity (moduleNamed m) (mkTcOcc "T")
 
 -- Reading
 
@@ -168,6 +213,7 @@ readTextWith tc vs ps s = do
         Env
           { lookups,
             macro = macroLookup,
+            typeName = typeLookup,
             variables,
             placeholders = Set.fromList [LexicalFastString (fsLit p) | p <- ps],
             shown = \sp d -> Shown (text (snippet (Just src) sp d))
@@ -285,6 +331,7 @@ checkTests tc =
     ++ rigidTests tc
     ++ lookupTests tc
     ++ placeholderTests tc
+    ++ descOfTests tc
     ++ [respelling]
 
 structureTests :: Toolchain -> [Test]
@@ -1058,8 +1105,71 @@ lookupTests tc =
     looksUp tc [] "expand useMacro f callWith" ["callWith", "f", "useMacro"],
     looksUp tc [] "expand applyPoly (1, 2) swap" ["applyPoly", "swap"],
     looksUp tc [] "expand applyTo 1 f" ["applyTo", "f"],
-    looksUp tc [("k", Macro (macroOf [expr] expr))] "expand k 1" []
+    looksUp tc [("k", Macro (macroOf [expr] expr))] "expand k 1" [],
+    -- The type after descOf is looked up only when it is written there.
+    looksUp
+      tc
+      []
+      "expand outline (expand descOf User)"
+      ["descOf", "outline", "type User"],
+    looksUp
+      tc
+      []
+      "expand outline (expand descOf (expand conC))"
+      ["conC", "descOf", "outline"],
+    looksUp tc [("t", conS)] "expand outline (expand descOf t)" ["descOf", "outline"]
   ]
+
+-- | The name after descOf.
+descOfTests :: Toolchain -> [Test]
+descOfTests tc =
+  [ typeNamed "expand descOf User" "ok expand descOf User -> Test.User",
+    typeNamed "expand descOf M.User" "ok expand descOf M.User -> Test.User",
+    typeNamed "expand descOf (User :@ Opt)" "ok expand descOf (User :@ Opt) -> Test.User",
+    typeNamed "expand descOf Later" "ok expand descOf Later, no referent",
+    typeNamedWith tc [("t", conS)] "expand descOf t" "ok expand descOf <t>, no referent",
+    typeNamed
+      "expand descOf Missing"
+      "'Missing' is not a type in scope; 'descOf' needs the name of a data type declared in this module",
+    typeNamed
+      "expand descOf Late"
+      "'Late' is not a type in scope here A name written before a Template Haskell splice cannot see 'Late', which is declared after it.",
+    typeNamed "expand descOf Amb" "The type name 'Amb' is ambiguous: it could be A.T or B.T",
+    typeNamed
+      "expand descOf Ext"
+      "'Ext' refers to Lib.T, declared in another module; 'descOf' can only describe a data type declared in this module",
+    typeNamed
+      "expand descOf Param"
+      "'descOf' cannot describe 'Param': it has type parameters <no location info>: the declaration of 'Param'",
+    typeNamed
+      "expand descOf swap"
+      (mismatchIn "in the first argument of 'descOf'" "Con" "'swap', a lowercase name"),
+    typeNamed "expand descOf" "'descOf' takes 1 argument, but is given 0"
+  ]
+  where
+    typeNamed = typeNamedWith tc []
+
+-- | Check a use of descOf at its result sort, and show the referent of
+-- its argument.
+typeNamedWith :: Toolchain -> Vars -> String -> String -> Test
+typeNamedWith tc vs src want = Test ("check: descOf, " ++ src) $ do
+  r <- readText tc vs (ex src)
+  pure $ case r of
+    Left e -> FailedWith e
+    Right (env, t) ->
+      let got = case runIdentity (checkTerm env AsExpression InTerm dataDescS t) of
+            Signature.Readable x -> outcome id (Signature.Readable x) ++ referentOf x
+            v -> outcome id v
+       in if got == want then Passed else FailedWith ("got " ++ show got)
+  where
+    referentOf x = case x.node of
+      Use u | [a] <- u.arguments -> case a.node of
+        Ident i -> case i.referent of
+          Just e ->
+            " -> " ++ moduleNameString (moduleName e.home) ++ "." ++ occNameString e.occ
+          Nothing -> ", no referent"
+        _ -> ", no referent"
+      _ -> ", not a use"
 
 -- | Check a use, and compare the names it looks up, sorted.
 looksUp :: Toolchain -> Vars -> String -> [String] -> Test
@@ -1077,6 +1187,7 @@ looksUp tc vs src want = Test ("check: names looked up by " ++ src) $ do
                       shape = \n e -> none (env.lookups.shape n e)
                     },
                 macro = \n -> ([spelling n], runIdentity (macroLookup n)),
+                typeName = \n -> (["type " ++ spelling n], runIdentity (typeLookup n)),
                 variables = env.variables,
                 placeholders = env.placeholders,
                 shown = env.shown

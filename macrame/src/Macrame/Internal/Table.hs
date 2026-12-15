@@ -51,7 +51,7 @@ import GHC.Exts qualified as Exts
 import GHC.LanguageExtensions (Extension)
 import GHC.Serialized (deserializeWithData, serializeWithData, toSerialized)
 import GHC.Types.Annotations (AnnEnv, AnnTarget (..), Annotation (..), findAnns)
-import GHC.Types.Name.Occurrence (isDataOcc, occNameString)
+import GHC.Types.Name.Occurrence (isDataOcc, isTcOcc, occNameString)
 import GHC.Types.Name.Reader (RdrName (..), rdrNameOcc)
 import GHC.Types.SrcLoc
   ( SrcSpan (..),
@@ -178,7 +178,11 @@ tableOf extensions source ready resolved =
                   [ storedName r'.name e
                   | r' <- resolved,
                     Found e <- [r'.found],
-                    r'.at `isSubspanOf` eq.at
+                    r'.at `isSubspanOf` eq.at,
+                    -- A type name, after descOf, is never looked up
+                    -- again: a name written in another module can't be
+                    -- a type of the using one.
+                    not (isTcOcc (rdrNameOcc r'.name))
                   ]
             }
       UnhelpfulSpan _ -> Nothing

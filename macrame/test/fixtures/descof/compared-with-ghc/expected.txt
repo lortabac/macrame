@@ -1,0 +1,19 @@
+ComparedWithGhc.hs:30:38: error:
+    [Macrame] The plugin resolved 'Gen' to ComparedWithGhc.Gen, but GHC finds it not in scope
+        This is a bug in Macrame; please report it.
+
+==================== Macrame: expansion of ComparedWithGhc ====================
+
+module ComparedWithGhc where
+import Macrame
+outline :: Macro (DataDesc -> Expr)
+outline = Macro
+constrs :: Macro ([Constr] -> Expr)
+constrs = Macro
+count :: Macro ([Ty] -> Expr)
+count = Macro
+countFields :: Macro ([Field] -> Expr)
+countFields = Macro
+data Gen = Gen
+gens :: [(String, Int)]
+gens = [("Gen", 0)]

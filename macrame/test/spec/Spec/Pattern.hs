@@ -23,6 +23,7 @@ module Spec.Pattern
     sortVariable,
     tagRef,
     shapeDecls,
+    dataDescS,
     lookups,
   )
 where
@@ -86,6 +87,7 @@ import Macrame.Internal.Sort
     Tag (..),
     pprSort,
   )
+import Macrame.Internal.Stub (sortsModule)
 import Macrame.Internal.Term (TagRef (..))
 import Spec.Parse (parseModuleText)
 import Spec.Session (Toolchain)
@@ -164,6 +166,25 @@ shapeDecls =
           tags = [Tag {name = conEntity c, fields = fs} | (c, fs) <- ts]
         }
 
+-- | The shapes of descOf's result, in the module of the sorts.
+sortsDecls :: [ShapeDecl]
+sortsDecls =
+  [ decl "DataDesc" [("DataDesc", [conS, listOf constrS])],
+    decl "Constr" [("PosCon", [conS, listOf tyS]), ("RecCon", [conS, listOf field])]
+  ]
+  where
+    decl n ts =
+      ShapeDecl
+        { name = Entity sortsModule (mkTcOcc n),
+          tags =
+            [Tag {name = Entity sortsModule (mkDataOcc c), fields = fs} | (c, fs) <- ts]
+        }
+    constrS = Shape (Entity sortsModule (mkTcOcc "Constr"))
+
+-- | The sort of descOf's result.
+dataDescS :: Sort
+dataDescS = Shape (Entity sortsModule (mkTcOcc "DataDesc"))
+
 -- | The type of each tag the tests know.
 tagTypes :: [(String, String)]
 tagTypes = [(toString' t.name, toString' d.name) | d <- shapeDecls, t <- d.tags]
@@ -198,6 +219,9 @@ lookupTag full n = Identity $ case tagName n of
   Just "P" -> TagRejected TagPatternSynonym
   Just "DI" -> TagRejected TagFamilyInstance
   Just s | Just t <- lookup s tagTypes -> IsTag (conEntity s) (typeEntity t)
+  Just s
+    | d : _ <- [d | d <- sortsDecls, any (\t -> occNameString t.name.occ == s) d.tags] ->
+        IsTag (Entity sortsModule (mkDataOcc s)) d.name
   _ -> TagRejected TagNotFound
   where
     maybeType = Entity (moduleNamed "GHC.Maybe") (mkTcOcc "Maybe")
@@ -207,7 +231,7 @@ lookupShape :: LocatedN RdrName -> Entity -> Identity (Verdict ShapeDecl)
 lookupShape n e
   | occNameString e.occ == "Blocked" =
       pure (Blocked (Blocker {at = Just (getLocA n), reason = notInScope} :| []))
-  | otherwise = pure $ case [d | d <- shapeDecls, d.name == e] of
+  | otherwise = pure $ case [d | d <- shapeDecls ++ sortsDecls, d.name == e] of
       d : _ -> Readable d
       [] -> Unreadable (unknownShape :| [])
   where

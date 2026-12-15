@@ -1,0 +1,3 @@
+FieldUseFails.hs:33:13: error:
+    [Macrame] No clause of 'area' matches its arguments
+      in the expansion of FieldUseFails.area, used at FieldUseFails.hs:33:13

@@ -162,6 +162,7 @@ import Macrame.Internal.Stub (sortsModule, stub)
 import Spec.Body (bodyTests)
 import Spec.Check (checkTests)
 import Spec.Coverage (coverageTests)
+import Spec.Describe (describeTests)
 import Spec.Diff (DiffLine (..), diff, render)
 import Spec.Expand (expandTests)
 import Spec.Fixture (Fixture (..), loadFixture)
@@ -284,6 +285,7 @@ unitTests tc root buildRoot =
     ++ checkTests tc
     ++ suspendTests tc
     ++ expandTests tc
+    ++ describeTests tc
     ++ namesTests tc
     ++ regroupTests tc
     ++ tableTests tc
@@ -487,6 +489,10 @@ expectedLevel d = case d of
   UnknownTag _ -> "error"
   AmbiguousTag _ -> "error"
   ResolutionMismatch _ -> "error"
+  UnknownType _ -> "error"
+  AmbiguousType _ -> "error"
+  NotLocalType _ -> "error"
+  UnsupportedDeclaration _ -> "error"
   NoMatchingMacroClause _ -> "error"
   ArgumentNotAName _ -> "error"
   NamePrefixMismatch _ -> "error"
@@ -528,6 +534,10 @@ allNames =
     "UnknownTag",
     "AmbiguousTag",
     "ResolutionMismatch",
+    "UnknownType",
+    "AmbiguousType",
+    "NotLocalType",
+    "UnsupportedDeclaration",
     "NoMatchingMacroClause",
     "ArgumentNotAName",
     "NamePrefixMismatch",

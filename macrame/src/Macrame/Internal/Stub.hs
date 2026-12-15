@@ -7,6 +7,7 @@ module Macrame.Internal.Stub
     stub,
     macroConstructor,
     sortsModule,
+    descOfEntity,
   )
 where
 
@@ -14,11 +15,12 @@ import Data.Proxy (Proxy (..))
 import Data.Typeable (tyConModule, tyConPackage, typeRep, typeRepTyCon)
 import GHC.Hs (GhcPs, HsDecl (..), HsExpr (..), LHsDecl, noExtField)
 import GHC.Parser.Annotation (LocatedN, noAnnSrcSpan)
-import GHC.Types.Name.Occurrence (mkDataOcc)
+import GHC.Types.Name.Occurrence (mkDataOcc, mkVarOcc)
 import GHC.Types.Name.Reader (RdrName (..))
 import GHC.Types.SrcLoc (GenLocated (..), SrcSpan)
-import GHC.Unit.Module (Module, mkModule, mkModuleName, stringToUnit)
+import GHC.Unit.Module (Module, mkModule, mkModuleName, moduleUnit, stringToUnit)
 import Macrame.Internal.Compat (mkStubBind)
+import Macrame.Internal.Scope (Entity (..))
 import Macrame.Internal.Sorts qualified as Sorts
 
 {- Note [Stubs]
@@ -43,6 +45,10 @@ constructor.
 
 The unit and module come from Typeable, so they are the ones of the
 macrame library the plugin was built with.
+
+descOf = Macro, in module Macrame, is a stub written by hand in the
+library. It has no clauses and no table: the plugin knows it by its
+entity, and reads a declaration in place of a clause.
 -}
 
 -- | The data constructor 'Sorts.Macro', as an original name. See
@@ -65,3 +71,12 @@ stub name sig =
   L (noAnnSrcSpan sig) (ValD noExtField (mkStubBind name body))
   where
     body = L (noAnnSrcSpan sig) (HsVar noExtField (L (noAnnSrcSpan sig) macroConstructor))
+
+-- | The macro @descOf@ of module "Macrame", in the macrame library the
+-- plugin was built with. See Note [Stubs].
+descOfEntity :: Entity
+descOfEntity =
+  Entity
+    { home = mkModule (moduleUnit sortsModule) (mkModuleName "Macrame"),
+      occ = mkVarOcc "descOf"
+    }

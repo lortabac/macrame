@@ -27,6 +27,8 @@ library
     Macrame.Internal.Compat
     Macrame.Internal.Coverage
     Macrame.Internal.Declared
+    Macrame.Internal.Describe
+    Macrame.Internal.Description
     Macrame.Internal.Diagnostic
     Macrame.Internal.Expand
     Macrame.Internal.Heads
@@ -71,6 +73,7 @@ test-suite spec
     Spec.Body
     Spec.Check
     Spec.Coverage
+    Spec.Describe
     Spec.Diff
     Spec.Expand
     Spec.Fixture

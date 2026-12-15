@@ -438,12 +438,12 @@ declaredFromSyntax here res standalone d = case d of
         not (null tvs) || hasConstraints cx
       _ -> False
     isRecord f = case f of
-      RecordFields -> True
+      RecordFields _ -> True
       _ -> False
     conFields f = case f of
       Positional xs -> xs
       Infix a b -> [a, b]
-      RecordFields -> []
+      RecordFields _ -> []
     conOcc :: ConDecl GhcPs -> OccName
     conOcc c = case c of
       ConDeclH98 {con_name = n} -> rdrNameOcc (unLoc n)
