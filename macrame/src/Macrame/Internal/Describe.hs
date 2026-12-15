@@ -5,6 +5,8 @@
 module Macrame.Internal.Describe
   ( -- * The type name
     typeLookup,
+    resolveType,
+    typeArriving,
 
     -- * Descriptions
     describeModule,
@@ -46,7 +48,7 @@ import GHC.Types.Name.Reader (RdrName (..), rdrNameOcc)
 import GHC.Types.SrcLoc (GenLocated (..), RealSrcSpan, SrcSpan (..), unLoc)
 import GHC.Unit.Module (Module)
 import Language.Haskell.Syntax.Decls (DataDefnCons (..), isTypeDataDefnCons)
-import Macrame.Internal.Check (TypeLookup (..))
+import Macrame.Internal.Check (TypeLookup (..), TypeResolution (..), TypeVerdict (..))
 import Macrame.Internal.Compat
   ( ConField (..),
     ConFields (..),
@@ -87,11 +89,14 @@ a, b :: Int is two fields. C {} is a PosCon with no fields.
 
 1. Check: the name after descOf is resolved as a type in its segment
    and the declaration is looked at. Errors go at the name, before
-   expansion. The answer is compared with GHC later.
-2. After the checks, if the module names descOf, every declaration
-   descOf accepts is read into a [Constr] term. All of them, since a
-   name can also arrive during expansion. A field type that doesn't
-   read (a bad :@ chain) is kept as errors, reported once when read.
+   expansion. The answer is compared with GHC later. A name that
+   arrives during expansion is resolved then: see Note [Expansion] in
+   "Macrame.Internal.Expand".
+2. After the checks, if the module, or a body it loads, names descOf,
+   every declaration descOf accepts is read into a [Constr] term. All
+   of them, since a name can also arrive during expansion. A field type
+   that doesn't read (a bad :@ chain) is kept as errors, reported once
+   when read.
 
 A use in a field type is an outermost use on its own. Its checked term
 goes in the description as it is. An unchecked one (of a suspended
@@ -108,22 +113,34 @@ The term is instantiated at the type name, with no bindings.
 -- segment, and check that it names a declaration descOf accepts. The
 -- answer goes to the table, to compare with GHC.
 typeLookup :: TagContext -> IORef TagTable -> Segment -> LocatedN RdrName -> IO TypeLookup
-typeLookup cx ref seg (L l r) = do
-  -- An argument written in an expression is parsed as a constructor.
-  let n = L l (asType r)
-      resolved = resolveAt cx.scopes seg n
-  recordResolved ref resolved
-  pure $ case resolved.found of
-    NotInScope
-      | Found e <- resolve (NonEmpty.last cx.scopes) (unLoc n),
-        e.home == cx.here ->
-          TypeNotFound DeclaredAfterSplice
-      | otherwise -> TypeNotFound NotDeclared
-    Ambiguous e es -> TypeAmbiguous e es
-    Found e
-      | e.home /= cx.here -> TypeNotLocal e
-      | otherwise -> localType e
+typeLookup cx ref seg n = do
+  let r = resolveType cx seg n
+  recordResolved ref r.resolved
+  pure (TypeNamed r.verdict)
+
+-- | Resolve a type name that arrives during expansion, in the segment
+-- of its span. A built name is at its outermost use.
+typeArriving :: TagContext -> LocatedN RdrName -> TypeResolution
+typeArriving cx n = resolveType cx (segmentOf cx.splices (getLocA n)) n
+
+-- | Resolve the name after descOf as a type, in the scope of a segment,
+-- and say what it names. Pure: expansion calls it too.
+resolveType :: TagContext -> Segment -> LocatedN RdrName -> TypeResolution
+resolveType cx seg (L l r) = TypeResolution {verdict, resolved}
   where
+    -- An argument written in an expression is parsed as a constructor.
+    n = L l (asType r)
+    resolved = resolveAt cx.scopes seg n
+    verdict = case resolved.found of
+      NotInScope
+        | Found e <- resolve (NonEmpty.last cx.scopes) (unLoc n),
+          e.home == cx.here ->
+            TypeNotFound DeclaredAfterSplice
+        | otherwise -> TypeNotFound NotDeclared
+      Ambiguous e es -> TypeAmbiguous e es
+      Found e
+        | e.home /= cx.here -> TypeNotLocal e
+        | otherwise -> localType e
     at = getLocA (L l r)
     localType e = case declarationOf cx.decls e.occ of
       Just (s, d) -> case accepted d of

@@ -21,6 +21,7 @@ module Macrame.Internal.Expand
 
     -- | Exported for the unit tests.
     Outcome (..),
+    Expanded (..),
     expandUse,
     normalise,
   )
@@ -40,13 +41,14 @@ import Data.Type.Equality ((:~:) (..))
 import Data.Typeable (eqT)
 import GHC.Data.FastString (LexicalFastString (..))
 import GHC.Hs (GhcPs, LHsDecl, LHsExpr, LHsType)
-import GHC.Parser.Annotation (getLocA)
-import GHC.Types.Name.Occurrence (OccName, occNameFS)
+import GHC.Parser.Annotation (LocatedN, getLocA, noAnnSrcSpan)
+import GHC.Types.Name.Occurrence (OccName, isTcOcc, occNameFS)
 import GHC.Types.Name.Reader (RdrName (..), rdrNameOcc)
-import GHC.Types.SrcLoc (RealSrcSpan, SrcSpan (..), unLoc)
-import GHC.Unit.Module (Module)
+import GHC.Types.SrcLoc (GenLocated (..), RealSrcSpan, SrcSpan (..), unLoc)
+import GHC.Unit.Module (Module, moduleName)
 import GHC.Utils.Outputable (SDoc, ppr, text, (<+>))
 import GHC.Utils.Panic (pprPanic)
+import Macrame.Internal.Check (TypeResolution (..), typeVerdict)
 import Macrame.Internal.Clause (snippet)
 import Macrame.Internal.Description (Constructors (..), Description (..), dataDescTerm)
 import Macrame.Internal.Diagnostic
@@ -60,6 +62,9 @@ import Macrame.Internal.Diagnostic
     MacroExpansionTooDeep (..),
     MacroExpansionTooLarge (..),
     NoMatchingMacroClause (..),
+    NotLocalReason (..),
+    NotLocalType (..),
+    Reported (..),
     SizeLimit (..),
   )
 import Macrame.Internal.Match (Bindings, matchHead)
@@ -67,6 +72,7 @@ import Macrame.Internal.Names (NameBindings, NameFailure (..), buildNames)
 import Macrame.Internal.Options (Options (..))
 import Macrame.Internal.Pattern (Pattern)
 import Macrame.Internal.Regroup (Origin (..), Sourced (..), regroupDecls)
+import Macrame.Internal.Resolve (Resolved)
 import Macrame.Internal.Scope (Entity (..), toGlobal)
 import Macrame.Internal.Sort (Result (..))
 import Macrame.Internal.Stub (descOfEntity)
@@ -185,6 +191,15 @@ it names (see Note [Describing a type] in "Macrame.Internal.Describe"),
 instantiated at the type name, under its own frame. It is checked and
 counted like any use.
 
+- A name written in another module is NotLocalType. It is never
+  looked up.
+- Any other name with no type referent (a variable's term, a built
+  name, a use's result) is resolved under descOf's frame, before the
+  checks, in the segment where it is. A built name, or a clause name
+  passed on, is at the outermost use.
+- Errors carry the chain and quote the descOf use. The answer is kept,
+  to compare with GHC.
+
 Uses in field types of described declarations are expanded first, as
 roots. Then the other uses. Each descOf expands its declaration's
 field uses again, nested on its chain.
@@ -236,7 +251,10 @@ data ExpandEnv = ExpandEnv
     binders :: Set RealSrcSpan,
     limits :: Limits,
     -- | The local declarations descOf can read, by name.
-    descriptions :: Map OccName Description
+    descriptions :: Map OccName Description,
+    -- | Resolve the type named after descOf when the name arrives during
+    -- expansion, in the segment where it is.
+    typeName :: LocatedN RdrName -> TypeResolution
   }
 
 -- | The limits on expansion. See Note [Expansion].
@@ -273,7 +291,12 @@ bindingSpans events =
 -- * Expanding
 
 -- | The declarations with the uses expanded, and the errors found.
-data Rewritten = Rewritten {decls :: [LHsDecl GhcPs], diagnostics :: [Diagnostic]}
+data Rewritten = Rewritten
+  { decls :: [LHsDecl GhcPs],
+    diagnostics :: [Diagnostic],
+    -- | The type names resolved during expansion, to compare with GHC.
+    resolved :: [Resolved]
+  }
 
 -- | Expand the outermost uses given, and put the results in the
 -- declarations. A use that can't be expanded is left alone. The uses
@@ -286,7 +309,8 @@ expandModule env uses ds =
       diagnostics =
         [d | (_, Failed d) <- outcomes]
           -- Once per declaration, however many uses read it.
-          ++ concatMap toList (Map.elems (Map.fromList undescribed))
+          ++ concatMap toList (Map.elems (Map.fromList undescribed)),
+      resolved = concatMap (\(_, x) -> x.resolved) expanded
     }
   where
     fieldSpans =
@@ -296,8 +320,14 @@ expandModule env uses ds =
       UnhelpfulSpan _ -> False
     (fields, others) = partition inField uses
     first = [(s, expandUse env Set.empty s.term) | s <- fields]
-    failed = Set.fromList [r | (s, Failed _) <- first, RealSrcSpan r _ <- [s.term.at]]
-    outcomes = first ++ [(s, expandUse env failed s.term) | s <- others]
+    failed =
+      Set.fromList
+        [ r
+        | (s, Expanded {outcome = Failed _}) <- first,
+          RealSrcSpan r _ <- [s.term.at]
+        ]
+    expanded = first ++ [(s, expandUse env failed s.term) | s <- others]
+    outcomes = [(s, x.outcome) | (s, x) <- expanded]
     undescribed = [(o, d) | (_, BadDeclaration o d) <- outcomes]
     replacements =
       Map.fromList
@@ -367,20 +397,27 @@ data Outcome
     -- declaration and the errors.
     BadDeclaration OccName (NonEmpty Diagnostic)
 
+-- | What a root use gives, and the type names it resolved.
+data Expanded = Expanded {outcome :: Outcome, resolved :: [Resolved]}
+
 -- | Expand a use, as a root. The set has the field uses that failed as
 -- roots. See Note [Expansion].
-expandUse :: ExpandEnv -> Set RealSrcSpan -> Term -> Outcome
+expandUse :: ExpandEnv -> Set RealSrcSpan -> Term -> Expanded
 expandUse env failed t = case t.node of
   Use u -> case u.macro.referent of
     -- Checked uses always have one.
-    Nothing -> Abandoned
-    Just e -> case run (root t) (start (toGlobal e)) Counts {expansions = 0} of
-      (Right x, _) -> Done x
-      (Left Unexpandable, _) -> Abandoned
-      (Left (Stopped d), _) -> Failed d
-      (Left (Undescribed o ds), _) -> BadDeclaration o ds
+    Nothing -> Expanded {outcome = Abandoned, resolved = []}
+    Just e ->
+      let fresh = Progress {expansions = 0, resolved = []}
+          (r, p) = run (root t) (start (toGlobal e)) fresh
+       in Expanded {outcome = outcomeOf r, resolved = reverse p.resolved}
   _ -> pprPanic "Macrame.Internal.Expand.expandUse" (pprTerm t)
   where
+    outcomeOf r = case r of
+      Right x -> Done x
+      Left Unexpandable -> Abandoned
+      Left (Stopped d) -> Failed d
+      Left (Undescribed o ds) -> BadDeclaration o ds
     start g =
       Context
         { env,
@@ -443,11 +480,12 @@ data Active = Active
     sizes :: [Int]
   }
 
--- | What one outermost use has used up.
-data Counts = Counts {expansions :: !Int}
+-- | What one outermost use has done so far: the expansions it caused,
+-- and the type names it resolved, last first.
+data Progress = Progress {expansions :: !Int, resolved :: [Resolved]}
 
--- | Expansion: where it is, what it used up, and a way to stop.
-newtype Expanding a = Expanding (Context -> Counts -> (Either Stop a, Counts))
+-- | Expansion: where it is, what it has done, and a way to stop.
+newtype Expanding a = Expanding (Context -> Progress -> (Either Stop a, Progress))
 
 instance Functor Expanding where
   fmap = liftM
@@ -462,7 +500,7 @@ instance Monad Expanding where
     (Right x, n') -> run (k x) c n'
 
 -- | Run expansion.
-run :: Expanding a -> Context -> Counts -> (Either Stop a, Counts)
+run :: Expanding a -> Context -> Progress -> (Either Stop a, Progress)
 run (Expanding m) = m
 
 -- | Where expansion is.
@@ -476,6 +514,9 @@ local f act = Expanding (run act . f)
 -- | Stop expanding the outermost use.
 stop :: Stop -> Expanding a
 stop s = Expanding (\_ n -> (Left s, n))
+
+-- | How a use is entered: 'nested' or 'atRoot'.
+type Enter = forall a. Active -> Expanding a -> Expanding a
 
 -- | Expand inside a use met in a body: one frame more.
 nested :: Active -> Expanding a -> Expanding a
@@ -531,7 +572,8 @@ checkDepth t = do
   when (c.depth > l) . failAt t $ \e ->
     MacroExpansionTooDeep MkMacroExpansionTooDeep {expansion = e, limit = l}
 
--- | Count one expansion, and stop if there are too many.
+-- | Count one expansion, and stop if there are too many. The record is
+-- built in full: @expansions@ is also a field of 'Limits'.
 countExpansion :: Term -> Expanding ()
 countExpansion t = do
   c <- context
@@ -539,7 +581,13 @@ countExpansion t = do
   let l = c.env.limits.expansions
   if n > l
     then tooLarge t (TooManyExpansions l)
-    else Expanding (\_ _ -> (Right (), Counts {expansions = n}))
+    else Expanding (\_ k -> (Right (), Progress {expansions = n, resolved = k.resolved}))
+
+-- | Keep a type name resolved during expansion. Built in full, as in
+-- 'countExpansion'.
+recordType :: Resolved -> Expanding ()
+recordType r = Expanding $ \_ k ->
+  (Right (), Progress {expansions = k.expansions, resolved = r : k.resolved})
 
 -- | Stop if a term of this size is too big.
 checkNodes :: Term -> Int -> Expanding ()
@@ -570,7 +618,7 @@ argument t = case t.node of
 -- instantiate its body, or read the declaration for descOf. The code
 -- gets the location given. See Note [Expansion].
 apply ::
-  (Active -> Expanding Term -> Expanding Term) ->
+  Enter ->
   SrcSpan ->
   Term ->
   Use ->
@@ -594,33 +642,59 @@ apply enter at t u = do
 -- the type it names, instantiated at the type name. If a field use of
 -- that type failed as a root, the use is left alone with no message:
 -- the field use reported its error. See Note [Expansion].
-describe :: (Active -> Expanding Term -> Expanding Term) -> Term -> Use -> Expanding Term
-describe enter t u = do
-  c <- context
-  case u.arguments of
-    [a]
-      | Ident i <- a.node,
-        Just te <- i.referent ->
-          case Map.lookup te.occ c.env.descriptions of
-            Just (Described cs)
-              | any (`Set.member` c.failedFields) cs.fieldUses -> stop Unexpandable
-              | otherwise ->
-                  entering enter (toGlobal descOfEntity) descOfEntity t u $
-                    inModule (dataDescTerm i.at a <$> instantiate i.at Map.empty cs.term)
-            Just (Undescribable ds) -> stop (Undescribed te.occ ds)
-            -- The check fills the referent only for a declaration that
-            -- is read.
-            Nothing -> pprPanic "Macrame.Internal.Expand.describe" (ppr te.occ)
-    -- Its name arrives during expansion: not done yet.
-    _ -> stop Unexpandable
+describe :: Enter -> Term -> Use -> Expanding Term
+describe enter t u = case u.arguments of
+  [a] | Ident i <- a.node -> do
+    c <- context
+    te <- case i.referent of
+      -- Filled by the check: a type of this module.
+      Just e
+        | i.writtenIn == c.env.here,
+          e.home == c.env.here,
+          isTcOcc e.occ ->
+            pure e
+      _ -> enter (activeOf descG descOfEntity t u) (arriving t i)
+    case Map.lookup te.occ c.env.descriptions of
+      Just (Described cs)
+        | any (`Set.member` c.failedFields) cs.fieldUses -> stop Unexpandable
+        | otherwise ->
+            entering enter descG descOfEntity t u $
+              inModule (dataDescTerm i.at a <$> instantiate i.at Map.empty cs.term)
+      Just (Undescribable ds) -> stop (Undescribed te.occ ds)
+      -- The referent is a type that is read: one this module declares
+      -- and descOf accepts, and the module is described whenever it or
+      -- a body it loads names descOf.
+      Nothing -> pprPanic "Macrame.Internal.Expand.describe" (ppr te.occ)
+  -- A Con term is a name; anything else can't be described.
+  _ -> stop Unexpandable
   where
+    descG = toGlobal descOfEntity
     inModule = local (\x -> x {place = InModule})
+
+-- | The type a name that arrives during expansion names. A name
+-- written in another module is not resolved. Errors at the descOf
+-- use, with the chain.
+arriving :: Term -> Identifier -> Expanding Entity
+arriving t i = do
+  c <- context
+  if i.writtenIn /= c.env.here
+    then failAt t $ \x ->
+      NotLocalType
+        MkNotLocalType
+          { reported = InExpansion x,
+            name = i.name,
+            reason = WrittenElsewhere (moduleName i.writtenIn)
+          }
+    else do
+      let r = c.env.typeName (L (noAnnSrcSpan i.at) i.name)
+      recordType r.resolved
+      either (\k -> failAt t (k . InExpansion)) pure (typeVerdict i.name r.verdict)
 
 -- | Run the expansion of a use, as the macro given: one frame more, the
 -- checks of Note [Expansion], then the use's metadata after the
 -- result's.
 entering ::
-  (Active -> Expanding Term -> Expanding Term) ->
+  Enter ->
   Global ->
   Entity ->
   Term ->
@@ -629,25 +703,28 @@ entering ::
   Expanding Term
 entering enter g e t u body = do
   c <- context
-  let sizes = map size u.arguments
-      here =
-        Active
-          { frame = Frame {macro = g, at = t.at},
-            macro = e,
-            arguments = u.arguments,
-            sizes
-          }
+  let here = activeOf g e t u
       again = any (repeats here) c.active
   enter here $ do
     when again . failAt t $ \x ->
       MacroCycle MkMacroCycle {expansion = x, macro = g}
     checkDepth t
     countExpansion t
-    traverse_ (checkNodes t) sizes
+    traverse_ (checkNodes t) here.sizes
     r <- body
     let r' = r {metadata = r.metadata ++ t.metadata}
     checkNodes t (size r')
     pure r'
+
+-- | A use about to be expanded, as the macro given.
+activeOf :: Global -> Entity -> Term -> Use -> Active
+activeOf g e t u =
+  Active
+    { frame = Frame {macro = g, at = t.at},
+      macro = e,
+      arguments = u.arguments,
+      sizes = map size u.arguments
+    }
 
 -- | Whether a use repeats another: the same macro, identical arguments.
 repeats :: Active -> Active -> Bool

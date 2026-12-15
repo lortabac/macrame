@@ -24,26 +24,37 @@ import GHC.Types.Name.Occurrence
     occNameString,
   )
 import GHC.Types.Name.Reader (RdrName (..), mkRdrUnqual, rdrNameOcc)
-import GHC.Types.SrcLoc (SrcSpan (..), noSrcSpan, srcSpanStartCol, unLoc)
+import GHC.Types.SrcLoc
+  ( SrcSpan (..),
+    mkSrcLoc,
+    mkSrcSpan,
+    noSrcSpan,
+    srcSpanStartCol,
+    unLoc,
+  )
 import GHC.Unit.Module (moduleName, moduleNameString)
 import GHC.Utils.Outputable (defaultSDocContext, showSDocOneLine, text)
 import Macrame.Internal.Check
   ( Env (..),
     MacroLookup (..),
     TypeLookup (..),
+    TypeVerdict (..),
     UsePlace (..),
     checkBody,
     checkTerm,
     checkUse,
+    typeVerdict,
   )
 import Macrame.Internal.Clause (Body (..), snippet, wholeBodyQuotation)
 import Macrame.Internal.Diagnostic
   ( Argument (..),
     Diagnostic,
     Place (..),
+    Reported (..),
     Shown (..),
     UnknownTypeReason (..),
     UnsupportedFeature (..),
+    location,
   )
 import Macrame.Internal.Pattern (Lookups (..))
 import Macrame.Internal.Reader (Got (..), readBodyDecls, readBodyExpr, readBodyType)
@@ -162,13 +173,13 @@ macroLookup n = Identity $ case occNameString (rdrNameOcc (unLoc n)) of
 -- | Look up the type named after descOf.
 typeLookup :: LocatedN RdrName -> Identity TypeLookup
 typeLookup n = Identity $ case occNameString (rdrNameOcc (unLoc n)) of
-  "Missing" -> TypeNotFound NotDeclared
-  "Late" -> TypeNotFound DeclaredAfterSplice
-  "Amb" -> TypeAmbiguous (other "A") (other "B" :| [])
-  "Ext" -> TypeNotLocal (other "Lib")
-  "Param" -> TypeUnsupported noSrcSpan HasTypeParameters
+  "Missing" -> TypeNamed (TypeNotFound NotDeclared)
+  "Late" -> TypeNamed (TypeNotFound DeclaredAfterSplice)
+  "Amb" -> TypeNamed (TypeAmbiguous (other "A") (other "B" :| []))
+  "Ext" -> TypeNamed (TypeNotLocal (other "Lib"))
+  "Param" -> TypeNamed (TypeUnsupported noSrcSpan HasTypeParameters)
   "Later" -> TypeDeferred
-  s -> IsLocalType (Entity testModule (mkTcOcc s))
+  s -> TypeNamed (IsLocalType (Entity testModule (mkTcOcc s)))
   where
     other m = Entity (moduleNamed m) (mkTcOcc "T")
 
@@ -332,6 +343,7 @@ checkTests tc =
     ++ lookupTests tc
     ++ placeholderTests tc
     ++ descOfTests tc
+    ++ verdictTests
     ++ [respelling]
 
 structureTests :: Toolchain -> [Test]
@@ -1215,6 +1227,29 @@ declsIn t v m =
     ++ "' of '"
     ++ m
     ++ "' cannot be Decls"
+
+-- | Each verdict: the type, or an error at the place given.
+verdictTests :: [Test]
+verdictTests =
+  [ Test "check: typeVerdict, a local type" . pure $
+      case typeVerdict name (IsLocalType user) of
+        Right e | e == user -> Passed
+        _ -> FailedWith "not the type",
+    errorAt "not declared" (TypeNotFound NotDeclared),
+    errorAt "after a splice" (TypeNotFound DeclaredAfterSplice),
+    errorAt "ambiguous" (TypeAmbiguous user (user :| [])),
+    errorAt "not local" (TypeNotLocal user),
+    errorAt "unsupported" (TypeUnsupported noSrcSpan HasTypeParameters)
+  ]
+  where
+    name = mkRdrUnqual (mkTcOcc "User")
+    user = Entity testModule (mkTcOcc "User")
+    here = mkSrcSpan (mkSrcLoc (fsLit "Test.hs") 3 5) (mkSrcLoc (fsLit "Test.hs") 3 9)
+    errorAt n v = Test ("check: typeVerdict, " ++ n) . pure $
+      case typeVerdict name v of
+        Left k | location (k (AtName here)) == here -> Passed
+        Left _ -> FailedWith "elsewhere"
+        Right _ -> FailedWith "no error"
 
 -- | A name after expand in a type is looked up as a value.
 respelling :: Test

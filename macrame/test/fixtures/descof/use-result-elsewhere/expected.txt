@@ -1,0 +1,19 @@
+App.hs:11:22: error:
+    [Macrame] 'User' is written in module Lib, so it cannot name a type of this module; 'descOf' can only describe a data type declared in this module
+      in the expansion of Macrame.descOf, used at App.hs:11:22
+
+==================== Macrame: expansion of Lib ====================
+
+module Lib where
+import Macrame
+outline :: Macro (DataDesc -> Expr)
+outline = Macro
+constrs :: Macro ([Constr] -> Expr)
+constrs = Macro
+count :: Macro ([Ty] -> Expr)
+count = Macro
+countFields :: Macro ([Field] -> Expr)
+countFields = Macro
+userCon :: Macro Con
+userCon = Macro
+data User = User

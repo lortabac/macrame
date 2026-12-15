@@ -140,6 +140,8 @@ pluginFor name = case name of
   "resolve/leftover" -> leftoverPlugin
   "tables/no-plugin" -> skipping (mkModuleName "Lib") plugin
   "descof/compared-with-ghc" -> removingPlugin (mkTcOcc "Gen")
+  "descof/compared-with-ghc-variable" -> removingPlugin (mkTcOcc "Gen")
+  "descof/compared-with-ghc-built-name" -> removingPlugin (mkTcOcc "Gen")
   _ -> plugin
 
 {- Note [Second pass without code]

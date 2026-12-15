@@ -1,0 +1,5 @@
+CycleThroughVariable.hs:34:13: error:
+    [Macrame] 'w' is used again with the same arguments while it is being expanded
+      in the expansion of CycleThroughVariable.w, used at CycleThroughVariable.hs:34:13
+      in the expansion of Macrame.descOf, used at CycleThroughVariable.hs:32:36
+      in the expansion of CycleThroughVariable.w, used at CycleThroughVariable.hs:34:13

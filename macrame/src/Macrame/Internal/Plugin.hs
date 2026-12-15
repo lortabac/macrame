@@ -26,6 +26,7 @@ import GHC.Driver.Env (HscEnv (..))
 import GHC.Driver.Main (getHscEnv)
 import GHC.Hs (GhcPs, GhcRn, HsGroup, HsModule (..), HsParsedModule (..))
 import GHC.Iface.Env (lookupNameCache)
+import GHC.Parser.Annotation (LocatedN)
 import GHC.Plugins
   ( CommandLineOption,
     Hsc,
@@ -42,6 +43,7 @@ import GHC.Tc.Types (TcGblEnv (..), TcM)
 import GHC.Tc.Utils.Monad (getTopEnv, updTcRef)
 import GHC.Types.Error (MessageClass (..), isEmptyMessages)
 import GHC.Types.Name.Occurrence (OccName, isDataOcc)
+import GHC.Types.Name.Reader (RdrName)
 import GHC.Types.Name.Set (extendNameSetList)
 import GHC.Types.SrcLoc
   ( GenLocated (..),
@@ -57,6 +59,7 @@ import GHC.Types.SrcLoc
 import GHC.Unit.Module (Module, ModuleName, moduleName)
 import GHC.Utils.Logger (Logger, logMsg)
 import GHC.Utils.Outputable (ppr, text, vcat, (<+>))
+import GHC.Utils.Panic (pprPanic)
 import Macrame.Internal.Bodies
   ( ClauseBody (..),
     MacroBody (..),
@@ -64,6 +67,7 @@ import Macrame.Internal.Bodies
     clauseTable,
     readBodies,
   )
+import Macrame.Internal.Check (TypeResolution)
 import Macrame.Internal.Clause
   ( Collection (..),
     Definition (..),
@@ -73,7 +77,7 @@ import Macrame.Internal.Clause
   )
 import Macrame.Internal.Compat (isHomeModule)
 import Macrame.Internal.Coverage (Coverage (..))
-import Macrame.Internal.Describe (describeModule)
+import Macrame.Internal.Describe (describeModule, typeArriving)
 import Macrame.Internal.Description (Description)
 import Macrame.Internal.Diagnostic
   ( BadPluginOption (..),
@@ -81,7 +85,9 @@ import Macrame.Internal.Diagnostic
     isError,
   )
 import Macrame.Internal.Expand
-  ( ExpandEnv (..),
+  ( Clause (..),
+    Clauses (..),
+    ExpandEnv (..),
     Rewritten (..),
     bindingSpans,
     expandModule,
@@ -245,19 +251,23 @@ macros ms opts result = do
               [ (b.heads.macro.definition.name, map (.body.term) (toList b.bodies))
               | b <- own
               ]
-      -- Tags in field types count for the dependencies, so this comes
-      -- before the next step.
-      let named = map (.term) checked.uses ++ concat (Map.elems ownBodies)
-          involvesDescOf = descOfEntity `elem` concatMap referents named
-      descriptions <-
-        if involvesDescOf
-          then describeModule cx ref (bySpan checked.uses)
-          else pure Map.empty
       -- The types of this module's own reading, before loading: those
       -- of loaded clauses depend on what is cached. See
       -- Note [Table dependencies].
       before <- readIORef ref
       loaded <- load cx ref ms (needsOf ms.ms_mod ownBodies (map (.term) checked.uses))
+      -- Described after loading: a loaded body can name descOf. This
+      -- adds no dependency: a tag in a field type needs the module's own
+      -- (:@), so GHC tracks it.
+      let named =
+            map (.term) checked.uses
+              ++ concat (Map.elems ownBodies)
+              ++ [cl.body | cs <- Map.elems loaded.table, cl <- toList cs.clauses]
+          involvesDescOf = descOfEntity `elem` concatMap referents named
+      descriptions <-
+        if involvesDescOf
+          then describeModule cx ref (bySpan checked.uses)
+          else pure Map.empty
       table <- readIORef ref
       pure . Just $
         Parts
@@ -276,7 +286,8 @@ macros ms opts result = do
             resolved = reverse table.resolved,
             loaded,
             dependsOn = table.tables <> homeTypes env before,
-            descriptions
+            descriptions,
+            typeName = typeArriving cx
           }
     Nothing -> pure Nothing
   let suspended = maybe Set.empty (.suspended) parts
@@ -309,6 +320,7 @@ macros ms opts result = do
           uniqueNames
             ( r.resolved
                 ++ maybe [] (.resolved) parts
+                ++ maybe [] (.resolved) rewritten
                 ++ if opts.resolveAll
                   then resolveAll r.scopes split.splices collection.groups events
                   else []
@@ -327,8 +339,11 @@ macros ms opts result = do
             here = ms.ms_mod,
             binders = bindingSpans events <> maybe mempty (.loaded.binders) parts,
             limits = limitsOf opts,
-            descriptions = maybe Map.empty (.descriptions) parts
+            descriptions = maybe Map.empty (.descriptions) parts,
+            -- Without parts there is no use to expand.
+            typeName = maybe noUses (.typeName) parts
           }
+      noUses n = pprPanic "Macrame.Internal.Plugin.macros" (ppr n)
       local p = clauseTable ms.ms_mod source p.bodies.macros
       source = (\b -> lexemeToString b (len b)) <$> ms.ms_hspp_buf
       uses = maybe [] (.checked.uses) parts
@@ -404,7 +419,9 @@ data Parts = Parts
     -- Note [Table dependencies].
     dependsOn :: Set Module,
     -- | The local declarations descOf can read.
-    descriptions :: Map OccName Description
+    descriptions :: Map OccName Description,
+    -- | Resolve a type name that arrives during expansion.
+    typeName :: LocatedN RdrName -> TypeResolution
   }
 
 {- Note [Kept names]

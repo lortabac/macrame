@@ -1,0 +1,26 @@
+==================== Macrame: expansion of Lib ====================
+
+module Lib where
+import Macrame
+data RecordDesc = Record Con [Field]
+asRecord :: Macro (DataDesc -> RecordDesc)
+asRecord = Macro
+names :: Macro ([Field] -> Expr)
+names = Macro
+count :: Macro ([Field] -> Expr)
+count = Macro
+fieldNames :: Macro (Var -> RecordDesc -> Decls)
+fieldNames = Macro
+fieldCount :: Macro (Var -> RecordDesc -> Decls)
+fieldCount = Macro
+jsonFor :: Macro (Con -> Decls)
+jsonFor = Macro
+==================== Macrame: expansion of App ====================
+
+module App where
+import Lib
+data User = User {userName :: String, userAge :: Int}
+userFieldNames :: [String]
+userFieldNames = ["userName", "userAge"]
+userFieldCount :: Int
+userFieldCount = (1 + (1 + 0))

@@ -606,3 +606,41 @@ Empty.hs:157:1: error:
 Empty.hs:158:1: error:
     [Macrame] 'descOf' cannot describe 'T': it is not a data or newtype declaration
       Shapes.hs:5:1: the declaration of 'T'
+
+Empty.hs:159:1: error:
+    [Macrame] 'User' is not a type in scope; 'descOf' needs the name of a data type declared in this module
+        expand descOf T  (Lib.hs:6:32)
+      in the expansion of Macrame.descOf, used at Lib.hs:6:32
+      in the expansion of Lib.wrap, used at Empty.hs:159:1
+
+Empty.hs:160:1: error:
+    [Macrame] 'Late' is not a type in scope here
+        A name written before a Template Haskell splice cannot see 'Late', which is declared after it.
+        expand descOf T  (Lib.hs:6:32)
+      in the expansion of Macrame.descOf, used at Lib.hs:6:32
+      in the expansion of Lib.wrap, used at Empty.hs:160:1
+
+Empty.hs:161:1: error:
+    [Macrame] The type name 'User' is ambiguous: it could be A.User or B.User
+        expand descOf T  (Lib.hs:6:32)
+      in the expansion of Macrame.descOf, used at Lib.hs:6:32
+      in the expansion of Lib.wrap, used at Empty.hs:161:1
+
+Empty.hs:162:1: error:
+    [Macrame] 'User' refers to Lib.User, declared in another module; 'descOf' can only describe a data type declared in this module
+        expand descOf T  (Lib.hs:6:32)
+      in the expansion of Macrame.descOf, used at Lib.hs:6:32
+      in the expansion of Lib.wrap, used at Empty.hs:162:1
+
+Empty.hs:163:1: error:
+    [Macrame] 'User' is written in module Lib, so it cannot name a type of this module; 'descOf' can only describe a data type declared in this module
+        expand descOf T  (Lib.hs:6:32)
+      in the expansion of Macrame.descOf, used at Lib.hs:6:32
+      in the expansion of Lib.wrap, used at Empty.hs:163:1
+
+Empty.hs:164:1: error:
+    [Macrame] 'descOf' cannot describe 'Param': it has type parameters
+      App.hs:27:1: the declaration of 'Param'
+        expand descOf T  (Lib.hs:6:32)
+      in the expansion of Macrame.descOf, used at Lib.hs:6:32
+      in the expansion of Lib.wrap, used at Empty.hs:164:1

@@ -8,12 +8,15 @@ module Macrame.Internal.Check
     Env (..),
     MacroLookup (..),
     TypeLookup (..),
+    TypeVerdict (..),
+    TypeResolution (..),
     UsePlace (..),
 
     -- * Checking
     checkTerm,
     checkBody,
     checkUse,
+    typeVerdict,
   )
 where
 
@@ -49,6 +52,7 @@ import Macrame.Internal.Diagnostic
     NotLocalType (..),
     PassedMacroHasSortVariables (..),
     Place (..),
+    Reported (..),
     Shown (..),
     SortMismatch (..),
     SortProblem (..),
@@ -73,6 +77,7 @@ import Macrame.Internal.Pattern
   )
 import Macrame.Internal.Reader (TagLookup (..), Variables, boundSort, isTagName, toData)
 import Macrame.Internal.Report (sortsOr, termFound)
+import Macrame.Internal.Resolve (Resolved)
 import Macrame.Internal.Scope (Entity, toGlobal)
 import Macrame.Internal.Signature (BlockReason (..), Blocker (..), Verdict (..))
 import Macrame.Internal.Sort
@@ -172,7 +177,8 @@ descOf: a name written as its argument is looked up as a type, which
 must be a data type of this module that descOf can describe. It
 becomes the name's referent. A head variable or placeholder is a
 Bound, not a name: it is not looked up. Neither is a name in a clause
-of another module.
+of another module. Those are resolved during expansion: see
+Note [Expansion] in "Macrame.Internal.Expand".
 
 A name that refers to a suspended macro blocks the check: nothing is
 reported. Mismatches are reported where the term is, with the place it
@@ -203,6 +209,13 @@ data MacroLookup
 
 -- | What the name after descOf turned out to be.
 data TypeLookup
+  = -- | Resolved in this module.
+    TypeNamed TypeVerdict
+  | -- | Decided during expansion: a clause of another module.
+    TypeDeferred
+
+-- | What a type name resolved in this module names.
+data TypeVerdict
   = -- | A data or newtype of this module that descOf can describe.
     IsLocalType Entity
   | TypeNotFound UnknownTypeReason
@@ -211,8 +224,10 @@ data TypeLookup
     TypeNotLocal Entity
   | -- | A local declaration descOf can't describe: where it is, and why.
     TypeUnsupported SrcSpan UnsupportedFeature
-  | -- | Decided during expansion: a clause of another module.
-    TypeDeferred
+
+-- | A type name resolved for descOf: what it names, and the answer, to
+-- compare with GHC.
+data TypeResolution = TypeResolution {verdict :: TypeVerdict, resolved :: Resolved}
 
 -- | What checking needs from outside.
 data Env m = Env
@@ -671,26 +686,35 @@ use env t u result
 typeNamed :: (Functor m) => Env m -> Term -> Identifier -> Reading m Term
 typeNamed env a i = Compose (judge <$> env.typeName (L (noAnnSrcSpan i.at) i.name))
   where
-    at = i.at
-    name = i.name
-    failWith d = Unreadable (d :| [])
     judge l = case l of
-      IsLocalType te -> Readable a {node = Ident i {referent = Just te}}
+      TypeNamed v ->
+        either
+          (\k -> Unreadable (k (AtName i.at) :| []))
+          (\te -> Readable a {node = Ident i {referent = Just te}})
+          (typeVerdict i.name v)
       TypeDeferred -> Readable a
-      TypeNotFound reason -> failWith (UnknownType MkUnknownType {at, name, reason})
-      TypeAmbiguous e es ->
-        failWith . AmbiguousType $
-          MkAmbiguousType
-            { at,
-              name,
-              candidates = Alternatives (toGlobal e) (fmap toGlobal es)
-            }
-      TypeNotLocal e ->
-        failWith . NotLocalType $
-          MkNotLocalType {at, name, reason = ImportedType (toGlobal e)}
-      TypeUnsupported declaredAt feature ->
-        failWith . UnsupportedDeclaration $
-          MkUnsupportedDeclaration {at, name, declaredAt, feature}
+
+-- | The type a verdict names, or its error, to report where given.
+typeVerdict :: RdrName -> TypeVerdict -> Either (Reported -> Diagnostic) Entity
+typeVerdict name v = case v of
+  IsLocalType te -> Right te
+  TypeNotFound reason ->
+    Left (\reported -> UnknownType MkUnknownType {reported, name, reason})
+  TypeAmbiguous e es ->
+    Left $ \reported ->
+      AmbiguousType
+        MkAmbiguousType
+          { reported,
+            name,
+            candidates = Alternatives (toGlobal e) (fmap toGlobal es)
+          }
+  TypeNotLocal e ->
+    Left $ \reported ->
+      NotLocalType MkNotLocalType {reported, name, reason = ImportedType (toGlobal e)}
+  TypeUnsupported declaredAt feature ->
+    Left $ \reported ->
+      UnsupportedDeclaration
+        MkUnsupportedDeclaration {reported, name, declaredAt, feature}
 
 {- Note [Sort variables]
 
