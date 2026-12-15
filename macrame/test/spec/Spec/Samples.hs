@@ -230,12 +230,15 @@ builders =
     \h -> malformedEach h BadLoopQualifier,
     \h -> malformedEach h (FallibleGenerator (shown "Just x")),
     \h -> malformedEach h GuardedRepetition,
-    \h ->
-      MalformedSpread
-        MkMalformedSpread {at = h, form = LowerSpread, problem = SpreadMisplaced},
-    \h ->
-      MalformedSpread
-        MkMalformedSpread {at = h, form = UpperSpread, problem = SpreadInExpand},
+    \h -> spread h (Misplaced LowerSpread),
+    \h -> spread h (Misplaced UpperSpread),
+    \h -> spread h InOtherForm,
+    \h -> spread h InParentheses,
+    \h -> spread h InStructure,
+    \h -> spread h (MarkedField LowerSpread),
+    \h -> spread h (MarkedField UpperSpread),
+    \h -> spread h (InExpand LowerSpread),
+    \h -> spread h (InExpand UpperSpread),
     -- Definitions and uses
     \h -> reserved h (KeywordMisused MacroWord Defined),
     \h -> reserved h (KeywordMisused ExpandWord Bound),
@@ -749,6 +752,7 @@ builders =
           }
     malformedEach h p = MalformedEach MkMalformedEach {at = h, problem = p}
     reserved h u = ReservedName MkReservedName {at = h, use = u}
+    spread h p = MalformedSpread MkMalformedSpread {at = h, problem = p}
     shape h p = MalformedShape MkMalformedShape {at = h, shape = tc "Person", problem = p}
     mismatch h p =
       SortMismatch

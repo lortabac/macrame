@@ -1,0 +1,29 @@
+OtherForms.hs:14:28: error:
+    [Macrame] 'spread' cannot be a component of an unboxed or promoted tuple or of a tuple section, an element of an enumeration, the element of a comprehension, an argument after '@', or the operand of another spread
+
+OtherForms.hs:17:37: error:
+    [Macrame] 'spread' cannot be a component of an unboxed or promoted tuple or of a tuple section, an element of an enumeration, the element of a comprehension, an argument after '@', or the operand of another spread
+
+OtherForms.hs:20:39: error:
+    [Macrame] 'spread' cannot be a component of an unboxed or promoted tuple or of a tuple section, an element of an enumeration, the element of a comprehension, an argument after '@', or the operand of another spread
+
+OtherForms.hs:23:28: error:
+    [Macrame] 'spread' cannot be a component of an unboxed or promoted tuple or of a tuple section, an element of an enumeration, the element of a comprehension, an argument after '@', or the operand of another spread
+
+OtherForms.hs:26:32: error:
+    [Macrame] 'spread' cannot be a component of an unboxed or promoted tuple or of a tuple section, an element of an enumeration, the element of a comprehension, an argument after '@', or the operand of another spread
+
+OtherForms.hs:29:30: error:
+    [Macrame] 'spread' cannot be a component of an unboxed or promoted tuple or of a tuple section, an element of an enumeration, the element of a comprehension, an argument after '@', or the operand of another spread
+
+OtherForms.hs:32:35: error:
+    [Macrame] 'spread' cannot be a component of an unboxed or promoted tuple or of a tuple section, an element of an enumeration, the element of a comprehension, an argument after '@', or the operand of another spread
+
+OtherForms.hs:35:40: error:
+    [Macrame] 'spread' cannot be a component of an unboxed or promoted tuple or of a tuple section, an element of an enumeration, the element of a comprehension, an argument after '@', or the operand of another spread
+
+OtherForms.hs:39:23: error:
+    [Macrame] 'spread' cannot be a component of an unboxed or promoted tuple or of a tuple section, an element of an enumeration, the element of a comprehension, an argument after '@', or the operand of another spread
+
+OtherForms.hs:43:28: error:
+    [Macrame] 'spread' cannot be a component of an unboxed or promoted tuple or of a tuple section, an element of an enumeration, the element of a comprehension, an argument after '@', or the operand of another spread

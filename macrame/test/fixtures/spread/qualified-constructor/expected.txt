@@ -1,0 +1,4 @@
+App.hs:8:1: error:
+    [Macrame] 'L.A' is a binder or part of a name expression, so it cannot be qualified
+        cons  (Lib.hs:10:21)
+      in the expansion of Lib.sumType, used at App.hs:8:1

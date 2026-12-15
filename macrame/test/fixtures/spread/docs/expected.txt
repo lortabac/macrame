@@ -1,0 +1,13 @@
+==================== Macrame: expansion of Docs ====================
+
+module Docs where
+import Macrame
+positional :: Macro (Con -> [Ty] -> Decls)
+positional = Macro
+record :: Macro (Con -> [Field] -> Decls)
+record = Macro
+constructors :: Macro (Con -> [Constr] -> Decls)
+constructors = Macro
+data A = A Int Bool Char
+data B = B {x :: Int, y :: Int}
+data C = C1 Int | C2

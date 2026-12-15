@@ -1,0 +1,13 @@
+==================== Macrame: expansion of Lib ====================
+
+module Lib (
+        made
+    ) where
+import Macrame
+made :: Macro (Con -> Decls)
+made = Macro
+==================== Macrame: expansion of App ====================
+
+module App where
+import Lib ( made )
+data T = A | B {x :: Int}

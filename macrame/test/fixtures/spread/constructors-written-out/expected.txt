@@ -1,0 +1,7 @@
+==================== Macrame: expansion of ConstructorsWrittenOut ====================
+
+module ConstructorsWrittenOut where
+import Macrame
+made :: Macro (Con -> Decls)
+made = Macro
+data T = A | B {x :: Int}

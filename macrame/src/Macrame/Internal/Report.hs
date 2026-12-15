@@ -308,13 +308,33 @@ message d = case d of
         "A repeated equation or alternative cannot have several guarded \
         \right-hand sides"
   MalformedSpread p -> line $ case p.problem of
-    SpreadMisplaced ->
-      spreadForm p.form
-        <+> text
-          "can only stand in a list, a tuple, an argument list, a deriving \
-          \clause or a context"
-    SpreadInExpand ->
-      spreadForm p.form <+> text "cannot be a direct argument of 'expand'"
+    Misplaced LowerSpread ->
+      text
+        "'spread' can only be an argument, or an element of a list, a tuple, a \
+        \deriving clause, a context or a record declaration"
+    Misplaced UpperSpread ->
+      text
+        "'Spread' can only be a constructor of a 'data' declaration, written \
+        \'Spread xs'"
+    InOtherForm ->
+      text
+        "'spread' cannot be a component of an unboxed or promoted tuple or of a \
+        \tuple section, an element of an enumeration, the element of a \
+        \comprehension, an argument after '@', or the operand of another spread"
+    InParentheses -> text "'spread' cannot be put in parentheses here"
+    InStructure ->
+      text
+        "'spread' cannot be part of a tuple or tag that is read as a structure, \
+        \not as code"
+    MarkedField LowerSpread ->
+      text
+        "A field made by 'spread' cannot have a strictness mark or an UNPACK or \
+        \NOUNPACK pragma"
+    MarkedField UpperSpread ->
+      text
+        "The field of 'Spread' cannot have a strictness mark or an UNPACK or \
+        \NOUNPACK pragma"
+    InExpand f -> spreadForm f <+> text "cannot be a direct argument of 'expand'"
   ReservedName p -> line $ case p.use of
     KeywordMisused k u ->
       quoted (keyword k) <+> text "is reserved and cannot be" <+> keywordUse u

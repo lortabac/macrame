@@ -470,22 +470,27 @@ data EachProblem
     -- right-hand sides.
     GuardedRepetition
 
-data MalformedSpread = MkMalformedSpread
-  { at :: SrcSpan,
-    form :: SpreadForm,
-    problem :: SpreadProblem
-  }
+-- | A @spread@ or @Spread@ where it can't be.
+data MalformedSpread = MkMalformedSpread {at :: SrcSpan, problem :: SpreadProblem}
 
 -- | @spread@ or @Spread@.
 data SpreadForm = LowerSpread | UpperSpread
 
--- | What is wrong with a @spread@.
+-- | What is wrong with a @spread@ or @Spread@. See Note [Spreads] in
+-- "Macrame.Internal.Reader".
 data SpreadProblem
-  = -- | Not in a list, a tuple, an argument list, a deriving clause or a
-    -- context.
-    SpreadMisplaced
+  = -- | In a position that takes no spread.
+    Misplaced SpreadForm
+  | -- | In a form that takes no spread.
+    InOtherForm
+  | -- | In parentheses where they are not list syntax.
+    InParentheses
+  | -- | A part of a tuple or tag read as a structure.
+    InStructure
+  | -- | Its field has a strictness mark or an UNPACK or NOUNPACK pragma.
+    MarkedField SpreadForm
   | -- | A direct argument of @expand@.
-    SpreadInExpand
+    InExpand SpreadForm
 
 -- Definitions and uses
 

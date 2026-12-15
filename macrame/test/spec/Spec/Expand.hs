@@ -64,7 +64,7 @@ import Macrame.Internal.Clause
   )
 import Macrame.Internal.Coverage (Coverage (..))
 import Macrame.Internal.Describe (Accepted (..), accepted, readDeclaration)
-import Macrame.Internal.Description (Description (..))
+import Macrame.Internal.Description (Description (..), constrEntity)
 import Macrame.Internal.Diagnostic
   ( Diagnostic,
     Place (..),
@@ -129,6 +129,7 @@ import Spec.Pattern
     dataDescS,
     desc,
     expr,
+    field,
     listOf,
     lookups,
     strS,
@@ -210,11 +211,23 @@ sorts =
     ("byNameK", macroOf [varS] dataDescS),
     ("idCon", macroOf [conS] conS),
     ("applyK", macroOf [Sort.Macro (macroOf [conS] dataDescS), conS] dataDescS),
-    ("colorsK", macroOf [] dataDescS)
+    ("colorsK", macroOf [] dataDescS),
+    ("spreadArgs", macroOf [listOf expr] expr),
+    ("spreadPair", macroOf [listOf expr] expr),
+    ("spreadUnit", macroOf [listOf expr] expr),
+    ("spreadCode", macroOf [listOf expr] expr),
+    ("spreadMeta", macroOf [listOf expr] expr),
+    ("spreadUse", macroOf [listOf expr] expr),
+    ("spreadTy", macroOf [listOf tyS] tyS),
+    ("sumD", MacroSort {parameters = [conS, listOf constrS], result = ReturnsDecls}),
+    ("recD", MacroSort {parameters = [conS, listOf field], result = ReturnsDecls})
   ]
 
 exprToExpr :: MacroSort
 exprToExpr = macroOf [expr] expr
+
+constrS :: Sort
+constrS = Sort.Shape constrEntity
 
 -- | Macros of another module: never in the table.
 imported :: [(String, MacroSort)]
@@ -585,6 +598,7 @@ expandTests tc =
     ++ cycleTests tc
     ++ limitTests tc
     ++ descOfTests tc
+    ++ spreadTests tc
     ++ normaliseTests
     ++ [typeLevelBinders tc]
 
@@ -893,6 +907,70 @@ abandonTests tc =
       )
       "[d| a = 1 |]"
   ]
+
+spreadTests :: Toolchain -> [Test]
+spreadTests tc =
+  [ gives tc "spread arguments" (argsM ++ ["x = expand spreadArgs [2, 3]"]) "f 1 2 3",
+    gives tc "no argument left" (argsM ++ ["x = expand spreadArgs []"]) "f 1",
+    givesTerm tc "a pair" (pairM ++ ["x = expand spreadPair [1]"]) "(y, 1)",
+    gives tc "one part left" (pairM ++ ["x = expand spreadPair []"]) "y",
+    gives tc "no part left" (unitM ++ ["x = expand spreadUnit []"]) "()",
+    gives
+      tc
+      "a spread in code"
+      (codeM ++ ["x = expand spreadCode [1, 2]"])
+      "\\ w -> g w 1 2",
+    givesTerm
+      tc
+      "the tuple's metadata goes after the part's"
+      (metaM ++ ["x = expand spreadMeta []"])
+      "y :@ Opt :@ Optional",
+    gives
+      tc
+      "a use as the operand"
+      (nilM ++ [useM, "x = expand spreadUse [1]"])
+      "[0, 1]",
+    givesType
+      tc
+      "spread types"
+      (tyM ++ ["x :: expand spreadTy [Int, Bool]"])
+      "Either Int Bool",
+    gives
+      tc
+      "a qualified constructor"
+      (sumM ++ ["expand sumD T [PosCon M.A []]"])
+      (failureQuoting (notAName "M.A") "cons" "Test.hs:2:41" [sumAt]),
+    gives
+      tc
+      "a qualified field of a constructor"
+      (sumM ++ ["expand sumD T [RecCon A [M.x :: Int]]"])
+      (failureQuoting (notAName "M.x") "cons" "Test.hs:2:41" [sumAt]),
+    gives
+      tc
+      "a qualified field"
+      (recM ++ ["expand recD T [M.x :: Int]"])
+      (failureQuoting (notAName "M.x") "fs" "Test.hs:2:45" [recAt]),
+    givesDecls
+      tc
+      "constructors"
+      (sumM ++ ["expand sumD T [PosCon A [Int], RecCon B [b :: Bool]]"])
+      ["data T = A Int | B {b :: Bool}"]
+  ]
+  where
+    argsM = ["macro spreadArgs xs = f 1 (spread xs)"]
+    pairM = ["macro spreadPair xs = (y, spread xs)"]
+    unitM = ["macro spreadUnit xs = (spread xs, spread xs)"]
+    codeM = ["macro spreadCode xs = \\w -> g w (spread xs)"]
+    metaM = ["macro spreadMeta xs = (y :@ Opt, spread xs) :@ Optional"]
+    nilM = ["macro nil = []"]
+    useM = "macro spreadUse xs = [0, spread (expand nil), spread xs]"
+    tyM = ["macro spreadTy tys = [t| Either (spread tys) |]"]
+    sumM = ["macro sumD T cons = [d| data T = Spread cons |]"]
+    recM = ["macro recD T fs = [d| data T = T {spread :: fs} |]"]
+    sumAt = "Test.sumD, used at Test.hs:3:1"
+    recAt = "Test.recD, used at Test.hs:3:1"
+    notAName n =
+      "'" ++ n ++ "' is a binder or part of a name expression, so it cannot be qualified"
 
 lineTests :: Toolchain -> [Test]
 lineTests tc =

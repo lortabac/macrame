@@ -1,0 +1,40 @@
+==================== Macrame: expansion of Operands ====================
+
+module Operands where
+import Macrame
+rev :: Macro ([Expr] -> [Expr])
+rev = Macro
+variable :: Macro ([Expr] -> Expr)
+variable = Macro
+written :: Macro (Expr -> Expr)
+written = Macro
+chain :: Macro (Expr -> [Expr] -> Expr)
+chain = Macro
+used :: Macro ([Expr] -> Expr)
+used = Macro
+revTy :: Macro ([Ty] -> [Ty])
+revTy = Macro
+tyVariable :: Macro ([Ty] -> Ty)
+tyVariable = Macro
+tyWritten :: Macro (Ty -> Ty)
+tyWritten = Macro
+tyChain :: Macro (Ty -> [Ty] -> Ty)
+tyChain = Macro
+tyUsed :: Macro ([Ty] -> Ty)
+tyUsed = Macro
+a :: [Int]
+a = [1, 2]
+b :: [Int]
+b = [3, 3]
+c :: [Int]
+c = [1, 2, 3]
+d :: [Int]
+d = [3, 2, 1]
+v :: (Either Int Bool)
+v = Left 1
+e :: (Either Int Int)
+e = Left 1
+f :: (Either Int Bool)
+f = Right True
+g :: (Either Bool Int)
+g = Left True

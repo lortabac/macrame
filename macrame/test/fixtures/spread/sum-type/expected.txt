@@ -1,0 +1,19 @@
+==================== Macrame: expansion of SumType ====================
+
+module SumType where
+import Macrame
+data SumDesc = Sum Con [Constr]
+shape :: Macro SumDesc
+shape = Macro
+sumType :: Macro (SumDesc -> Decls)
+sumType = Macro
+data Shape
+  = Circle {radius :: Double} |
+    Rect {width :: Double, height :: Double} |
+    Empty
+area :: Shape -> Double
+area s
+  = case s of
+      Circle r -> 3 * r * r
+      Rect w h -> w * h
+      Empty -> 0

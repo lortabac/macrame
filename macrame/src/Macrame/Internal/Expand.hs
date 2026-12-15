@@ -50,7 +50,12 @@ import GHC.Utils.Outputable (SDoc, ppr, text, (<+>))
 import GHC.Utils.Panic (pprPanic)
 import Macrame.Internal.Check (TypeResolution (..), typeVerdict)
 import Macrame.Internal.Clause (snippet)
-import Macrame.Internal.Description (Constructors (..), Description (..), dataDescTerm)
+import Macrame.Internal.Description
+  ( Constructors (..),
+    Description (..),
+    dataDescTerm,
+    isRecCon,
+  )
 import Macrame.Internal.Diagnostic
   ( ArgumentNotAName (..),
     ClauseLine (..),
@@ -78,6 +83,7 @@ import Macrame.Internal.Sort (Result (..))
 import Macrame.Internal.Stub (descOfEntity)
 import Macrame.Internal.Term
   ( Bound (..),
+    Elements (..),
     Hole (..),
     Identifier (..),
     Node (..),
@@ -139,7 +145,17 @@ told apart.
 A name at a binder in code (a pattern variable, a function name, a
 type variable binder) can't take a qualified name: ArgumentNotAName.
 Other names in code (a constructor in a pattern, a field label, an
-operator in backticks, a name quote) can.
+operator in backticks, a name quote) can. The constructors and record
+fields a spread declares bind too: there the error quotes the operand
+of the spread.
+
+Spreads: the operand of a spread is instantiated, and must then be a
+list: the checker saw to that. Its elements take its place, and its
+metadata is dropped. A tuple left with one part is that part, with the
+tuple's metadata after its own; with none it is (). An application
+left with no argument is its function, with the metadata after its
+own. A spread site in code gets the list as its term: the writer puts
+the elements in.
 
 Some uses can't be expanded: one of a macro whose clauses were not
 read. Meeting one anywhere abandons the whole outermost use: it is left
@@ -756,18 +772,51 @@ instantiate at b t = do
     Code c -> do
       env <- (.env) <$> context
       traverse_ (notAName env) c.holes
-      hs <- traverse (\h -> Hole h.site <$> go h.term) c.holes
+      hs <- traverse codeHole c.holes
       pure
         Term
           { at,
             metadata = ms,
             node = Code (relocateCode at (withHoles hs c))
           }
+    List xs -> do
+      ys <- spliced xs
+      pure Term {at, metadata = ms, node = List ys}
+    Tuple x y zs -> do
+      parts' <- spliced (x : y : zs)
+      pure $ case parts' of
+        [] -> Term {at, metadata = ms, node = Unit}
+        [one] -> one {metadata = one.metadata ++ ms}
+        p : q : rs -> Term {at, metadata = ms, node = Tuple p q rs}
+    App f xs -> do
+      f' <- go f
+      ys <- spliced (toList xs)
+      pure $ case ys of
+        [] -> f' {metadata = f'.metadata ++ ms}
+        y : ys' -> Term {at, metadata = ms, node = App f' (y :| ys')}
     n -> do
       n' <- parts go n
       pure (normalise Term {at, metadata = ms, node = moved n'})
   where
     go = instantiate at b
+    -- Each part, and the elements of each spread in place of it.
+    spliced xs = concat <$> traverse element xs
+    element x = case x.node of
+      Spreading y -> elementsOf <$> go y
+      _ -> (: []) <$> go x
+    codeHole h = case h.site of
+      SpreadSite e -> do
+        x <- go h.term
+        let l = normalise x
+        traverse_ (declared h.term) (declaredNames e (elementsOf l))
+        pure (Hole h.site l {node = List (elementsOf l)})
+      _ -> Hole h.site <$> go h.term
+    -- A constructor or field a spread declares can't be qualified.
+    declared written i = case i.name of
+      Qual {} ->
+        failAt written $ \e ->
+          ArgumentNotAName MkArgumentNotAName {expansion = e, name = i.name}
+      _ -> pure ()
     moved n = case n of
       Ident i -> Ident (identifierAt at i)
       _ -> n
@@ -787,6 +836,36 @@ instantiate at b t = do
             failAt h.term $ \e ->
               ArgumentNotAName MkArgumentNotAName {expansion = e, name = i.name}
       _ -> pure ()
+
+-- | The elements of an instantiated spread operand. The checker made
+-- sure it is a list.
+elementsOf :: Term -> [Term]
+elementsOf x = case (normalise x).node of
+  List ys -> ys
+  _ -> pprPanic "Macrame.Internal.Expand.elementsOf" (pprTerm x)
+
+-- | The names a spread of constructors or record fields declares: each
+-- constructor, the fields of a record constructor, each field.
+declaredNames :: Elements -> [Term] -> [Identifier]
+declaredNames e ts = case e of
+  ConstructorElements -> concatMap constructor ts
+  FieldElements -> concatMap field ts
+  _ -> []
+  where
+    constructor t = case t.node of
+      Node tg (c : rest)
+        | isRecCon tg -> nameIn c ++ concatMap fieldsOf rest
+        | otherwise -> nameIn c
+      _ -> []
+    fieldsOf t = case t.node of
+      List fs -> concatMap field fs
+      _ -> []
+    field t = case t.node of
+      Annotated l _ -> nameIn l
+      _ -> []
+    nameIn t = case t.node of
+      Ident i -> [i]
+      _ -> []
 
 -- | Whether a hole is where a name binds. See Note [Expansion].
 binderSite :: ExpandEnv -> Hole -> Bool
@@ -816,6 +895,8 @@ parts f n = case n of
   TypeForm x -> TypeForm <$> f x
   -- Callers handle uses first.
   Use _ -> pprPanic "Macrame.Internal.Expand.parts" (text "a use")
+  -- Only bodies have spreads, and 'instantiate' takes them first.
+  Spreading _ -> pprPanic "Macrame.Internal.Expand.parts" (text "a spread")
   Bound _ -> pure n
   ConsChain xs tl -> ConsChain <$> traverse f xs <*> f tl
   Node tg xs -> Node tg <$> traverse f xs

@@ -1,0 +1,39 @@
+==================== Macrame: expansion of OrdinaryInArgument ====================
+
+module OrdinaryInArgument where
+import Macrame
+data Box = Spread Int
+spread :: Int -> Int
+spread = (+ 1)
+listOf :: Macro (Expr -> Expr)
+listOf = Macro
+direct :: Macro (Expr -> Expr)
+direct = Macro
+a :: [Int]
+a = [spread 1, 0]
+b :: Int
+b = (spread 1)
+c :: Box
+c = Spread (spread 2)
+unbox :: Box -> Int
+unbox (Spread n) = n
+==================== Macrame: expansion of Outside ====================
+
+module Outside where
+import Macrame
+data Box = Spread Int
+data R = R {spread :: Int}
+direct :: Macro (Expr -> Expr)
+direct = Macro
+f :: Int -> Int -> Int
+f = (+)
+a :: R -> Int
+a = (\ x -> f 1 (spread x))
+b :: Box -> Int
+b = (\ v -> case v of Spread n -> n)
+c :: R
+c = (let r = R {spread = 1} in r {spread = 2})
+d :: [Int]
+d = (let each = R 3 in [spread each, Spread 1 `seq` 2])
+g :: Int
+g = (let spread = 1 in (spread, spread) `seq` spread)

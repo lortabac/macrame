@@ -1,0 +1,23 @@
+MarkedFields.hs:10:22: error:
+    [Macrame] A field made by 'spread' cannot have a strictness mark or an UNPACK or NOUNPACK pragma
+
+MarkedFields.hs:15:18: error:
+    [Macrame] A field made by 'spread' cannot have a strictness mark or an UNPACK or NOUNPACK pragma
+
+MarkedFields.hs:20:32: error:
+    [Macrame] A field made by 'spread' cannot have a strictness mark or an UNPACK or NOUNPACK pragma
+
+MarkedFields.hs:25:34: error:
+    [Macrame] A field made by 'spread' cannot have a strictness mark or an UNPACK or NOUNPACK pragma
+
+MarkedFields.hs:30:21: error:
+    [Macrame] A field made by 'spread' cannot have a strictness mark or an UNPACK or NOUNPACK pragma
+
+MarkedFields.hs:35:17: error:
+    [Macrame] A field made by 'spread' cannot have a strictness mark or an UNPACK or NOUNPACK pragma
+
+MarkedFields.hs:40:17: error:
+    [Macrame] A field made by 'spread' cannot have a strictness mark or an UNPACK or NOUNPACK pragma
+
+MarkedFields.hs:45:14: error:
+    [Macrame] The field of 'Spread' cannot have a strictness mark or an UNPACK or NOUNPACK pragma

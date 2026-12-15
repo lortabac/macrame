@@ -1,0 +1,13 @@
+==================== Macrame: expansion of Metadata ====================
+
+module Metadata where
+import Macrame
+data Tag = Note
+tagged :: Macro ([Expr] -> Expr)
+tagged = Macro
+onList :: Macro ([Expr] -> Expr)
+onList = Macro
+a :: [Int]
+a = [1, 2]
+b :: [Int]
+b = [3]
