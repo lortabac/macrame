@@ -1,0 +1,12 @@
+==================== Macrame: expansion of PlaceholderFixesSort ====================
+
+module PlaceholderFixesSort where
+import Macrame
+applyTo :: Macro (a -> Macro (a -> b) -> b)
+applyTo = Macro
+greet :: Macro (Str -> Expr)
+greet = Macro
+hello :: Macro (Var -> Expr)
+hello = Macro
+h :: String
+h = ("Hello, " ++ "world")

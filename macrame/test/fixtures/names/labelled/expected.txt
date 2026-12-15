@@ -1,0 +1,10 @@
+==================== Macrame: expansion of Labelled ====================
+
+module Labelled where
+import Macrame
+labelled :: Macro (Var -> Expr)
+labelled = Macro
+userName :: String
+userName = "Ann"
+d :: (String, String)
+d = ("Name", userName)

@@ -83,6 +83,7 @@ import Macrame.Internal.Diagnostic
     UnknownReason (NoTable),
   )
 import Macrame.Internal.Expand (Clause (..), Clauses (..), Table, bindingSpans)
+import Macrame.Internal.Names (ClauseNames (..), NameBindings, readClauseNames)
 import Macrame.Internal.NoCode
   ( Generation,
     Kept (..),
@@ -94,7 +95,6 @@ import Macrame.Internal.Pattern
   ( Head (..),
     Lookups (..),
     Position (..),
-    Variable (..),
     readHead,
   )
 import Macrame.Internal.Pattern qualified as Pattern
@@ -445,7 +445,7 @@ data Parsed = Parsed
 
 -- | One equation read: its head and its checked body, or what stopped
 -- it.
-data Step = Step Head Sorted | Bad [Diagnostic] | Held (NonEmpty Blocker)
+data Step = Step Head NameBindings Sorted | Bad [Diagnostic] | Held (NonEmpty Blocker)
 
 -- | Read a stored macro again: parse its clauses with the stored
 -- extensions, read the heads and bodies with the stored names, and
@@ -491,8 +491,14 @@ readMacro cx ref ms n extensions sm sort =
         "Macrame.Internal.Load.readMacro"
         (vcat [ppr e.home <+> text (occNameString e.occ), d])
     done (s, p) = case s of
-      Step h b ->
-        Just Clause {patterns = h.patterns, body = b.term, source = Just p.stored.text}
+      Step h ns b ->
+        Just
+          Clause
+            { patterns = h.patterns,
+              names = ns,
+              body = b.term,
+              source = Just p.stored.text
+            }
       _ -> Nothing
     missingTable d = case d of
       UnknownMacro p | NoTable _ <- p.reason -> True
@@ -521,35 +527,38 @@ parseClause dflags c = case unP parseDeclaration st of
         (mkRealSrcLoc (fsLit c.file) c.line c.col)
     place = c.file ++ ":" ++ show c.line
 
--- | Read the head and body of a parsed clause, with the names stored
--- for it, and check the body.
+-- | Read the head, name bindings and body of a parsed clause, with the
+-- names stored for it, and check the body.
 readClause :: TagContext -> IORef TagTable -> Entity -> MacroSort -> Parsed -> IO Step
 readClause cx ref e sort p = do
   hv <- readHead headEnv (zipWith Position sort.parameters p.equation.patterns)
   case hv of
     Unreadable ds -> pure (Bad (toList ds))
     Blocked bs -> pure (Held bs)
-    Readable h -> do
-      let vars = fmap (.sort) h.variables
-      got <- case p.equation.body of
-        ExprBody x -> readBodyExpr lookups.tag e.home vars x
-        TyBody _ t -> readBodyType lookups.tag e.home vars t
-        DeclsBody at ds -> readBodyDecls lookups.tag e.home vars at ds
-      case got of
-        Rejected ds -> pure (Bad (toList ds))
-        Got t -> do
-          let env =
-                Env
-                  { lookups,
-                    macro = storedMacro cx ref res,
-                    variables = vars,
-                    shown = shownIn
-                  }
-          v <- checkBody env (writing p.equation.body) (mkRdrUnqual e.occ) sort.result t
-          pure $ case v of
-            Readable s -> Step h s
-            Unreadable ds -> Bad (toList ds)
-            Blocked bs -> Held bs
+    Readable h -> case readClauseNames h.variables p.equation of
+      Left ds -> pure (Bad (toList ds))
+      Right cn -> do
+        let vars = cn.variables
+        got <- case p.equation.body of
+          ExprBody x -> readBodyExpr lookups.tag e.home vars x
+          TyBody _ t -> readBodyType lookups.tag e.home vars t
+          DeclsBody at ds -> readBodyDecls lookups.tag e.home vars at ds
+        case got of
+          Rejected ds -> pure (Bad (toList ds))
+          Got t -> do
+            let env =
+                  Env
+                    { lookups,
+                      macro = storedMacro cx ref res,
+                      variables = vars,
+                      placeholders = cn.placeholders,
+                      shown = shownIn
+                    }
+            v <- checkBody env (writing p.equation.body) (mkRdrUnqual e.occ) sort.result t
+            pure $ case v of
+              Readable s -> Step h cn.bindings s
+              Unreadable ds -> Bad (toList ds)
+              Blocked bs -> Held bs
   where
     res = storedResolver p.stored.names
     lookups =

@@ -1,7 +1,7 @@
 {-# LANGUAGE TemplateHaskellQuotes #-}
 
--- A qualified constructor at a data declaration: GHC reports it, at
--- the use.
+-- A qualified constructor at a data declaration: ArgumentNotAName,
+-- quoting the head variable at the binder.
 module QualifiedConBinder where
 
 import Macrame

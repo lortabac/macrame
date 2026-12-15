@@ -1,4 +1,4 @@
--- Clauses with a 'where' part are skipped: no message for them. One
+-- Placeholders of a 'where' part are variables of the body. One
 -- unrelated error shows that the rest is checked.
 module WherePlaceholders where
 

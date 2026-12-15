@@ -1,0 +1,47 @@
+MalformedBinding.hs:10:5: error:
+    [Macrame] A name binding must have the form 'Placeholder = name expression'
+
+MalformedBinding.hs:15:9: error:
+    [Macrame] A name binding must have the form 'Placeholder = name expression'
+
+MalformedBinding.hs:19:13: error:
+    [Macrame] A name binding must have the form 'Placeholder = name expression'
+
+MalformedBinding.hs:23:9: error:
+    [Macrame] A name binding must have the form 'Placeholder = name expression'
+
+MalformedBinding.hs:27:9: error:
+    [Macrame] A name binding must have the form 'Placeholder = name expression'
+
+MalformedBinding.hs:32:5: error:
+    [Macrame] A name binding must have the form 'Placeholder = name expression'
+
+MalformedBinding.hs:37:9: error:
+    [Macrame] A name binding must have the form 'Placeholder = name expression'
+
+MalformedBinding.hs:41:9: error:
+    [Macrame] A name binding must have the form 'Placeholder = name expression'
+
+MalformedBinding.hs:45:13: error:
+    [Macrame] A name binding must have the form 'Placeholder = name expression'
+
+MalformedBinding.hs:49:13: error:
+    [Macrame] A name binding must have the form 'Placeholder = name expression'
+
+MalformedBinding.hs:53:20: error:
+    [Macrame] 'show' can only stand at the top of a name binding
+
+MalformedBinding.hs:57:13: error:
+    [Macrame] A name binding must have the form 'Placeholder = name expression'
+
+MalformedBinding.hs:61:13: error:
+    [Macrame] A name binding must have the form 'Placeholder = name expression'
+
+MalformedBinding.hs:65:14: error:
+    [Macrame] A name binding must have the form 'Placeholder = name expression'
+
+MalformedBinding.hs:69:13: error:
+    [Macrame] A name binding must have the form 'Placeholder = name expression'
+
+MalformedBinding.hs:73:13: error:
+    [Macrame] A name binding must have the form 'Placeholder = name expression'

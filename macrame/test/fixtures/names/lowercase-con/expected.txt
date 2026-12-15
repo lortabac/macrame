@@ -1,0 +1,12 @@
+==================== Macrame: expansion of LowercaseCon ====================
+
+module LowercaseCon where
+import Macrame
+asExpr :: Macro (Con -> Expr)
+asExpr = Macro
+e :: Maybe Int
+e = Nothing
+asType :: Macro (Con -> Ty)
+asType = Macro
+t :: (Maybe Int)
+t = Nothing

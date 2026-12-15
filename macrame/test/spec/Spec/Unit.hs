@@ -167,6 +167,7 @@ import Spec.Expand (expandTests)
 import Spec.Fixture (Fixture (..), loadFixture)
 import Spec.Golden (Outcome (..), judge)
 import Spec.Match (matchTests)
+import Spec.Names (namesTests)
 import Spec.NoCode (noCodeTests)
 import Spec.Parse (parseModuleText)
 import Spec.Pattern (patternTests)
@@ -283,6 +284,7 @@ unitTests tc root buildRoot =
     ++ checkTests tc
     ++ suspendTests tc
     ++ expandTests tc
+    ++ namesTests tc
     ++ regroupTests tc
     ++ tableTests tc
     ++ recompileTests tc root buildRoot

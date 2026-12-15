@@ -152,6 +152,7 @@ checkUses cx ref ms macros groups held heldAt decls used = do
                     },
                 macro = macroLookup cx ref macros groups held seg,
                 variables = mempty,
+                placeholders = mempty,
                 shown = \s d -> Shown (text (snippet source s d))
               }
       checkUse env (placeOf t) t

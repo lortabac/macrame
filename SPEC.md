@@ -1373,7 +1373,13 @@ A name binding has the form `Placeholder = NameExpr`.
   where the placeholder is used as an identifier in the body: there it
   must be a valid Haskell identifier, not a reserved word, and of the
   same class as the placeholder, uppercase for an uppercase placeholder
-  and lowercase for a lowercase one (`MalformedMacroName`). `macro` and
+  and lowercase for a lowercase one (`MalformedMacroName`). A valid
+  identifier is a letter or `_` followed by letters, digits, `_` and
+  `'`; `#`, which needs `MagicHash`, is not allowed. The reserved words
+  are `case`, `class`, `data`, `default`, `deriving`, `do`, `else`,
+  `foreign`, `if`, `import`, `in`, `infix`, `infixl`, `infixr`,
+  `instance`, `let`, `module`, `newtype`, `of`, `then`, `type`,
+  `where`, `forall`, `_`, `macro` and `expand`. `macro` and
   `expand` count as reserved words here: the name lands in a module
   where both are reserved (section 2). `each` and `spread` do not: they
   are constructs only where a clause writes them (section 6), so a
@@ -2883,8 +2889,11 @@ argument of, which therefore adds no frame for it
 with its position. For an error at a use written in a clause, the
 quoted line is that use, and the use is the innermost frame. An error
 whose failing use is the outermost use, or a use written in its
-arguments, quotes no line. `ArgumentNotAName` quotes the head variable
-at the binder. These positions are those of the definitions, which the
+arguments, quotes no line. `ArgumentNotAName` quotes the head
+variable, at the binder or in the name expression. Another error in a
+name binding quotes the part that fails: `NamePrefixMismatch` the
+`dropPrefix`, and `MalformedMacroName` the name binding of the
+placeholder. These positions are those of the definitions, which the
 macro tables store (section 14). Here `App.hs` uses a macro `checked`
 of `Lib.hs`, whose body expands `labelled`:
 
@@ -3015,9 +3024,10 @@ of the plugin otherwise:
 - A warning governed by a GHC flag follows that flag exactly: it is
   given when the flag is on, is an error under `-Werror`, and is
   silent under the flag's `-Wno-…` form **(verified for
-  `-Wincomplete-patterns`; the first spike established the mechanism
-  with a test warning attached to `-Wunused-imports`, a flag that
-  governs no warning of the plugin; section 15.2)**.
+  `-Wincomplete-patterns` and `-Wunused-matches`; the first spike
+  established the mechanism with a test warning attached to
+  `-Wunused-imports`, a flag that governs no warning of the plugin;
+  section 15.2)**.
 - The two warnings governed by an option have no flag of their own, so
   they are errors under `-Werror`, like any such warning of GHC.
 - Flags and options can be given for one module with an `OPTIONS_GHC`
@@ -3168,9 +3178,9 @@ import leads to is rejected on 9.10.3 and 9.12 and was accepted by
    parser's. When the plugin reports an error, it moves every warning,
    the parser's included, next to its errors: GHC drops the warnings of
    a parse that ends in errors. Its warnings can belong to one of GHC's
-   warning flags **(verified for `-Wincomplete-patterns`, and for
-   `-Wunused-imports` with a test warning, since no warning of the
-   plugin belongs to that flag: the warning is
+   warning flags **(verified for `-Wincomplete-patterns` and
+   `-Wunused-matches`, and for `-Wunused-imports` with a test warning,
+   since no warning of the plugin belongs to that flag: the warning is
    printed with the flag, is an error under `-Werror`, and disappears
    with the flag's `-Wno-…` form)**.
 3. `renamedResultAction` tells GHC which names were used (section 11).
@@ -3707,10 +3717,10 @@ be settled with the spikes:
    syntax of signatures equal those read from the types GHC gives the
    stubs and the shapes, for every form of sort.
 6. **Attaching the plugin's warnings to GHC's flags** (section 12).
-   The mechanism is established for `-Wincomplete-patterns`, and for
-   `-Wunused-imports` with a test warning. It has not
-   been tried for `-Wunused-matches` and `-Wunused-local-binds`, nor
-   has a warning without a flag been checked under `-Werror`.
+   The mechanism is established for `-Wincomplete-patterns` and
+   `-Wunused-matches`, and for `-Wunused-imports` with a test warning.
+   It has not been tried for `-Wunused-local-binds`, nor has a warning
+   without a flag been checked under `-Werror`.
 7. **Uses, substitution and the keyword `type` in the parsed tree**
    (sections 4 and 6): types inside patterns, view patterns, splices,
    `deriving` and `via`, and the names and types of pragmas. The rule

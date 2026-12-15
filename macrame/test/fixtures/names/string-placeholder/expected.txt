@@ -1,0 +1,14 @@
+==================== Macrame: expansion of StringPlaceholder ====================
+
+module StringPlaceholder where
+import Macrame
+matcher :: Macro (Var -> Decls)
+matcher = Macro
+data Name
+  = Name
+  deriving Show
+matches :: String -> Bool
+matches "name" = True
+matches _ = False
+yes :: Bool
+yes = matches (show Name)

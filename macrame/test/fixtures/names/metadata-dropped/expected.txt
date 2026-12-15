@@ -1,0 +1,17 @@
+==================== Macrame: expansion of MetadataDropped ====================
+
+module MetadataDropped where
+import Macrame
+data Meta = Tagged
+getter :: Macro (Var -> Var)
+getter = Macro
+getSize :: Int -> Int
+getSize = (+ 1)
+n :: Int
+n = (getSize) 1
+def :: Macro (Var -> Ty -> Expr -> Decls)
+def = Macro
+limit :: Int
+limit = 42
+defaultLimit :: Int
+defaultLimit = 42

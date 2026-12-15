@@ -30,11 +30,14 @@ module Macrame.Internal.Walk
 where
 
 import Data.Data (Data, gmapQ)
+import Data.List.NonEmpty (NonEmpty)
+import Data.List.NonEmpty qualified as NonEmpty
 import Data.Proxy (Proxy (..))
 import Data.Typeable (TyCon, cast, typeOf, typeRep, typeRepTyCon)
 import GHC.Data.FastString (FastString)
 import GHC.Hs
   ( ConDecl,
+    FamilyDecl,
     FieldOcc,
     ForeignDecl (..),
     FunDep,
@@ -67,6 +70,7 @@ import GHC.Hs
     Sig (..),
     SpliceDecl (..),
     SpliceDecoration (..),
+    TyClDecl,
   )
 import GHC.Parser.Annotation (LocatedN, getLocA, locA)
 import GHC.Types.Name.Occurrence (OccName, isSymOcc, isTvOcc, isVarOcc)
@@ -133,7 +137,11 @@ in a pattern, an occurrence in an expression.
 Defines: names a declaration at the top, or right inside a class or
 instance: function and pattern bindings, signatures, foreign imports,
 the fields of a data constructor, and the fields of a record pattern
-synonym.
+synonym. Also the names of type-level declarations, wherever they are:
+data, newtype, type synonym, type and data family, class, data
+constructors (H98 and GADT) and pattern synonyms. The family of an
+instance, and the names in standalone kind signatures and pattern
+synonym signatures, are not: they are OtherOccurrence.
 
 Binds: local variables: patterns, local functions and signatures,
 the other arguments of a pattern synonym, variables of a RULES or
@@ -366,7 +374,9 @@ go env x
   | Just b <- cast x = bind env b
   | Just s <- cast x = sig env s
   | Just mt <- cast x = match env mt
-  | Just (c :: ConDecl GhcPs) <- cast x = children env {field = Defines} c
+  | Just (d :: TyClDecl GhcPs) <- cast x = declaring env d
+  | Just (d :: FamilyDecl GhcPs) <- cast x = declaring env d
+  | Just (c :: ConDecl GhcPs) <- cast x = declaring env {field = Defines} c
   | Just (f :: FieldOcc GhcPs) <- cast x =
       map (event env . NameEvent env.field) (take 1 (names f))
   | Just (r :: RuleBndr GhcPs) <- cast x = ruleBinder env r
@@ -383,6 +393,18 @@ go env x
 
 children :: (Data a) => Env -> a -> [Event]
 children env = concat . gmapQ (go env)
+
+-- | A type-level declaration or a constructor: the names right under
+-- it are what it declares.
+declaring :: (Data a) => Env -> a -> [Event]
+declaring env = concat . gmapQ child
+  where
+    child :: (Data d) => d -> [Event]
+    child c
+      | Just (n :: LocatedN RdrName) <- cast c = [event env (NameEvent Defines n)]
+      | Just (ns :: NonEmpty (LocatedN RdrName)) <- cast c =
+          map (event env . NameEvent Defines) (NonEmpty.toList ns)
+      | otherwise = go env c
 
 -- | A name no handler took: a type variable binder, or some other
 -- occurrence. See Note [Name roles].
@@ -475,13 +497,14 @@ defining env = case env.depth of
   Top -> Defines
   Local -> Binds
 
--- | Pattern synonym arguments bind; the same variables in the pattern
--- are not reported again.
+-- | The name of a pattern synonym defines; its arguments bind, and the
+-- same variables in the pattern are not reported again.
 patSyn :: Env -> PatSynBind GhcPs GhcPs -> [Event]
 patSyn env psb = case psb of
-  PSB {psb_args = args, psb_def = def, psb_dir = dir} ->
+  PSB {psb_id = name, psb_args = args, psb_def = def, psb_dir = dir} ->
     let ns = arguments args
-     in [event env (NameEvent role n) | (role, n) <- ns]
+     in event env (NameEvent Defines name)
+          : [event env (NameEvent role n) | (role, n) <- ns]
           ++ go env {skip = map (rdrNameOcc . unLoc . snd) ns} def
           ++ go env dir
   where

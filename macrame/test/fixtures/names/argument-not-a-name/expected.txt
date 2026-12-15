@@ -1,0 +1,4 @@
+ArgumentNotAName.hs:11:6: error:
+    [Macrame] 'M.size' is a binder or part of a name expression, so it cannot be qualified
+        field  (ArgumentNotAName.hs:8:40)
+      in the expansion of ArgumentNotAName.getter, used at ArgumentNotAName.hs:11:6

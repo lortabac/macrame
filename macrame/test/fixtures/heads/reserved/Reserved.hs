@@ -38,5 +38,5 @@ macro m9 (p :: each) = 1
 macro each x = 1
 
 m10 :: Macro (Expr -> Expr)
-macro m10 (L.Each x) = 1
+macro m10 (L.Each _x) = 1
 macro m10 _ = 2

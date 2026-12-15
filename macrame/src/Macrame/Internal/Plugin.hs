@@ -55,7 +55,13 @@ import GHC.Types.SrcLoc
 import GHC.Unit.Module (Module, ModuleName, moduleName)
 import GHC.Utils.Logger (Logger, logMsg)
 import GHC.Utils.Outputable (ppr, text, vcat, (<+>))
-import Macrame.Internal.Bodies (MacroBody (..), ReadBodies (..), clauseTable, readBodies)
+import Macrame.Internal.Bodies
+  ( ClauseBody (..),
+    MacroBody (..),
+    ReadBodies (..),
+    clauseTable,
+    readBodies,
+  )
 import Macrame.Internal.Clause
   ( Collection (..),
     Definition (..),
@@ -231,7 +237,7 @@ macros ms opts result = do
       let ownBodies =
             Map.fromListWith
               (++)
-              [ (b.heads.macro.definition.name, map (.term) (toList b.bodies))
+              [ (b.heads.macro.definition.name, map (.body.term) (toList b.bodies))
               | b <- own
               ]
       -- The types of this module's own reading, before loading: those
@@ -304,6 +310,7 @@ macros ms opts result = do
       expansionEnv =
         ExpandEnv
           { table = maybe Map.empty (\p -> Map.union (local p) p.loaded.table) parts,
+            here = ms.ms_mod,
             binders = bindingSpans events <> maybe mempty (.loaded.binders) parts,
             limits = limitsOf opts
           }

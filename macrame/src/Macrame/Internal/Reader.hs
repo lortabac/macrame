@@ -177,9 +177,10 @@ as do sections like (:@ T).
 Tags: the callback gets the name in the data namespace, as a tag is a
 data constructor even when written in a type.
 
-Variables: a body is read with the variables its head binds, by
-spelling. Where a part goes, a head variable reads as a Bound. The
-name after expand is never one: the use is found before its parts.
+Variables: a body is read with the variables its head binds and the
+placeholders of its where part, by spelling. Where a part goes, a head
+variable reads as a Bound. The name after expand is never one: the use
+is found before its parts.
 
 Sites: in opaque code, a site is a use, a ':@' chain, or any place a
 head variable stands. Also a naked line of a declaration quotation
@@ -227,7 +228,8 @@ instance Applicative Got where
 -- | Reading, in the caller's Applicative.
 type Reading m = Compose m Got
 
--- | The variables a head binds, by spelling, with their sorts.
+-- | The variables a head binds, and the placeholders of the clause, by
+-- spelling, with their sorts.
 type Variables = Map LexicalFastString Sort
 
 -- | What the readers carry.

@@ -1,0 +1,18 @@
+==================== Macrame: expansion of Getter ====================
+
+module Getter where
+import Macrame
+getter :: Macro (Var -> Var)
+getter = Macro
+getSize :: Int -> Int
+getSize = (+ 1)
+config :: Int
+config = 41
+n :: Int
+n = (getSize) config
+mkName :: Macro (Var -> Var)
+mkName = Macro
+m :: Int
+m = (getBoxSize) 2
+getBoxSize :: Int -> Int
+getBoxSize = (* 2)

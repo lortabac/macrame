@@ -7,4 +7,4 @@ g :: Macro (Expr -> Expr -> Expr)
 
 macro f x = x
 macro f x y = x
-macro g x y = y
+macro g _x y = y

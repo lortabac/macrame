@@ -18,3 +18,6 @@ QuotationNotWholeBody.hs:22:13: error:
 
 QuotationNotWholeBody.hs:25:14: error:
     [Macrame] A quotation can only be the whole body of a macro, as [d| ... |] or [t| ... |]
+
+QuotationNotWholeBody.hs:29:9: error:
+    [Macrame] A name binding must have the form 'Placeholder = name expression'

@@ -278,11 +278,14 @@ message d = case d of
     BoundTwice b ->
       lines'
         (q b.name <+> text "is bound twice")
-        ( positionLines
-            [(b.first, text "first binding"), (b.second, text "second binding")]
-        )
+        (positionLines [(b.first, text firstLine), (b.second, text secondLine)])
+      where
+        (firstLine, secondLine) = case b.binders of
+          TwoBindings -> ("first binding", "second binding")
+          HeadVariableAndBinding -> ("head variable", "name binding")
     UppercaseString u ->
       line (text "The string placeholder" <+> q u.name <+> text "must be lowercase")
+    ShowNotAtTop _ -> line (text "'show' can only stand at the top of a name binding")
   MalformedEach p -> line $ case p.problem of
     EachNotInFront ->
       text "'each' must stand in front of a list comprehension or a prefix equation"
@@ -668,6 +671,7 @@ termKind k = case k of
   ExpressionTerm -> text "an expression"
   TypeTerm -> text "a type"
   VariableTerm s -> text "a variable of sort" <+> shown s
+  PlaceholderTerm s -> text "a placeholder of sort" <+> shown s
   UseTerm s -> text "a use of sort" <+> shown s
   MacroTerm s -> text "a macro of sort" <+> shown s
   UppercaseName -> text "an uppercase name"

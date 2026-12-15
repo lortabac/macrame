@@ -1,0 +1,32 @@
+==================== Macrame: expansion of Lib ====================
+
+module Lib (
+        counter, labelled, getter
+    ) where
+import Macrame
+counter :: Macro (Var -> Decls)
+counter = Macro
+labelled :: Macro (Var -> Expr)
+labelled = Macro
+getter :: Macro (Var -> Var)
+getter = Macro
+==================== Macrame: expansion of App ====================
+
+module App where
+import Lib ( counter, labelled )
+import qualified Lib as L
+newtype Clicks
+  = Clicks Int
+  deriving Show
+incClicks :: Clicks -> Clicks
+incClicks (Clicks n) = Clicks (n + 1)
+start :: Clicks
+start = incClicks (Clicks 0)
+userName :: String
+userName = "Ann"
+d :: (String, String)
+d = ("Name", userName)
+getSize :: Int -> Int
+getSize = (+ 1)
+got :: Int
+got = (getSize) 1

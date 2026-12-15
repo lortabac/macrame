@@ -19,6 +19,7 @@ module Macrame.Internal.Clause
     collect,
     equationOf,
     readable,
+    spellingsIn,
 
     -- * Heads
     BadHead (..),
@@ -40,7 +41,10 @@ import Data.List.NonEmpty (NonEmpty (..), appendList, nonEmpty, (<|))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (fromMaybe, isJust)
 import Data.Semigroup (sconcat)
+import Data.Set (Set)
+import Data.Set qualified as Set
 import Data.Typeable (cast)
+import GHC.Data.FastString (LexicalFastString (..))
 import GHC.Data.Strict qualified as Strict
 import GHC.Hs
   ( DocDecl (..),
@@ -63,7 +67,6 @@ import GHC.Hs
     MatchGroup (..),
     Pat (..),
     Sig (..),
-    eqEmptyLocalBinds,
   )
 import GHC.Parser.Annotation (LocatedN, getLocA, locA)
 import GHC.Types.Fixity (LexicalFixity (..))
@@ -79,6 +82,7 @@ import GHC.Types.Name.Occurrence
     isTvOcc,
     isVarOcc,
     lookupOccEnv,
+    occNameFS,
     occNameString,
   )
 import GHC.Types.Name.Reader (RdrName (..), rdrNameOcc)
@@ -405,21 +409,26 @@ equationOf lm = case entry lm of
     Left _ -> Nothing
   Bad _ -> Nothing
 
--- | Whether the plugin reads an equation's body. A body with a loop
--- word (each, spread, Each, Spread) is not read: loops are skipped.
--- Nor is a clause with a @where@ part: its names are not variables of
--- the body.
+-- | Whether the plugin reads an equation. One with a loop word (each,
+-- spread, Each, Spread) in its body or its @where@ part is not read:
+-- loops are skipped.
 readable :: Equation -> Bool
-readable eq = not (hasLoopWord eq.body) && eqEmptyLocalBinds eq.binds
-
--- | Whether a body has a loop word anywhere.
-hasLoopWord :: Body -> Bool
-hasLoopWord b = case b of
-  ExprBody e -> any isLoopWord (namesIn e)
-  TyBody _ t -> any isLoopWord (namesIn t)
-  DeclsBody _ ds -> any isLoopWord (namesIn ds)
+readable eq = not (any isLoopWord (bodyNames eq.body ++ namesIn eq.binds))
   where
     isLoopWord n = isJust (loopWordOf (unLoc n))
+
+-- | The unqualified names in a body, by spelling, binders included.
+spellingsIn :: Body -> Set LexicalFastString
+spellingsIn b =
+  Set.fromList
+    [LexicalFastString (occNameFS o) | L _ (Unqual o) <- bodyNames b]
+
+-- | Every name in a body.
+bodyNames :: Body -> [LocatedN RdrName]
+bodyNames b = case b of
+  ExprBody e -> namesIn e
+  TyBody _ t -> namesIn t
+  DeclsBody _ ds -> namesIn ds
 
 -- | Every name inside.
 namesIn :: (Data a) => a -> [LocatedN RdrName]

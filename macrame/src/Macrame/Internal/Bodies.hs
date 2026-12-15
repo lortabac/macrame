@@ -3,6 +3,7 @@
 module Macrame.Internal.Bodies
   ( -- * Reading bodies
     MacroBody (..),
+    ClauseBody (..),
     ReadBodies (..),
     readBodies,
     clauseTable,
@@ -41,7 +42,14 @@ import Macrame.Internal.Diagnostic (Shown (..))
 import Macrame.Internal.Expand (Clause (..), Clauses (..), Table)
 import Macrame.Internal.Heads (MacroHeads (..), ReadHeads (..))
 import Macrame.Internal.Lookup (localMacroName, macroLookup)
-import Macrame.Internal.Pattern (Head (..), Lookups (..), Variable (..))
+import Macrame.Internal.Names
+  ( ClauseNames (..),
+    NameBindings,
+    noNameBindings,
+    readClauseNames,
+    unusedParameters,
+  )
+import Macrame.Internal.Pattern (Head (..), Lookups (..))
 import Macrame.Internal.Reader
   ( Got (..),
     TagLookup (..),
@@ -76,8 +84,11 @@ import Macrame.Internal.Walk (Owner (..))
 data MacroBody = MacroBody
   { heads :: MacroHeads,
     -- | One per equation, in order.
-    bodies :: NonEmpty Sorted
+    bodies :: NonEmpty ClauseBody
   }
+
+-- | One equation that read and checked: its name bindings and its body.
+data ClauseBody = ClauseBody {names :: NameBindings, body :: Sorted}
 
 -- | What reading the bodies gives.
 data ReadBodies = ReadBodies
@@ -94,7 +105,7 @@ data ReadBodies = ReadBodies
 -- | What became of one equation.
 data Outcome
   = Checked Sorted
-  | -- | Not read: it has a loop word or a @where@ part.
+  | -- | Not read: it has a loop word.
     Skipped
   | -- | Its macro is suspended, for these reasons.
     Suspends (NonEmpty Blocker)
@@ -106,6 +117,14 @@ judge m v = case v of
   Readable s -> Checked s
   Blocked bs -> Suspends bs
   Unreadable ds -> Failed [Owned (InClausesOf m) d | d <- toList ds]
+
+-- | One equation read: its warnings, what became of it, and its name
+-- bindings.
+data EquationRead = EquationRead
+  { warnings :: [Owned],
+    outcome :: Outcome,
+    names :: NameBindings
+  }
 
 -- | What became of one macro.
 data MacroResult = MacroResult
@@ -126,12 +145,14 @@ data MacroResult = MacroResult
 --
 -- - those of a macro that owns an error the walk found (in the
 --   diagnostics given): that error comes first;
--- - a body with a loop word (each, spread, Each, Spread): loops are
---   skipped;
--- - a clause with a @where@ part: its names are not variables of the
---   body, so they are skipped too;
+-- - a clause with a loop word (each, spread, Each, Spread), in its body
+--   or its @where@ part: loops are skipped;
 -- - a body that involves a suspended macro (in the set given), or has a
 --   metadata tag whose type GHC will reject: its macro is suspended.
+--
+-- A clause's name bindings are read first: an error there stops it.
+-- Then its unused head variables and placeholders are reported, even if
+-- the body check fails.
 --
 -- A macro gets its bodies only when every body was checked.
 readBodies ::
@@ -164,7 +185,7 @@ readBodies cx ref ms macros groups held scanned heads = do
       let r = h.macro
           name = r.definition.name
           seg = segmentOf cx.splices r.definition.signature.at
-          env tags vars =
+          env tags vars placeholders =
             Env
               { lookups =
                   Lookups
@@ -178,56 +199,87 @@ readBodies cx ref ms macros groups held scanned heads = do
                   modifyIORef' named (n :)
                   macroLookup cx ref macros groups held seg n,
                 variables = vars,
+                placeholders,
                 shown = \s d -> Shown (text (snippet source s d))
               }
           macro = mkRdrUnqual name
           owned d = Owned {owner = InClausesOf name, diagnostic = d}
           equation eq hd
-            | not (readable eq) = pure Skipped
-            | otherwise = do
-                found <- newIORef []
-                let vars = fmap (.sort) hd.variables
-                    tags n = do
-                      l <- tagLookup cx ref seg n
-                      case l of
-                        IsTag _ t -> modifyIORef' found ((n, t) :)
-                        _ -> pure ()
-                      pure l
-                got <- case eq.body of
-                  ExprBody e -> readBodyExpr tags cx.here vars e
-                  TyBody _ t -> readBodyType tags cx.here vars t
-                  DeclsBody at ds -> readBodyDecls tags cx.here vars at ds
-                -- A tag whose type GHC will reject suspends the macro,
-                -- like in the head check.
-                table <- readIORef ref
-                tagged <- readIORef found
-                let blocked =
-                      [ b
-                      | (n, t) <- reverse tagged,
-                        Blocked bs <- [readShape table.known (Just (tagAnchor n)) t],
-                        b <- toList bs
-                      ]
-                case (nonEmpty blocked, got) of
-                  (Just bs, _) -> pure (Suspends bs)
-                  (Nothing, Rejected ds) -> pure (Failed (map owned (toList ds)))
-                  (Nothing, Got t) ->
-                    judge name <$> checkBody (env tags vars) w macro r.sort.result t
-                    where
-                      w = writing eq.body
-      outcomes <-
+            | not (readable eq) =
+                pure EquationRead {warnings = [], outcome = Skipped, names = noNameBindings}
+            | otherwise = case readClauseNames hd.variables eq of
+                Left ds ->
+                  pure
+                    EquationRead
+                      { warnings = [],
+                        outcome = Failed (map owned (toList ds)),
+                        names = noNameBindings
+                      }
+                Right cn -> do
+                  o <- body eq cn
+                  let unused = unusedParameters hd.occurrences cn.bindings eq.body
+                  pure
+                    EquationRead
+                      { warnings = map owned unused,
+                        outcome = o,
+                        names = cn.bindings
+                      }
+          body eq cn = do
+            found <- newIORef []
+            let vars = cn.variables
+                tags n = do
+                  l <- tagLookup cx ref seg n
+                  case l of
+                    IsTag _ t -> modifyIORef' found ((n, t) :)
+                    _ -> pure ()
+                  pure l
+            got <- case eq.body of
+              ExprBody e -> readBodyExpr tags cx.here vars e
+              TyBody _ t -> readBodyType tags cx.here vars t
+              DeclsBody at ds -> readBodyDecls tags cx.here vars at ds
+            -- A tag whose type GHC will reject suspends the macro,
+            -- like in the head check.
+            table <- readIORef ref
+            tagged <- readIORef found
+            let blocked =
+                  [ b
+                  | (n, t) <- reverse tagged,
+                    Blocked bs <- [readShape table.known (Just (tagAnchor n)) t],
+                    b <- toList bs
+                  ]
+            case (nonEmpty blocked, got) of
+              (Just bs, _) -> pure (Suspends bs)
+              (Nothing, Rejected ds) -> pure (Failed (map owned (toList ds)))
+              (Nothing, Got t) ->
+                judge name
+                  <$> checkBody (env tags vars cn.placeholders) w macro r.sort.result t
+                where
+                  w = writing eq.body
+      results <-
         sequenceA (zipWith equation (toList r.definition.equations) (toList h.heads))
       written <- readIORef named
-      let checked = [s | Checked s <- outcomes]
+      let outcomes = map (.outcome) results
+          checked =
+            [ ClauseBody {names = e.names, body = s}
+            | e <- results,
+              Checked s <- [e.outcome]
+            ]
           complete = length checked == length outcomes
           blockers = concat [toList bs | Suspends bs <- outcomes]
       pure
         MacroResult
-          { diagnostics = concat [ds | Failed ds <- outcomes],
+          { diagnostics = concat [e.warnings ++ failed e.outcome | e <- results],
             body = if complete then MacroBody h <$> nonEmpty checked else Nothing,
             suspended = SuspendedMacro name <$> nonEmpty blockers,
             edges =
               [Edge name o | n <- reverse written, Just o <- [localMacroName cx seg n]]
           }
+
+-- | The diagnostics of an equation that failed.
+failed :: Outcome -> [Owned]
+failed o = case o of
+  Failed ds -> ds
+  _ -> []
 
 -- | How a body is written.
 writing :: Body -> WrittenAs
@@ -246,4 +298,5 @@ clauseTable here source bodies =
           hs = b.heads.heads
     ]
   where
-    clause h s = Clause {patterns = h.patterns, body = s.term, source}
+    clause h c =
+      Clause {patterns = h.patterns, names = c.names, body = c.body.term, source}
