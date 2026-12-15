@@ -139,6 +139,8 @@ relative to the first line:
   of more than 10 uses shows the 5 innermost, a line
   "... <n> more expansions ..." ("... 1 more expansion ..." for one),
   and the 5 outermost.
+- A message's own lines (notes, position lines) come right after the
+  first line; the quoted clause line and the chain come last.
 -}
 
 -- | Whether a diagnostic is reported under these options: the
@@ -465,13 +467,14 @@ message d = case d of
         ]
   UnknownType p -> case p.reason of
     NotDeclared ->
-      line $
+      typeNamed p.reported $
         q p.name
           <+> text "is not a type in scope;"
           <+> descOf
           <+> text "needs the name of a data type declared in this module"
     DeclaredAfterSplice ->
-      lines'
+      typeNamed'
+        p.reported
         (q p.name <+> text "is not a type in scope here")
         [ nest 4 $
             text "A name written before a Template Haskell splice cannot see"
@@ -479,21 +482,27 @@ message d = case d of
               <> text ", which is declared after it."
         ]
   AmbiguousType p ->
-    line $
+    typeNamed p.reported $
       text "The type name"
         <+> q p.name
         <+> text "is ambiguous: it could be"
         <+> alternatives p.candidates
-  NotLocalType p -> line $ case p.reason of
+  NotLocalType p -> typeNamed p.reported $ case p.reason of
     ImportedType g ->
       q p.name
         <+> text "refers to"
         <+> global g
         <> text ", declared in another module;"
-        <+> descOf
-        <+> text "can only describe a data type declared in this module"
+        <+> onlyLocal
+    WrittenElsewhere m ->
+      q p.name
+        <+> text "is written in module"
+        <+> ppr m
+        <> text ", so it cannot name a type of this module;"
+        <+> onlyLocal
   UnsupportedDeclaration p ->
-    lines'
+    typeNamed'
+      p.reported
       ( descOf
           <+> text "cannot describe"
           <+> q p.name
@@ -617,6 +626,13 @@ message d = case d of
   where
     line s = lines' s []
     expanded e first = lines' first (clauseLine e ++ chainLines e)
+    -- The message's own lines, then the quoted line and the chain.
+    typeNamed r first = typeNamed' r first []
+    typeNamed' r first own = lines' first (own ++ typeChain r)
+    typeChain r = case r of
+      AtName _ -> []
+      InExpansion e -> clauseLine e ++ chainLines e
+    onlyLocal = descOf <+> text "can only describe a data type declared in this module"
 
 -- | A message: the first line, then the lines below it.
 lines' :: SDoc -> [SDoc] -> SDoc

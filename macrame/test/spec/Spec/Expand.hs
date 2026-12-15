@@ -29,8 +29,8 @@ import GHC.Hs
     SpliceDecoration (..),
     tyClDeclLName,
   )
-import GHC.Parser.Annotation (LocatedN, getLocA)
-import GHC.Types.Name.Occurrence (OccName, mkTcOcc, mkVarOcc, occNameString)
+import GHC.Parser.Annotation (LocatedN, getLocA, locA)
+import GHC.Types.Name.Occurrence (OccName, mkDataOcc, mkTcOcc, mkVarOcc, occNameString)
 import GHC.Types.Name.Reader (RdrName, mkRdrUnqual, rdrNameOcc)
 import GHC.Types.SrcLoc
   ( GenLocated (..),
@@ -46,6 +46,8 @@ import Macrame.Internal.Check
   ( Env (..),
     MacroLookup (..),
     TypeLookup (..),
+    TypeResolution (..),
+    TypeVerdict (..),
     UsePlace (..),
     checkBody,
     checkTerm,
@@ -71,6 +73,7 @@ import Macrame.Internal.Diagnostic
   )
 import Macrame.Internal.Expand
   ( ExpandEnv (..),
+    Expanded (..),
     Limits (..),
     Outcome (..),
     Rewritten (..),
@@ -99,7 +102,8 @@ import Macrame.Internal.Reader
     readTypeUse,
   )
 import Macrame.Internal.Report (message)
-import Macrame.Internal.Scope (Entity (..))
+import Macrame.Internal.Resolve (Resolved (..), Segment (..))
+import Macrame.Internal.Scope (Entity (..), Resolution (..))
 import Macrame.Internal.Signature (ReadyMacro (..))
 import Macrame.Internal.Signature qualified as Signature
 import Macrame.Internal.Sort (MacroSort (..), Result (..), Sort)
@@ -201,7 +205,12 @@ sorts =
     ("fd", macroOf [dataDescS] tyS),
     ("gd", macroOf [dataDescS] tyS),
     ("areaD", macroOf [desc] tyS),
-    ("wrapD", macroOf [conS] tyS)
+    ("wrapD", macroOf [conS] tyS),
+    ("wrapK", macroOf [conS] dataDescS),
+    ("byNameK", macroOf [varS] dataDescS),
+    ("idCon", macroOf [conS] conS),
+    ("applyK", macroOf [Sort.Macro (macroOf [conS] dataDescS), conS] dataDescS),
+    ("colorsK", macroOf [] dataDescS)
   ]
 
 exprToExpr :: MacroSort
@@ -266,7 +275,8 @@ setupWith tc limits ls = do
                   here = testModule,
                   binders = bindingSpans events,
                   limits,
-                  descriptions = describeAll ds uses
+                  descriptions = describeAll ds uses,
+                  typeName = arriving ds
                 },
             uses,
             decls = collection.decls
@@ -342,14 +352,17 @@ checked ds e = do
         _ | t.at `elem` useLines -> UseAsLine
         _ -> UseInExpression
   case t.node of
-    -- A use of descOf alone, at its own sort, to see its result.
+    -- A use of descOf alone, or of a macro that gives a DataDesc, at its
+    -- own sort, to see its result.
     Use u
-      | occNameString (rdrNameOcc u.macro.name) == "descOf" ->
+      | givesDesc (occNameString (rdrNameOcc u.macro.name)) ->
           let atSort = checkTerm noVariables AsExpression InTerm dataDescS t
            in Sorted (Returns dataDescS) <$> verdict (runIdentity atSort)
     _ -> verdict (runIdentity (checkUse noVariables place t))
   where
     undefinedUse = error "not a use"
+    givesDesc m =
+      m == "descOf" || fmap (.result) (lookup m sorts) == Just (Returns dataDescS)
     noVariables =
       Env
         { lookups,
@@ -366,14 +379,45 @@ checked ds e = do
 
 -- | The data types of a module, for descOf.
 localTypes :: [LHsDecl GhcPs] -> LocatedN RdrName -> Identity TypeLookup
-localTypes ds n = Identity $ case [d | L _ (TyClD _ d) <- ds, nameOf d == o] of
-  d : _ -> case accepted d of
+localTypes ds n = Identity (TypeNamed (localVerdict ds n))
+
+-- | What a type name names in a module. A few names that are not
+-- declared stand for the other errors.
+localVerdict :: [LHsDecl GhcPs] -> LocatedN RdrName -> TypeVerdict
+localVerdict ds n = case [(l, d) | L l (TyClD _ d) <- ds, nameOf d == o] of
+  (l, d) : _ -> case accepted d of
     Right _ -> IsLocalType (Entity testModule o)
-    Left f -> TypeUnsupported noSrcSpan f
-  [] -> TypeNotFound NotDeclared
+    Left f -> TypeUnsupported (locA l) f
+  [] -> case occNameString o of
+    "Late" -> TypeNotFound DeclaredAfterSplice
+    "Amb" -> TypeAmbiguous (other "A") (other "B" :| [])
+    "Ext" -> TypeNotLocal (other "Lib")
+    _ -> TypeNotFound NotDeclared
   where
     o = mkTcOcc (occNameString (rdrNameOcc (unLoc n)))
     nameOf d = rdrNameOcc (unLoc (tyClDeclLName d))
+    other m = Entity (moduleNamed m) o
+
+-- | A type name resolved during expansion, in segment 1.
+arriving :: [LHsDecl GhcPs] -> LocatedN RdrName -> TypeResolution
+arriving ds n =
+  TypeResolution
+    { verdict = v,
+      resolved =
+        MkResolved
+          { name = unLoc n,
+            at = getLocA n,
+            segment = Segment 1,
+            found = case v of
+              IsLocalType e -> Found e
+              TypeNotLocal e -> Found e
+              TypeAmbiguous e es -> Ambiguous e es
+              _ -> NotInScope,
+            fallback = Nothing
+          }
+    }
+  where
+    v = localVerdict ds n
 
 -- | The descriptions of the data types of a module, as the plugin reads
 -- them.
@@ -449,7 +493,7 @@ lastUseWith tc limits ls k = do
   r <- setupWith tc limits ls
   pure $
     r >>= \s -> case reverse s.uses of
-      u : _ -> k u.term (expandUse s.env Set.empty u.term)
+      u : _ -> k u.term (expandUse s.env Set.empty u.term).outcome
       [] -> Left "no use"
 
 -- | The last use expands to this.
@@ -1314,17 +1358,177 @@ descOfTests tc =
         "y2 :: expand gd (expand descOf T)"
       ]
       ["[Macrame] The tag 'Nope' is not a data constructor in scope"],
-    expandTest "descOf: a name from a head variable is left alone" $
-      lastUse
-        tc
-        [ gdM,
-          "macro wrapD T = [t| expand gd (expand descOf T) |]",
-          "data Color = Red",
-          "y :: expand wrapD Color"
-        ]
-        (\_ o -> expect (shownOutcome o == "abandoned") ("got " ++ shownOutcome o))
+    givesTerm
+      tc
+      "descOf: a name from a head variable"
+      [wrapM, "data Color = Red | Green", "x = expand wrapK Color"]
+      "DataDesc Color [PosCon Red [], PosCon Green []]",
+    expandTest "descOf: a name from a head variable is compared with GHC" $ do
+      r <- setup tc [wrapM, "data Color = Red | Green", "x = expand wrapK Color"]
+      pure $
+        r >>= \s ->
+          let w = expandModule s.env s.uses s.decls
+              shown = [(oneLine n.name, spanText n.at) | n <- w.resolved]
+           in expect (shown == [("Color", "Test.hs:4:18-22")]) ("got " ++ show shown),
+    givesTerm
+      tc
+      "descOf: a built name"
+      [ "macro byNameK x = expand descOf T",
+        "  where T = capitalize x",
+        "data Color = Red | Green",
+        "x = expand byNameK color"
+      ]
+      "DataDesc Color [PosCon Red [], PosCon Green []]",
+    givesTerm
+      tc
+      "descOf: the result of a use"
+      [ "macro idCon c = c",
+        "data Color = Red | Green",
+        "x = expand descOf (expand idCon Color)"
+      ]
+      "DataDesc Color [PosCon Red [], PosCon Green []]",
+    givesTerm
+      tc
+      "descOf: passed by name"
+      [ "macro applyK f x = expand f x",
+        "data Color = Red | Green",
+        "x = expand applyK descOf Color"
+      ]
+      "DataDesc Color [PosCon Red [], PosCon Green []]",
+    givesTerm
+      tc
+      "descOf: a clause name through a variable"
+      [ wrapM,
+        "macro colorsK = expand wrapK Color",
+        "data Color = Red | Green",
+        "x = expand colorsK"
+      ]
+      "DataDesc Color [PosCon Red [], PosCon Green []]",
+    gives
+      tc
+      "descOf: through a variable, not declared"
+      [wrapM, "x = expand wrapK Missing"]
+      (throughWrap notDeclared "Test.hs:3:5"),
+    gives
+      tc
+      "descOf: through a variable, after a splice"
+      [wrapM, "x = expand wrapK Late"]
+      ( throughWrap
+          ( "'Late' is not a type in scope here A name written before a Template "
+              ++ "Haskell splice cannot see 'Late', which is declared after it."
+          )
+          "Test.hs:3:5"
+      ),
+    gives
+      tc
+      "descOf: through a variable, ambiguous"
+      [wrapM, "x = expand wrapK Amb"]
+      ( throughWrap
+          "The type name 'Amb' is ambiguous: it could be A.Amb or B.Amb"
+          "Test.hs:3:5"
+      ),
+    gives
+      tc
+      "descOf: through a variable, imported"
+      [wrapM, "x = expand wrapK Ext"]
+      ( throughWrap
+          ( "'Ext' refers to Lib.Ext, declared in another module; "
+              ++ "'descOf' can only describe a data type declared in this module"
+          )
+          "Test.hs:3:5"
+      ),
+    gives
+      tc
+      "descOf: through a variable, unsupported"
+      [wrapM, "data Param a = Param a", "x = expand wrapK Param"]
+      ( throughWrap
+          ( "'descOf' cannot describe 'Param': it has type parameters "
+              ++ "Test.hs:3:1: the declaration of 'Param'"
+          )
+          "Test.hs:4:5"
+      ),
+    expandTest "descOf: a name written elsewhere is not looked up" $
+      elsewhere tc Nothing,
+    expandTest "descOf: a name written elsewhere, with a referent" $
+      elsewhere tc (Just (Entity testModule (mkTcOcc "Color"))),
+    expandTest "descOf: a referent that is not a type is resolved again" $ do
+      let dataCon i = i {referent = Just (Entity testModule (mkDataOcc "Color"))}
+      o <- changedArgument tc dataCon id
+      pure $
+        o >>= \x ->
+          let g = shownOutcome x
+              want = "term DataDesc Color [PosCon Red [], PosCon Green []]"
+           in expect (g == want) ("got " ++ g),
+    givesTerm
+      tc
+      "descOf: a name from a head variable, with metadata"
+      [wrapM, "data Color = Red", "x = expand wrapK (Color :@ Opt)"]
+      "DataDesc (Color :@ Opt) [PosCon Red []]",
+    moduleGives
+      tc
+      "descOf: through a variable, a field use that fails is reported once"
+      [ "macro areaD (Record _ _) = [t| Int |]",
+        "data T = T (expand areaD (Sum A []))",
+        "y :: expand wrapD T",
+        "macro wrapD T = [t| expand gd (expand descOf T) |]",
+        gdM
+      ]
+      [ failureLine
+          "No clause of 'areaD' matches its arguments"
+          ["Test.areaD, used at Test.hs:3:13"]
+      ],
+    moduleGives
+      tc
+      "descOf: through a variable, a field type that does not read, reported once"
+      [ gdM,
+        "macro wrapD T = [t| expand gd (expand descOf T) |]",
+        "data T = T (Int :@ Nope)",
+        "y1 :: expand wrapD T",
+        "y2 :: expand wrapD T"
+      ]
+      ["[Macrame] The tag 'Nope' is not a data constructor in scope"],
+    moduleGivesWith
+      tc
+      defaultLimits {depth = 1}
+      "descOf: the type name before the limits"
+      [ gdM,
+        "macro wrapD T = [t| expand gd (expand descOf T) |]",
+        "y :: expand wrapD Missing"
+      ]
+      [ failureLineQuoting
+          notDeclared
+          "expand descOf T (Test.hs:3:32)"
+          ["Macrame.descOf, used at Test.hs:3:32", "Test.wrapD, used at Test.hs:4:6"]
+      ],
+    moduleGives
+      tc
+      "descOf: a cycle through a variable, reported once"
+      [ gdM,
+        "macro wrapD T = [t| expand gd (expand descOf T) |]",
+        "data T = T (expand wrapD T)",
+        "y :: expand gd (expand descOf T)"
+      ]
+      [ failureLine
+          "'wrapD' is used again with the same arguments while it is being expanded"
+          [ "Test.wrapD, used at Test.hs:4:13",
+            "Macrame.descOf, used at Test.hs:3:32",
+            "Test.wrapD, used at Test.hs:4:13"
+          ]
+      ]
   ]
   where
+    wrapM = "macro wrapK T = expand descOf T"
+    notDeclared =
+      "'Missing' is not a type in scope; "
+        ++ "'descOf' needs the name of a data type declared in this module"
+    throughWrap m at =
+      failureQuoting
+        m
+        "expand descOf T"
+        "Test.hs:2:17"
+        ["Macrame.descOf, used at Test.hs:2:17", "Test.wrapK, used at " ++ at]
+    failureLineQuoting m q fs =
+      unwords (("[Macrame] " ++ m) : q : map ("in the expansion of " ++) fs)
     fdM = "macro fd (DataDesc _ (PosCon _ (t : _) : _)) = [t| t |]"
     gdM = "macro gd _ = [t| Int |]"
     shapeD = "data Shape = Circle Double | Rect { width, height :: Double }"
@@ -1335,6 +1539,61 @@ descOfTests tc =
         ++ "-fplugin-opt=Macrame:max-expansions=<n>"
     expansionsUpTo n = defaultLimits {expansions = n}
     failureLine m fs = unwords (("[Macrame] " ++ m) : map ("in the expansion of " ++) fs)
+
+-- | Expand @expand wrapK Color@ with its argument and the environment
+-- changed.
+changedArgument ::
+  Toolchain ->
+  (Identifier -> Identifier) ->
+  (ExpandEnv -> ExpandEnv) ->
+  IO (Either String Outcome)
+changedArgument tc f g = do
+  r <-
+    setup
+      tc
+      [ "macro wrapK T = expand descOf T",
+        "data Color = Red | Green",
+        "x = expand wrapK Color"
+      ]
+  pure $
+    r >>= \s -> case reverse s.uses of
+      u : _
+        | Use use <- u.term.node,
+          [a] <- use.arguments,
+          Ident i <- a.node -> do
+            let a' = a {node = Ident (f i)}
+                t = u.term {node = Use use {arguments = [a']}}
+            Right (expandUse (g s.env) Set.empty t).outcome
+      _ -> Left "no use"
+
+-- | A name written in Lib reaches descOf: it is never looked up, so
+-- 'typeName' must not be called.
+elsewhere :: Toolchain -> Maybe Entity -> IO (Either String ())
+elsewhere tc ref = do
+  let fromLib i = i {writtenIn = moduleNamed "Lib", referent = ref}
+      noLookup :: ExpandEnv -> ExpandEnv
+      noLookup e =
+        ExpandEnv
+          { table = e.table,
+            here = e.here,
+            binders = e.binders,
+            limits = e.limits,
+            descriptions = e.descriptions,
+            typeName = \_ -> error "looked up"
+          }
+  o <- changedArgument tc fromLib noLookup
+  pure $
+    o >>= \x ->
+      let g = shownOutcome x
+          want =
+            unwords
+              [ "failed: [Macrame] 'Color' is written in module Lib, so it cannot name",
+                "a type of this module; 'descOf' can only describe a data type declared",
+                "in this module expand descOf T (Test.hs:2:17) in the expansion of",
+                "Macrame.descOf, used at Test.hs:2:17 in the expansion of Test.wrapK,",
+                "used at Test.hs:4:5"
+              ]
+       in expect (g == want) ("got " ++ g)
 
 -- | The diagnostics of expanding a whole module, each on one line.
 moduleGives :: Toolchain -> String -> [String] -> [String] -> Test

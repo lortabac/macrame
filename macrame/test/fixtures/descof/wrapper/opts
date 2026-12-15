@@ -1,0 +1,1 @@
+-fplugin-opt=Macrame:dump-expansions -Werror -Wno-incomplete-patterns -Wno-unused-imports

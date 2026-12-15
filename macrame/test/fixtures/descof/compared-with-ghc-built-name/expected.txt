@@ -1,0 +1,21 @@
+ComparedWithGhcBuiltName.hs:35:8: error:
+    [Macrame] The plugin resolved 'Gen' to ComparedWithGhcBuiltName.Gen, but GHC finds it not in scope
+        This is a bug in Macrame; please report it.
+
+==================== Macrame: expansion of ComparedWithGhcBuiltName ====================
+
+module ComparedWithGhcBuiltName where
+import Macrame
+outline :: Macro (DataDesc -> Expr)
+outline = Macro
+constrs :: Macro ([Constr] -> Expr)
+constrs = Macro
+count :: Macro ([Ty] -> Expr)
+count = Macro
+countFields :: Macro ([Field] -> Expr)
+countFields = Macro
+byName :: Macro (Var -> Expr)
+byName = Macro
+data Gen = Gen
+gens :: [(String, Int)]
+gens = [("Gen", 0)]

@@ -1,4 +1,6 @@
 {-# LANGUAGE TemplateHaskellQuotes #-}
+-- descOf is only used by macros, so GHC warns about the import.
+{-# OPTIONS_GHC -Wno-unused-imports #-}
 
 -- | Macros that other modules use:
 --
@@ -7,10 +9,21 @@
 -- * named, a declaration macro;
 -- * counter, a declaration macro with built names;
 -- * pair, a type macro;
--- * constructorNames, a declaration macro that takes a description.
-module Examples.Lib (swap, allOf, pub, named, counter, pair, constructorNames) where
+-- * constructorNames, a declaration macro that takes a description;
+-- * constructorList, a wrapper that names descOf on its argument.
+module Examples.Lib
+  ( swap,
+    allOf,
+    pub,
+    named,
+    counter,
+    pair,
+    constructorNames,
+    constructorList,
+  )
+where
 
-import Macrame (Con, Constr (..), DataDesc (..), Decls, Expr, Macro, Str, Ty, Var)
+import Macrame (Con, Constr (..), DataDesc (..), Decls, Expr, Macro, Str, Ty, Var, descOf)
 
 -- | The two parts, the other way round.
 swap :: Macro ((Expr, Expr) -> Expr)
@@ -73,6 +86,14 @@ macro constructorNames f (DataDesc _ cs) =
     f :: [String]
     f = expand conNames cs
     |]
+
+-- | The constructor names of a type declared where it is used, as a list
+-- named after the type: @expand constructorList Size@ defines @sizeNames@.
+constructorList :: Macro (Con -> Decls)
+
+macro constructorList T = [d|expand constructorNames n (expand descOf T)|]
+  where
+    n = uncapitalize T ++ "Names"
 
 -- | The names of some constructors, as strings.
 conNames :: Macro ([Constr] -> Expr)

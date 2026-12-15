@@ -1,0 +1,6 @@
+VariableAfterSplice.hs:32:9: error:
+    [Macrame] 'Late' is not a type in scope here
+        A name written before a Template Haskell splice cannot see 'Late', which is declared after it.
+        expand descOf T  (VariableAfterSplice.hs:29:32)
+      in the expansion of Macrame.descOf, used at VariableAfterSplice.hs:29:32
+      in the expansion of VariableAfterSplice.wrap, used at VariableAfterSplice.hs:32:9

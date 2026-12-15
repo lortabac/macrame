@@ -646,20 +646,27 @@ builders =
             limit = TooManyExpansions 50
           },
     -- The type named after descOf
-    \h -> UnknownType MkUnknownType {at = h, name = tc "User", reason = NotDeclared},
     \h ->
-      UnknownType MkUnknownType {at = h, name = tc "User", reason = DeclaredAfterSplice},
+      UnknownType
+        MkUnknownType {reported = AtName h, name = tc "User", reason = NotDeclared},
+    \h ->
+      UnknownType
+        MkUnknownType
+          { reported = AtName h,
+            name = tc "User",
+            reason = DeclaredAfterSplice
+          },
     \h ->
       AmbiguousType
         MkAmbiguousType
-          { at = h,
+          { reported = AtName h,
             name = tc "User",
             candidates = Alternatives (globTc "A" "User") (globTc "B" "User" :| [])
           },
     \h ->
       NotLocalType
         MkNotLocalType
-          { at = h,
+          { reported = AtName h,
             name = tc "User",
             reason = ImportedType (globTc "Lib" "User")
           }
@@ -679,11 +686,63 @@ builders =
         NotDataDeclaration TypeDataDeclaration,
         NotDataDeclaration OtherDeclaration
       ]
+    -- The same, during expansion: the name arrived through 'wrap'.
+    ++ [ \h ->
+           UnknownType
+             MkUnknownType
+               { reported = throughWrap h,
+                 name = tc "User",
+                 reason = NotDeclared
+               },
+         \h ->
+           UnknownType
+             MkUnknownType
+               { reported = throughWrap h,
+                 name = tc "Late",
+                 reason = DeclaredAfterSplice
+               },
+         \h ->
+           AmbiguousType
+             MkAmbiguousType
+               { reported = throughWrap h,
+                 name = tc "User",
+                 candidates = Alternatives (globTc "A" "User") (globTc "B" "User" :| [])
+               },
+         \h ->
+           NotLocalType
+             MkNotLocalType
+               { reported = throughWrap h,
+                 name = tc "User",
+                 reason = ImportedType (globTc "Lib" "User")
+               },
+         \h ->
+           NotLocalType
+             MkNotLocalType
+               { reported = throughWrap h,
+                 name = tc "User",
+                 reason = WrittenElsewhere (mkModuleName "Lib")
+               },
+         \h ->
+           UnsupportedDeclaration
+             MkUnsupportedDeclaration
+               { reported = throughWrap h,
+                 name = tc "Param",
+                 declaredAt = loc "App.hs" 27 1,
+                 feature = HasTypeParameters
+               }
+       ]
   where
+    throughWrap h =
+      InExpansion
+        Expansion
+          { line = Just ClauseLine {text = "expand descOf T", at = loc "Lib.hs" 6 32},
+            inner = [Frame {macro = glob "Macrame" "descOf", at = loc "Lib.hs" 6 32}],
+            use = Frame {macro = glob "Lib" "wrap", at = h}
+          }
     unsupported f h =
       UnsupportedDeclaration
         MkUnsupportedDeclaration
-          { at = h,
+          { reported = AtName h,
             name = tc "T",
             declaredAt = loc "Shapes.hs" 5 1,
             feature = f

@@ -92,6 +92,8 @@ module Macrame.Internal.Diagnostic
     GhcAnswer (..),
 
     -- * The type named after descOf
+    Reported (..),
+    reportedAt,
     UnknownType (..),
     UnknownTypeReason (..),
     AmbiguousType (..),
@@ -736,11 +738,20 @@ data Answer = One Global | Several Alternatives
 data GhcAnswer = GhcFound Answer | GhcNotInScope
 
 -- The type named after descOf. All four are at the type name, at a use
--- or in a clause of the module.
+-- or in a clause of the module, or during expansion, with the chain.
 
--- | The name after descOf is not a type in scope. At the name.
+-- | Where an error about the type named after descOf is reported.
+data Reported
+  = -- | At the name, written as the argument at a use or in a clause.
+    AtName SrcSpan
+  | -- | During expansion, with the chain: the name arrived through a
+    -- variable, was built, is the result of a use, or was written in
+    -- another module.
+    InExpansion Expansion
+
+-- | The name after descOf is not a type in scope.
 data UnknownType = MkUnknownType
-  { at :: SrcSpan,
+  { reported :: Reported,
     name :: RdrName,
     reason :: UnknownTypeReason
   }
@@ -752,29 +763,32 @@ data UnknownTypeReason
   | -- | Declared after a top-level splice that the name stands before.
     DeclaredAfterSplice
 
--- | The name after descOf refers to two types. At the name.
+-- | The name after descOf refers to two types.
 data AmbiguousType = MkAmbiguousType
-  { at :: SrcSpan,
+  { reported :: Reported,
     name :: RdrName,
     candidates :: Alternatives
   }
 
--- | The name after descOf is a type of another module. At the name.
+-- | The name after descOf is not a type of this module.
 data NotLocalType = MkNotLocalType
-  { at :: SrcSpan,
+  { reported :: Reported,
     name :: RdrName,
     reason :: NotLocalReason
   }
 
 -- | Why the type is not one of this module.
-newtype NotLocalReason
+data NotLocalReason
   = -- | Imported here, declared in that module.
     ImportedType Global
+  | -- | Written in a clause of that module, or in an argument one of its
+    -- clauses passes. Only during expansion: it is never looked up.
+    WrittenElsewhere ModuleName
 
--- | The name after descOf is a declaration it can't describe. At the
--- name, with the declaration's place.
+-- | The name after descOf is a declaration it can't describe, with the
+-- declaration's place.
 data UnsupportedDeclaration = MkUnsupportedDeclaration
-  { at :: SrcSpan,
+  { reported :: Reported,
     name :: RdrName,
     -- | The declaration.
     declaredAt :: SrcSpan,
@@ -938,6 +952,12 @@ data BadPluginOption = MkBadPluginOption {at :: SrcSpan, problem :: OptionError}
 
 -- Locations and levels
 
+-- | Where a Reported points: the name, or the use the chain ends at.
+reportedAt :: Reported -> SrcSpan
+reportedAt r = case r of
+  AtName s -> s
+  InExpansion e -> e.use.at
+
 -- | Where a diagnostic is reported.
 location :: Diagnostic -> SrcSpan
 location d = case d of
@@ -978,10 +998,10 @@ location d = case d of
   UnknownTag p -> p.at
   AmbiguousTag p -> p.at
   ResolutionMismatch p -> p.at
-  UnknownType p -> p.at
-  AmbiguousType p -> p.at
-  NotLocalType p -> p.at
-  UnsupportedDeclaration p -> p.at
+  UnknownType p -> reportedAt p.reported
+  AmbiguousType p -> reportedAt p.reported
+  NotLocalType p -> reportedAt p.reported
+  UnsupportedDeclaration p -> reportedAt p.reported
   NoMatchingMacroClause p -> p.expansion.use.at
   ArgumentNotAName p -> p.expansion.use.at
   NamePrefixMismatch p -> p.expansion.use.at

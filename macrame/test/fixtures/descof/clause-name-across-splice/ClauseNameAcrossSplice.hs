@@ -1,7 +1,11 @@
--- A type name that arrives through a head variable. Such names are not
--- resolved yet: the use is left as written, and GHC reports the expand
--- it cannot find.
-module VariableLeftAsWritten where
+{-# LANGUAGE TemplateHaskell #-}
+
+-- A name written in a clause before a splice reaches descOf through a
+-- variable. It is resolved where the outermost use is, after the
+-- splice, so it sees Late. Written as macro direct = expand descOf Late
+-- here, it would be UnknownType: a name in the clause itself is looked
+-- up where the macro's signature is.
+module ClauseNameAcrossSplice where
 
 import Macrame
 
@@ -27,7 +31,12 @@ macro countFields (_ : fs) = 1 + expand countFields fs
 wrap :: Macro (Con -> Expr)
 macro wrap T = expand outline (expand descOf T)
 
-data Color = Red | Green
+colorsOf :: Macro Expr
+macro colorsOf = expand wrap Late
 
-colors :: [(String, Int)]
-colors = expand wrap Color
+$(pure [])
+
+data Late = Late
+
+lates :: [(String, Int)]
+lates = expand colorsOf

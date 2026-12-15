@@ -1,0 +1,22 @@
+==================== Macrame: expansion of Lib ====================
+
+module Lib where
+import Macrame
+outline :: Macro (DataDesc -> Expr)
+outline = Macro
+constrs :: Macro ([Constr] -> Expr)
+constrs = Macro
+count :: Macro ([Ty] -> Expr)
+count = Macro
+countFields :: Macro ([Field] -> Expr)
+countFields = Macro
+applyTo :: Macro (Macro (Con -> DataDesc) -> Con -> Expr)
+applyTo = Macro
+==================== Macrame: expansion of App ====================
+
+module App where
+import Lib
+import Macrame
+data Color = Red | Green
+colors :: [(String, Int)]
+colors = [("Red", 0), ("Green", 0)]

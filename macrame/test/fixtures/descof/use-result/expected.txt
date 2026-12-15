@@ -1,0 +1,17 @@
+==================== Macrame: expansion of UseResult ====================
+
+module UseResult where
+import Macrame
+outline :: Macro (DataDesc -> Expr)
+outline = Macro
+constrs :: Macro ([Constr] -> Expr)
+constrs = Macro
+count :: Macro ([Ty] -> Expr)
+count = Macro
+countFields :: Macro ([Field] -> Expr)
+countFields = Macro
+idCon :: Macro (Con -> Con)
+idCon = Macro
+data Color = Red | Green
+colors :: [(String, Int)]
+colors = [("Red", 0), ("Green", 0)]

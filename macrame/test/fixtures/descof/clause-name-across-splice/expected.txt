@@ -1,0 +1,20 @@
+==================== Macrame: expansion of ClauseNameAcrossSplice ====================
+
+module ClauseNameAcrossSplice where
+import Macrame
+outline :: Macro (DataDesc -> Expr)
+outline = Macro
+constrs :: Macro ([Constr] -> Expr)
+constrs = Macro
+count :: Macro ([Ty] -> Expr)
+count = Macro
+countFields :: Macro ([Field] -> Expr)
+countFields = Macro
+wrap :: Macro (Con -> Expr)
+wrap = Macro
+colorsOf :: Macro Expr
+colorsOf = Macro
+$(pure [])
+data Late = Late
+lates :: [(String, Int)]
+lates = [("Late", 0)]

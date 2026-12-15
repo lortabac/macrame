@@ -1,11 +1,10 @@
 {-# OPTIONS_GHC -Wno-unused-imports #-}
 
--- The imports are used only by macros; marking them used is the
--- warnings bookkeeping task (T22).
+-- The imports are used only by macros, so GHC warns about them.
 module Main (main, answer, double) where
 
 import Control.Monad (unless)
-import Examples.Lib (allOf, constructorNames, counter, named, pair, pub)
+import Examples.Lib (allOf, constructorList, constructorNames, counter, named, pair, pub)
 import Examples.Shapes (swap)
 import Macrame (Expr, Macro, descOf)
 import System.Exit (exitFailure)
@@ -23,6 +22,8 @@ main = do
           && show (incClicks (Clicks 1)) == "Clicks 2"
           && colorNames == ["Red", "Green", "Blue"]
           && start == Red
+          && sizeNames == ["Small", "Large"]
+          && smallest == Small
   unless ok exitFailure
 
 -- A type and a function, generated.
@@ -40,6 +41,16 @@ start = Red
 
 -- The names of the colors, from the declaration.
 expand constructorNames colorNames (expand descOf Color)
+
+-- | Two sizes.
+data Size = Small | Large deriving (Eq, Show)
+
+-- | The smallest size.
+smallest :: Size
+smallest = Small
+
+-- The names of the sizes, through a wrapper of another module.
+expand constructorList Size
 
 -- | The origin of the plane.
 origin :: expand pair Int
