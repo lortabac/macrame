@@ -1,0 +1,2 @@
+FractionalLiteral.hs:12:15: error: [GHC-58481]
+    parse error on input ‘2.5’

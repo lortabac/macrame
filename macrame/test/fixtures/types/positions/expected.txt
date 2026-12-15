@@ -1,0 +1,30 @@
+==================== Macrame: expansion of Positions ====================
+
+module Positions where
+import Macrame
+pair :: Macro (Ty -> Ty)
+pair = Macro
+showy :: Macro (Ty -> Ty)
+showy = Macro
+both :: Macro (Ty -> Ty)
+both = Macro
+data P = P ((Int, Int)) !((Int, Int))
+data R = R {left :: (Int, Int), right :: (Bool, Bool)}
+type S = (Int, Int)
+class C a
+instance C ((Int, Int))
+data G = G
+instance (Show G) where
+  show _ = "G"
+e :: ((Show a, Eq a)) => a -> String
+e = show
+e2 :: ((Show a), Eq a) => a -> Bool
+e2 x = x == x
+class ((Show a)) => D a
+h :: Int
+h = fst ((1, 2) :: (Int, Int))
+data T a where MkT :: (Int, Int) -> T Int
+type family F a
+type instance F Int = (Bool, Bool)
+data W = W ((Int, Int))
+deriving instance Show W

@@ -105,9 +105,9 @@ import Macrame.Internal.Term
   )
 import Macrame.Internal.Uses (isOutermostUse)
 import Macrame.Internal.Walk (Event (..), What (..), walk)
-import Macrame.Internal.Writer (writeDecls, writeExpr)
+import Macrame.Internal.Writer (writeDecls, writeExpr, writeType)
 import Spec.Parse (parseModuleText)
-import Spec.Pattern (conS, expr, listOf, lookups, strS, tagRef, varS)
+import Spec.Pattern (conS, expr, listOf, lookups, strS, tagRef, tyS, varS)
 import Spec.Session (Toolchain)
 import Spec.Term (baseExtensions, binderSpans, moduleNamed, testModule)
 import Spec.Test (Test (..), Verdict (..))
@@ -158,7 +158,12 @@ sorts =
     ("pair2", macroOf [expr, expr] expr),
     ("outer2", macroOf [] expr),
     ("twoH", exprToExpr),
-    ("drop1", exprToExpr)
+    ("drop1", exprToExpr),
+    ("pairT", macroOf [tyS] tyS),
+    ("withEnv", macroOf [tyS] tyS),
+    ("quadT", macroOf [tyS] tyS),
+    ("idT", macroOf [tyS] tyS),
+    ("annot", macroOf [expr, tyS] expr)
   ]
 
 exprToExpr :: MacroSort
@@ -365,6 +370,14 @@ givesWith :: Toolchain -> Limits -> String -> [String] -> String -> Test
 givesWith tc limits n ls want = expandTest n $ lastUseWith tc limits ls $ \_ o ->
   let g = shownOutcome o in expect (g == want) ("got " ++ g)
 
+-- | Like 'gives', for a use in a type: the result is written as a type.
+givesType :: Toolchain -> String -> [String] -> String -> Test
+givesType tc n ls want = expandTest n $ lastUse tc ls $ \_ o -> case o of
+  Done t -> case writeType (erase t) of
+    Just ty -> expect (oneLine ty == want) ("got " ++ oneLine ty)
+    Nothing -> Left "not a type"
+  _ -> Left ("got " ++ shownOutcome o)
+
 -- | The last use expands to a term that prints like this, before
 -- erasure.
 givesTerm :: Toolchain -> String -> [String] -> String -> Test
@@ -393,6 +406,7 @@ expandTests tc =
   basicTests tc
     ++ metadataTests tc
     ++ nameTests tc
+    ++ typeTests tc
     ++ errorTests tc
     ++ abandonTests tc
     ++ lineTests tc
@@ -463,6 +477,37 @@ metadataTests tc =
   where
     optM = ["macro opt = x :@ Optional"]
     checkM = ["macro check (_ :@ Optional) = True", "macro check _ = False"]
+
+typeTests :: Toolchain -> [Test]
+typeTests tc =
+  [ givesType tc "a use in a type" (pairM ++ ["x :: expand pairT Int"]) "(Int, Int)",
+    givesType
+      tc
+      "type variables are copied"
+      ["macro withEnv t = [t| env -> t |]", "x :: expand withEnv Int"]
+      "env -> Int",
+    givesType
+      tc
+      "a use in a type body"
+      ( pairM
+          ++ [ "macro quadT t = [t| expand pairT (expand pairT t) |]",
+               "x :: expand quadT Int"
+             ]
+      )
+      "((Int, Int), (Int, Int))",
+    givesType
+      tc
+      "a literal from a type"
+      ["macro idT t = [t| t |]", "x :: Proxy (expand idT \"s\")"]
+      "\"s\"",
+    gives
+      tc
+      "the keyword is dropped at a type"
+      ["macro annot e t = (e :: t)", "x = expand annot 1 (type (Maybe Int))"]
+      "(1 :: Maybe Int)"
+  ]
+  where
+    pairM = ["macro pairT t = [t| (t, t) |]"]
 
 nameTests :: Toolchain -> [Test]
 nameTests tc =

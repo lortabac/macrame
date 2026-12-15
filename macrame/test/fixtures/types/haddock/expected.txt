@@ -1,0 +1,16 @@
+==================== Macrame: expansion of Haddock ====================
+
+module Haddock where
+import Macrame
+pair :: Macro (Ty -> Ty)
+pair = Macro
+data R
+  = R {-- | The left part.
+       left :: (Int, Int)}
+<document comment>
+f ::
+  -- | The pair.
+  (Int, Int)
+  -> -- | The first part.
+     Int
+f = fst

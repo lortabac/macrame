@@ -1,0 +1,8 @@
+==================== Macrame: expansion of Pair ====================
+
+module Pair where
+import Macrame
+pair :: Macro (Ty -> Ty)
+pair = Macro
+origin :: (Int, Int)
+origin = (0, 0)

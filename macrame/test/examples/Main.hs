@@ -5,7 +5,7 @@
 module Main (main, answer, double) where
 
 import Control.Monad (unless)
-import Examples.Lib (allOf, named, pub)
+import Examples.Lib (allOf, named, pair, pub)
 import Examples.Shapes (swap)
 import Macrame (Expr, Macro)
 import System.Exit (exitFailure)
@@ -19,10 +19,15 @@ main = do
           && expand double (expand answer) == (84 :: Int)
           && expand pub 40 == (42 :: Int)
           && pingName Ping == "ping"
+          && origin == (0, 0)
   unless ok exitFailure
 
 -- A type and a function, generated.
 expand named Ping pingName "ping"
+
+-- | The origin of the plane.
+origin :: expand pair Int
+origin = (0, 0)
 
 -- | The answer.
 answer :: Macro Expr

@@ -1,0 +1,2 @@
+MinusOperator.hs:13:6: error:
+    [Macrame] 'k' takes 1 argument, but is given 0

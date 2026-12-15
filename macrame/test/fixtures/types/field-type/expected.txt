@@ -1,0 +1,17 @@
+==================== Macrame: expansion of FieldType ====================
+
+module FieldType where
+import Macrame
+data FieldMeta = Optional
+def :: Macro (Var -> Ty -> Expr -> Decls)
+def = Macro
+fieldType :: Macro (Field -> Ty)
+fieldType = Macro
+a :: (Maybe Int)
+a = Nothing
+b :: Int
+b = 0
+limit :: (Maybe Int)
+limit = Nothing
+limit2 :: Int
+limit2 = 0

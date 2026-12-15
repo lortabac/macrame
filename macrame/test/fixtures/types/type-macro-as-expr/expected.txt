@@ -1,0 +1,9 @@
+TypeMacroAsExpr.hs:19:19: error:
+    [Macrame] Wrong sort in the result of 'pair'
+        expected: Expr, Var, Con or Str
+        found:    'expand pair Int', a use of sort Ty
+
+TypeMacroAsExpr.hs:21:20: error:
+    [Macrame] Wrong sort in the result of 'pair'
+        expected: Expr, Var, Con or Str
+        found:    'expand pair Int', a use of sort Ty

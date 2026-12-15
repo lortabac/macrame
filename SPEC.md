@@ -2428,9 +2428,11 @@ What an argument written as a type can be depends on the sort:
   matches an opaque type.
 - **At an `Expr`**, it is an identifier or a literal that parses in a
   type, `"text"`, `'c'` or `3`, and nothing else (section 6). Type
-  syntax has no form for an arbitrary expression, and negative and
-  fractional literals, such as `-1` and `2.5`, are parse errors in a
-  type **(verified)**. So metadata whose
+  syntax has no form for an arbitrary expression, and no negative or
+  fractional literals: `(-1)` and `2.5` are parse errors in a type
+  **(verified)**, and in `expand k -1`, without parentheses, GHC reads
+  `-` as a type operator, so the use is `expand k` with no argument
+  (`WrongNumberOfArguments`) **(verified)**. So metadata whose
   fields are expressions, like `Default (-1)`, can only be written
   where an expression goes: in a description, which is a macro clause,
   and not in a use that stands in a signature.
@@ -3672,7 +3674,7 @@ open questions; they are listed in section 13.
 The mechanisms the plugin relies on have been tried in the two spikes
 (section 14), with the exceptions listed here. Twelve items are
 listed. Items 5 and 9 are settled; item 11 is settled except for its
-first and last claims, and item 12 in part. Of the items that remain,
+first and last claims, and items 7 and 12 in part. Of the items that remain,
 the first six and the last one need an implementation; the others can
 be settled with the spikes:
 
@@ -3714,8 +3716,9 @@ be settled with the spikes:
    `deriving` and `via`, and the names and types of pragmas. The rule
    is that every expression, type and identifier of the parsed tree is
    reached; that the tree offers each of them in a usable form has not
-   been checked. For a type written with the keyword `type`, only the
-   parsing is established.
+   been checked. The keyword `type` is settled by the implementation:
+   fixtures expand it as an argument and inside a list on every
+   supported GHC, and pin GHC 9.10's error without `ExplicitNamespaces`.
 8. **Keeping a local tag alive** (section 11). A constructor that a
    module defines, does not export and uses only as a tag is referred
    to by nothing after expansion, and neither is its type, if it

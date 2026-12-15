@@ -1,11 +1,14 @@
 {-# LANGUAGE TemplateHaskellQuotes #-}
 
--- | Macros that other modules use: swap and allOf, pub, whose body
--- expands a macro this module does not export, and named, a
--- declaration macro.
-module Examples.Lib (swap, allOf, pub, named) where
+-- | Macros that other modules use:
+--
+-- * swap, allOf;
+-- * pub, whose body expands a macro this module does not export;
+-- * named, a declaration macro;
+-- * pair, a type macro.
+module Examples.Lib (swap, allOf, pub, named, pair) where
 
-import Macrame (Con, Decls, Expr, Macro, Str, Var)
+import Macrame (Con, Decls, Expr, Macro, Str, Ty, Var)
 
 -- | The two parts, the other way round.
 swap :: Macro ((Expr, Expr) -> Expr)
@@ -38,3 +41,8 @@ macro named T f s =
     f :: T -> String
     f T = s
     |]
+
+-- | Two values of one type.
+pair :: Macro (Ty -> Ty)
+
+macro pair t = [t|(t, t)|]

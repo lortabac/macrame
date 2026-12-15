@@ -1,0 +1,23 @@
+==================== Macrame: expansion of LiteralArguments ====================
+
+module LiteralArguments where
+import Data.Proxy ( Proxy )
+import Macrame
+pick :: Macro (Str -> Ty)
+pick = Macro
+num :: Macro (Expr -> Ty)
+num = Macro
+idT :: Macro (Ty -> Ty)
+idT = Macro
+p1 :: Int
+p1 = 0
+p2 :: Int
+p2 = 0
+p3 :: Char
+p3 = 'x'
+s :: Proxy ("text")
+s = undefined
+n :: Proxy (3)
+n = undefined
+ch :: Proxy ('c')
+ch = undefined
