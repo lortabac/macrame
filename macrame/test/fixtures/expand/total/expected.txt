@@ -8,5 +8,5 @@ xs :: [Int]
 xs = [4, 5]
 a, b, c :: Int
 a = 0
-b = (sum [1, 2])
+b = (1 + (2 + (3 + 0)))
 c = (sum xs)

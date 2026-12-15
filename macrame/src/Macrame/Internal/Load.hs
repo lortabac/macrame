@@ -128,6 +128,7 @@ import Macrame.Internal.Tags
     TagTable (..),
     constructorLookupWith,
     fetched,
+    learnType,
     learned,
     tagAnchor,
     tagLookupWith,
@@ -577,6 +578,7 @@ readClause cx ref e sort p = do
         { tag = tagLookupWith cx ref res,
           constructor = constructorLookupWith cx ref res,
           shape = \n t -> do
+            learnType cx ref t
             table <- readIORef ref
             pure (readShape table.known (Just (tagAnchor n)) t)
         }

@@ -1,0 +1,29 @@
+SortMismatch.hs:9:25: error:
+    [Macrame] Wrong sort in the list of a spread
+        expected: [Expr]
+        found:    'x', a variable of sort Expr
+
+SortMismatch.hs:12:29: error:
+    [Macrame] Wrong sort in the list of a spread
+        expected: [Expr]
+        found:    'vs', a variable of sort [Var]
+
+SortMismatch.hs:15:37: error:
+    [Macrame] Wrong sort in the list of a spread
+        expected: [Ty]
+        found:    'es', a variable of sort [Expr]
+
+SortMismatch.hs:19:27: error:
+    [Macrame] Wrong sort in the list of a spread
+        expected: [Var ::: Ty]
+        found:    'tys', a variable of sort [Ty]
+
+SortMismatch.hs:24:21: error:
+    [Macrame] Wrong sort in the list of a spread
+        expected: [Constr]
+        found:    'fs', a variable of sort [Var ::: Ty]
+
+SortMismatch.hs:28:37: error:
+    [Macrame] Wrong sort in the list of a spread
+        expected: [Expr]
+        found:    'tys', a variable of sort [Ty]

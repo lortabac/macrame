@@ -1,0 +1,14 @@
+Structure.hs:17:36: error:
+    [Macrame] 'spread' cannot be part of a tuple or tag that is read as a structure, not as code
+
+Structure.hs:20:37: error:
+    [Macrame] 'spread' cannot be part of a tuple or tag that is read as a structure, not as code
+
+Structure.hs:23:35: error:
+    [Macrame] 'spread' cannot be part of a tuple or tag that is read as a structure, not as code
+
+Structure.hs:26:42: error:
+    [Macrame] 'spread' cannot be part of a tuple or tag that is read as a structure, not as code
+
+Structure.hs:29:32: error:
+    [Macrame] 'spread' cannot be part of a tuple or tag that is read as a structure, not as code

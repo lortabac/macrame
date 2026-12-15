@@ -11,6 +11,9 @@ module Macrame.Internal.Description
     dataDescTerm,
     posConTag,
     recConTag,
+    constrEntity,
+    isPosCon,
+    isRecCon,
   )
 where
 
@@ -47,6 +50,18 @@ posConTag at = sortsTag at "PosCon" "Constr"
 -- | The tag @RecCon@ of "Macrame.Internal.Sorts", at a span.
 recConTag :: SrcSpan -> TagRef
 recConTag at = sortsTag at "RecCon" "Constr"
+
+-- | The shape @Constr@ of "Macrame.Internal.Sorts".
+constrEntity :: Entity
+constrEntity = Entity sortsModule (mkTcOcc "Constr")
+
+-- | Whether a tag is @PosCon@ of "Macrame.Internal.Sorts".
+isPosCon :: TagRef -> Bool
+isPosCon t = t.constructor == Entity sortsModule (mkDataOcc "PosCon")
+
+-- | Whether a tag is @RecCon@ of "Macrame.Internal.Sorts".
+isRecCon :: TagRef -> Bool
+isRecCon t = t.constructor == Entity sortsModule (mkDataOcc "RecCon")
 
 -- | A tag of "Macrame.Internal.Sorts": its constructor and its type.
 sortsTag :: SrcSpan -> String -> String -> TagRef

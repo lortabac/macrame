@@ -233,6 +233,7 @@ kind t = case t.node of
   Bound _ -> "Bound"
   ConsChain {} -> "ConsChain"
   Node _ _ -> "Node"
+  Spreading _ -> "Spreading"
   Code _ -> "Code"
 
 termTest :: String -> IO (Either String ()) -> Test

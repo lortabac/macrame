@@ -23,6 +23,11 @@ module Macrame.Internal.Walk
     lineUse,
     stripPar,
 
+    -- * Spreads
+    SpreadOf (..),
+    exprSpread,
+    typeSpread,
+
     -- * Walking
     walk,
     clauseEvents,
@@ -73,7 +78,7 @@ import GHC.Hs
     TyClDecl,
   )
 import GHC.Parser.Annotation (LocatedN, getLocA, locA)
-import GHC.Types.Name.Occurrence (OccName, isSymOcc, isTvOcc, isVarOcc)
+import GHC.Types.Name.Occurrence (OccName, isSymOcc, isTvOcc, isVarOcc, occNameString)
 import GHC.Types.Name.Reader (RdrName (..), rdrNameOcc)
 import GHC.Types.SrcLoc (GenLocated (..), SrcSpan, unLoc)
 import Macrame.Internal.Clause
@@ -84,7 +89,7 @@ import Macrame.Internal.Clause
     wholeBodyQuotation,
   )
 import Macrame.Internal.Compat (matchPats, quasiQuoter, rhsList)
-import Macrame.Internal.Diagnostic (Keyword (..))
+import Macrame.Internal.Diagnostic (Keyword (..), SpreadForm (..))
 
 {- Note [The walk]
 
@@ -275,6 +280,33 @@ stripPar :: LHsExpr GhcPs -> LHsExpr GhcPs
 stripPar le = case unLoc le of
   HsPar _ inner -> stripPar inner
   _ -> le
+
+-- | A spread form: which word, and the operand.
+data SpreadOf a = SpreadOf {form :: SpreadForm, operand :: a}
+
+-- | @spread x@ or @Spread x@ in an expression: an application whose
+-- function is the bare word, unqualified and with no parentheses.
+exprSpread :: LHsExpr GhcPs -> Maybe (SpreadOf (LHsExpr GhcPs))
+exprSpread le = case unLoc le of
+  HsApp _ (L _ (HsVar _ (L _ r))) a -> (\f -> SpreadOf f a) <$> spreadWord r
+  _ -> Nothing
+
+-- | @spread t@ or @Spread t@ in a type, as 'exprSpread'. The word is not
+-- promoted.
+typeSpread :: LHsType GhcPs -> Maybe (SpreadOf (LHsType GhcPs))
+typeSpread lt = case unLoc lt of
+  HsAppTy _ (L _ (HsTyVar _ NotPromoted (L _ r))) a ->
+    (\f -> SpreadOf f a) <$> spreadWord r
+  _ -> Nothing
+
+-- | Which spread word a name is, unqualified.
+spreadWord :: RdrName -> Maybe SpreadForm
+spreadWord r = case r of
+  Unqual o -> case occNameString o of
+    "spread" -> Just LowerSpread
+    "Spread" -> Just UpperSpread
+    _ -> Nothing
+  _ -> Nothing
 
 isExpand :: RdrName -> Bool
 isExpand r = case keywordOf r of

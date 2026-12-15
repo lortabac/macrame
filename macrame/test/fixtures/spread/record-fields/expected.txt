@@ -1,0 +1,19 @@
+==================== Macrame: expansion of RecordFields ====================
+
+module RecordFields where
+import Macrame
+record :: Macro (Con -> [Field] -> Decls)
+record = Macro
+prefixed :: Macro ([Field] -> [Field])
+prefixed = Macro
+computed :: Macro (Con -> [Field] -> Decls)
+computed = Macro
+gadt :: Macro (Con -> [Field] -> Decls)
+gadt = Macro
+wrapped :: Macro (Con -> [Field] -> Decls)
+wrapped = Macro
+data A = A {ident :: Int, name :: String, age :: Int}
+data B = B {size :: Double}
+data E = E {}
+data G where G :: {gx :: Int, gy :: Bool} -> G
+newtype N = N {unN :: Int}

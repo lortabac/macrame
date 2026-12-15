@@ -13,27 +13,49 @@ module Spec.Body
   )
 where
 
+import Data.Char (isUpper)
 import Data.Data (Data, gmapQ)
 import Data.Foldable (asum, toList)
+import Data.Functor.Const (Const (..))
 import Data.Functor.Identity (Identity (..))
-import Data.List (isPrefixOf, sortOn)
+import Data.List (intercalate, isPrefixOf, sortOn)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
 import Data.Typeable (Typeable, cast)
 import GHC.Data.FastString (LexicalFastString (..), fsLit)
-import GHC.Hs (GRHS (..), GhcPs, LHsExpr)
+import GHC.Hs (ConDecl (..), GRHS (..), GhcPs, HsModule (..), LHsExpr)
 import GHC.Types.Name.Occurrence
   ( OccName,
     isDataOcc,
     isTcOcc,
     isTvOcc,
     isVarOcc,
+    mkDataOcc,
     mkVarOcc,
   )
 import GHC.Types.Name.Reader (mkRdrUnqual, rdrNameOcc)
 import GHC.Types.SrcLoc (noSrcSpan)
 import GHC.Utils.Outputable (Outputable, defaultSDocContext, ppr, showSDocOneLine)
-import Macrame.Internal.Clause (Body (..), wholeBodyQuotation)
+import Macrame.Internal.Clause
+  ( Body (..),
+    Equation,
+    clauseBlock,
+    equationOf,
+    readable,
+    wholeBodyQuotation,
+  )
+import Macrame.Internal.Compat (fieldForm, h98RecordFields, prefixFields, recordFieldForm)
+import Macrame.Internal.Compat qualified as Compat
+import Macrame.Internal.Description (constrEntity, posConTag, recConTag)
+import Macrame.Internal.Diagnostic
+  ( Diagnostic (..),
+    LoopWordUse (..),
+    MalformedSpread (..),
+    ReservedName (..),
+    ReservedUse (..),
+    SpreadForm (..),
+    SpreadProblem (..),
+  )
 import Macrame.Internal.Reader
   ( Got (..),
     Variables,
@@ -41,9 +63,10 @@ import Macrame.Internal.Reader
     readBodyExpr,
     readBodyType,
   )
-import Macrame.Internal.Sort (Sort)
+import Macrame.Internal.Sort (Sort (Shape))
 import Macrame.Internal.Term
-  ( Hole (..),
+  ( Elements (..),
+    Hole (..),
     Identifier (..),
     Node (..),
     SiteKind (..),
@@ -54,12 +77,14 @@ import Macrame.Internal.Term
     noSyntaxInside,
     placeholderIndex,
     size,
+    withHoles,
   )
-import Macrame.Internal.Writer (writeExpr, writeType)
-import Spec.Parse (parseModuleText)
-import Spec.Pattern (conS, expr, listOf, macroSort, tyS, varS)
+import Macrame.Internal.Writer (writeDecls, writeExpr, writeType)
+import Spec.Parse (parseModuleFlags, parseModuleText)
+import Spec.Pattern (conS, expr, field, listOf, macroSort, tyS, varS)
 import Spec.Session (Toolchain)
-import Spec.Term (baseExtensions, describe, shown, tags, testModule)
+import Spec.Term (baseExtensions, describe, shown, tags, term, testModule)
+import Spec.Term qualified as Snippet
 import Spec.Test (Test (..), Verdict (..))
 
 -- | How a body is written.
@@ -93,6 +118,15 @@ type Vars = [HeadVar]
 -- | Read a body with some head variables.
 body :: Toolchain -> Vars -> Source -> IO (Either String Term)
 body tc vs s = do
+  r <- bodyRead tc vs s
+  pure $
+    r >>= \g -> case g of
+      Got t -> Right t
+      Rejected ds -> Left ("rejected: " ++ show (map describe (toList ds)))
+
+-- | Read a body with some head variables: the term or the errors.
+bodyRead :: Toolchain -> Vars -> Source -> IO (Either String (Got Term))
+bodyRead tc vs s = do
   let extensions = baseExtensions ++ "TemplateHaskellQuotes" : s.extensions
   parsed <- parseModuleText tc extensions src
   pure $ case parsed >>= firstRhs of
@@ -113,9 +147,7 @@ body tc vs s = do
       DeclsText -> "x = [d|\n" ++ concatMap (\l -> "  " ++ l ++ "\n") s.text ++ "  |]"
     variables :: Variables
     variables = Map.fromList [(LexicalFastString (fsLit hv.spelling), hv.sort) | hv <- vs]
-    got r = case runIdentity r of
-      Got t -> Right t
-      Rejected ds -> Left ("rejected: " ++ show (map describe (toList ds)))
+    got = Right . runIdentity
 
 -- | The right side of the first binding.
 firstRhs :: (Data a) => a -> Maybe (LHsExpr GhcPs)
@@ -175,6 +207,7 @@ nodeKind t = case t.node of
   Bound _ -> "Bound"
   ConsChain {} -> "ConsChain"
   Node _ _ -> "Node"
+  Spreading _ -> "Spreading"
   Code _ -> "Code"
 
 -- | All body tests.
@@ -187,6 +220,9 @@ bodyTests tc =
     ++ declSiteTests tc
     ++ namespaceTests tc
     ++ noVariableTests tc
+    ++ spreadTests tc
+    ++ spreadWriterTests tc
+    ++ clauseFormTests tc
 
 -- Builders
 
@@ -479,3 +515,357 @@ noVariableTests tc =
   ]
   where
     th = with ["TemplateHaskell"]
+
+-- Spreads
+
+-- | A problem, with what tells spreads and loop words apart.
+problem :: Diagnostic -> String
+problem d = case d of
+  MalformedSpread p -> case p.problem of
+    Misplaced f -> "Misplaced " ++ form f
+    InOtherForm -> "InOtherForm"
+    InParentheses -> "InParentheses"
+    InStructure -> "InStructure"
+    MarkedField f -> "MarkedField " ++ form f
+    InExpand f -> "InExpand " ++ form f
+  ReservedName p | LoopWordMisused _ u <- p.use -> case u of
+    LoopBound -> "LoopBound"
+    LoopAsName -> "LoopAsName"
+    LoopAsTag -> "LoopAsTag"
+    LoopNamedMacro -> "LoopNamedMacro"
+  _ -> describe d
+  where
+    form f = case f of
+      LowerSpread -> "spread"
+      UpperSpread -> "Spread"
+
+-- | A body that does not read, with these problems.
+rejects :: Toolchain -> Vars -> Source -> [String] -> Test
+rejects tc vs s want = bodyTest ("rejects: " ++ named s) $ do
+  r <- bodyRead tc vs s
+  pure $
+    r >>= \g -> case g of
+      Rejected ds ->
+        let got = map problem (toList ds)
+         in expect (got == want) ("got " ++ show got)
+      Got t -> Left ("read: " ++ shown t)
+
+vFs, vCs :: HeadVar
+vFs = HeadVar "fs" (listOf field)
+vCs = HeadVar "cs" (listOf (Shape constrEntity))
+
+spreadTests :: Toolchain -> [Test]
+spreadTests tc =
+  [ -- In a part.
+    printsAs tc [vGs] (ex "f (spread gs)") "f (spread <gs>)" "App",
+    printsAs tc [vGs] (ex "f ((spread gs))") "f (spread <gs>)" "App",
+    printsAs tc [vGs] (ex "[1, spread gs]") "[1, spread <gs>]" "List",
+    printsAs tc [vGs] (ex "(x, spread gs)") "(x, spread <gs>)" "Tuple",
+    printsAs tc [] (ex "f (spread [a, b])") "f (spread [a, b])" "App",
+    printsAs tc [vGs] (ex "f (spread (x : gs))") "f (spread (x : <gs>))" "App",
+    printsAs tc [vAs] (ty "T (spread as)") "T (spread <as>)" "App",
+    printsAs tc [vAs] (ty "[Int, spread as]") "[Int, spread <as>]" "List",
+    printsAs tc [vAs] (ty "[spread as]") "[spread <as>]" "List",
+    printsAs tc [vAs] (ty "(Int, spread as)") "(Int, spread <as>)" "Tuple",
+    printsAs tc [vGs] (ex "1 :@ Opt (spread gs)") "1 :@ Opt (spread <gs>)" "Lit",
+    bodyTest "a spread is a Spreading" $ do
+      r <- body tc [vGs] (ex "f (spread gs)")
+      pure $
+        r >>= \t -> case t.node of
+          App _ (a :| []) -> expect (nodeKind a == "Spreading") ("got " ++ nodeKind a)
+          _ -> Left ("got " ++ shown t),
+    -- In opaque code.
+    sites tc [vGs] (ex "\\y -> f y (spread gs)") [(SpreadSite ExprElements, "<gs>")],
+    sites tc [vGs] (ex "\\y -> [y, spread gs]") [(SpreadSite ExprElements, "<gs>")],
+    sites tc [vGs] (ex "\\y -> (y, spread gs)") [(SpreadSite ExprElements, "<gs>")],
+    sites
+      tc
+      [vAs]
+      (decls ["data T = T Int (spread as)"])
+      [(SpreadSite TypeElements, "<as>")],
+    sites
+      tc
+      [vAs]
+      (decls ["x :: P '[Int, spread as]"])
+      [(SpreadSite TypeElements, "<as>")],
+    sites tc [vAs] (decls ["x :: (Int, spread as)"]) [(SpreadSite TypeElements, "<as>")],
+    sites
+      tc
+      [vAs]
+      (decls ["data T = T deriving (Show, spread as)"])
+      [(SpreadSite TypeElements, "<as>")],
+    sites
+      tc
+      [vAs]
+      (decls ["f :: (Show a, spread as) => a"])
+      [(SpreadSite TypeElements, "<as>")],
+    sites tc [vAs] (decls ["f :: (spread as) => a"]) [(SpreadSite TypeElements, "<as>")],
+    sites tc [vAs] (decls ["f :: spread as => a"]) [(SpreadSite TypeElements, "<as>")],
+    sites
+      tc
+      [vAs]
+      (fam (decls ["type instance F (spread as) = Int"]))
+      [(SpreadSite TypeElements, "<as>")],
+    sites
+      tc
+      [vFs]
+      (decls ["data T = T {spread :: fs}"])
+      [(SpreadSite FieldElements, "<fs>")],
+    sites
+      tc
+      [vFs]
+      (gadt (decls ["data T where C :: {spread :: fs} -> T"]))
+      [(SpreadSite FieldElements, "<fs>")],
+    sites
+      tc
+      [vCs]
+      (decls ["data T = A | Spread cs"])
+      [(SpreadSite ConstructorElements, "<cs>")],
+    sites
+      tc
+      [vCs]
+      (decls ["data T = Spread (expand k cs)"])
+      [(SpreadSite ConstructorElements, "expand k <cs>")],
+    -- Misplaced, and the order of the problems.
+    rejects tc [vGs] (ex "spread gs") ["Misplaced spread"],
+    rejects tc [vGs] (ex "(spread gs)") ["Misplaced spread"],
+    rejects tc [vGs, vY] (ex "spread gs y") ["Misplaced spread"],
+    rejects tc [vGs] (ex "x + spread gs") ["Misplaced spread"],
+    rejects tc [vGs] (ex "\\y -> spread gs") ["Misplaced spread"],
+    rejects tc [vAs] (decls ["f :: spread as -> Int"]) ["Misplaced spread"],
+    rejects tc [vAs] (decls ["data T = (spread as) :+ Int"]) ["Misplaced spread"],
+    rejects tc [vGs] (ex "R {f = spread gs}") ["Misplaced spread"],
+    rejects tc [vGs] (ex "R {spread = gs}") ["Misplaced spread"],
+    rejects tc [] (ex "[Spread x]") ["Misplaced Spread"],
+    rejects tc [] (ex "[(Spread x)]") ["Misplaced Spread"],
+    rejects tc [] (ex "\\(Spread x) -> x") ["Misplaced Spread"],
+    rejects tc [vAs] (decls ["newtype T = Spread as"]) ["Misplaced Spread"],
+    rejects tc [vAs] (decls ["data T = Spread !a b"]) ["Misplaced Spread"],
+    rejects
+      tc
+      [vAs]
+      (gadt (decls ["data T where Spread :: Int -> T"]))
+      ["Misplaced Spread"],
+    rejects tc [vGs] (ex "[spread (spread gs)]") ["InOtherForm"],
+    rejects tc [vGs] (ex "[a .. spread gs]") ["InOtherForm"],
+    rejects tc [vGs] (ex "[spread gs | _ <- ys]") ["InOtherForm"],
+    rejects tc [vGs] (ex "(x, , spread gs)") ["InOtherForm"],
+    rejects tc [vGs] (with ["UnboxedTuples"] (ex "(# x, spread gs #)")) ["InOtherForm"],
+    rejects tc [vAs] (ex "f @(spread as)") ["InOtherForm"],
+    rejects tc [vGs] (ex "[(spread gs)]") ["InParentheses"],
+    rejects tc [vGs] (ex "(x, (spread gs))") ["InParentheses"],
+    rejects tc [vAs] (ty "[Int, (spread as)]") ["InParentheses"],
+    rejects tc [vAs] (decls ["f :: (Show a, (spread as)) => a"]) ["InParentheses"],
+    rejects tc [vAs] (decls ["f :: ((spread as)) => a"]) ["InParentheses"],
+    rejects
+      tc
+      [vAs]
+      (decls ["data T = T deriving (Show, (spread as))"])
+      ["InParentheses"],
+    rejects tc [vAs] (decls ["data T = T !(spread as)"]) ["MarkedField spread"],
+    rejects
+      tc
+      [vAs]
+      (decls ["data T = T {-# UNPACK #-} (spread as)"])
+      ["MarkedField spread"],
+    rejects tc [vFs] (decls ["data T = T {spread :: !fs}"]) ["MarkedField spread"],
+    rejects tc [vCs] (decls ["data T = Spread !cs"]) ["MarkedField Spread"],
+    rejects tc [vK, vGs] (ex "expand k (spread gs)") ["InExpand spread"],
+    rejects tc [vK, vGs] (ex "\\y -> expand k (spread gs)") ["InExpand spread"],
+    rejects tc [vK] (ex "expand k (Spread x)") ["InExpand Spread"],
+    rejects tc [vAs] (ty "Maybe (expand k (spread as))") ["InExpand spread"],
+    -- Loop words used as names.
+    rejects tc [] (ex "[x, spread]") ["LoopAsName"],
+    rejects tc [] (ty "Either Int spread") ["LoopAsName"],
+    rejects tc [] (ex "(spread) x") ["LoopAsName"],
+    rejects tc [] (ex "\\spread -> 1") ["LoopAsName"],
+    rejects tc [] (decls ["spread = 1"]) ["LoopAsName"],
+    rejects tc [] (ex "case x of Spread a b -> a") ["LoopAsName"],
+    rejects tc [] (ex "x :@ Spread") ["LoopAsTag"],
+    rejects tc [vX] (ex "expand spread x") ["LoopNamedMacro"],
+    rejects tc [] (decls ["data T = T {spread, x :: Int}"]) ["LoopAsName"],
+    printsAs tc [] (ex "L.spread x") "L.spread x" "App",
+    -- Not in clause mode: ordinary names.
+    bodyTest "outside a clause, spread is a name" $ do
+      r <- term tc (Snippet.ex "f (spread xs)")
+      pure $
+        r >>= \t -> case t.node of
+          App _ (a :| []) -> expect (nodeKind a == "App") ("got " ++ nodeKind a)
+          _ -> Left ("got " ++ shown t),
+    bodyTest "outside a clause, spread can be an argument of expand" $ do
+      r <- term tc (Snippet.ex "spread xs")
+      pure (r >>= \t -> expect (nodeKind t == "App") ("got " ++ nodeKind t))
+  ]
+  where
+    fam = with ["TypeFamilies"]
+    gadt = with ["GADTs"]
+
+-- | A body whose spread sites get the elements given, written.
+spreadWrites :: Toolchain -> Vars -> Source -> [Term] -> String -> Test
+spreadWrites tc vs s es want =
+  bodyTest ("write: " ++ named s ++ " with " ++ show (length es)) $ do
+    r <- body tc vs s
+    pure $
+      r >>= \t -> case t.node of
+        Code c ->
+          let filled = t {node = Code (withHoles (map put c.holes) c)}
+           in case written filled of
+                Just w -> expect (w == want) ("wrote " ++ w)
+                Nothing -> Left "not written"
+        _ -> Left ("not code: " ++ shown t)
+  where
+    put h = case h.site of
+      SpreadSite _ -> Hole h.site (plainT (List es))
+      _ -> h
+    written x = case s.kind of
+      ExprText -> oneLine <$> writeExpr x
+      TypeText -> oneLine <$> writeType x
+      DeclsText -> intercalate "; " . map oneLine <$> writeDecls x
+
+plainT :: Node -> Term
+plainT n = Term {at = noSrcSpan, metadata = [], node = n}
+
+nameT :: String -> Term
+nameT s =
+  plainT . Ident $
+    Identifier
+      { name = mkRdrUnqual (if any isUpper (take 1 s) then mkDataOcc s else mkVarOcc s),
+        at = noSrcSpan,
+        writtenIn = testModule,
+        referent = Nothing
+      }
+
+spreadWriterTests :: Toolchain -> [Test]
+spreadWriterTests tc =
+  [ spreadWrites tc [vGs] (ex "\\y -> f y (spread gs)") [] "\\ y -> f y",
+    spreadWrites tc [vGs] (ex "\\y -> f y (spread gs)") [a, b] "\\ y -> f y a b",
+    spreadWrites tc [vGs] (ex "\\y -> f y (spread gs)") [app] "\\ y -> f y (g a)",
+    spreadWrites tc [vGs] (ex "\\y -> [y, spread gs]") [a] "\\ y -> [y, a]",
+    spreadWrites tc [vGs] (ex "\\y -> (y, spread gs)") [] "\\ y -> y",
+    -- On one line, GHC's printer puts two spaces after the comma here.
+    spreadWrites tc [vGs] (ex "\\y -> (y, spread gs)") [a] "\\ y -> (y,  a)",
+    spreadWrites tc [vGs] (ex "\\y -> (spread gs, spread gs)") [] "\\ y -> ()",
+    spreadWrites tc [vAs] (decls ["x :: T (spread as)"]) [] "x :: T",
+    spreadWrites tc [vAs] (decls ["x :: T (spread as)"]) [tA, tB] "x :: T A B",
+    spreadWrites tc [vAs] (decls ["x :: P [spread as]"]) [] "x :: P []",
+    spreadWrites tc [vAs] (decls ["x :: P [spread as]"]) [tA] "x :: P [A]",
+    spreadWrites tc [vAs] (decls ["x :: P [spread as]"]) [tA, tB] "x :: P [A, B]",
+    spreadWrites tc [vAs] (decls ["x :: P '[spread as]"]) [] "x :: P '[]",
+    spreadWrites tc [vAs] (decls ["x :: P '[spread as]"]) [tA] "x :: P '[A]",
+    spreadWrites tc [vAs] (decls ["x :: (Int, spread as)"]) [] "x :: Int",
+    spreadWrites tc [vAs] (decls ["x :: (spread as, spread as)"]) [] "x :: ()",
+    spreadWrites tc [vAs] (decls ["f :: spread as => a"]) [] "f :: () => a",
+    spreadWrites
+      tc
+      [vAs]
+      (decls ["f :: (Show a, spread as) => a"])
+      [tA]
+      "f :: (Show a, A) => a",
+    spreadWrites
+      tc
+      [vAs]
+      (decls ["data T = T deriving (spread as)"])
+      []
+      "data T = T deriving ()",
+    spreadWrites
+      tc
+      [vAs]
+      (decls ["data T = T Int (spread as)"])
+      [tA, tB]
+      "data T = T Int A B",
+    spreadWrites
+      tc
+      [vAs]
+      (with ["TypeFamilies"] (decls ["type instance F (spread as) = Int"]))
+      [tA, tB]
+      "type instance F A B = Int",
+    spreadWrites
+      tc
+      [vFs]
+      (decls ["data T = T {spread :: fs}"])
+      [fieldT "x" tA, fieldT "y" tB]
+      "data T = T {x :: A, y :: B}",
+    spreadWrites
+      tc
+      [vFs]
+      (with ["GADTs"] (decls ["data T where C :: {spread :: fs} -> T"]))
+      [fieldT "x" tA]
+      "data T where C :: {x :: A} -> T",
+    spreadWrites
+      tc
+      [vCs]
+      (decls ["data T = Spread cs"])
+      [posT "A" [tB], recT "C" [fieldT "x" tA]]
+      "data T = A B | C {x :: A}",
+    spreadWrites tc [vCs] (decls ["data T = Spread cs"]) [recT "C" []] "data T = C {}",
+    -- One positional field that is a spread: not a Spread constructor.
+    spreadWrites tc [vAs] (decls ["data T = T (spread as)"]) [] "data T = T",
+    spreadWrites tc [vAs] (decls ["data T = T (spread as)"]) [tA] "data T = T A",
+    bodyTest "write: a spread that is not a list is not written" $ do
+      r <- body tc [vGs] (ex "\\y -> f y (spread gs)")
+      pure $
+        r >>= \t -> case t.node of
+          Code c ->
+            let wrong h = Hole h.site (nameT "z")
+             in expect
+                  (null (writeExpr t {node = Code (withHoles (map wrong c.holes) c)}))
+                  "written"
+          _ -> Left ("not code: " ++ shown t)
+  ]
+  where
+    a = nameT "a"
+    b = nameT "b"
+    app = plainT (App (nameT "g") (a :| []))
+    tA = nameT "A"
+    tB = nameT "B"
+    fieldT l t = plainT (Annotated (nameT l) t)
+    posT c ts = plainT (Node (posConTag noSrcSpan) [nameT c, plainT (List ts)])
+    recT c fs = plainT (Node (recConTag noSrcSpan) [nameT c, plainT (List fs)])
+
+-- Which clauses are read, and the forms of fields
+
+-- | Whether the clause of a module is read.
+readableAs :: Toolchain -> String -> Bool -> Test
+readableAs tc line want = bodyTest ("readable: " ++ line) $ do
+  parsed <- parseModuleText tc baseExtensions ("module Test where\n" ++ line ++ "\n")
+  pure $ case parsed of
+    Nothing -> Left "does not parse"
+    Just m -> case equations m of
+      eq : _ -> expect (readable eq == want) ("got " ++ show (readable eq))
+      [] -> Left "no clause"
+  where
+    equations :: HsModule GhcPs -> [Equation]
+    equations m =
+      [eq | d <- m.hsmodDecls, Just [lm] <- [clauseBlock d], Just eq <- [equationOf lm]]
+
+-- | The forms of the fields of the first constructor of a declaration.
+fieldForms :: Toolchain -> [String] -> String -> [String] -> Test
+fieldForms tc flags decl want = bodyTest ("field forms: " ++ decl) $ do
+  parsed <- parseModuleFlags tc flags ("module Test where\n" ++ decl ++ "\n")
+  pure $ case parsed >>= firstOf @(ConDecl GhcPs) of
+    Just ConDeclH98 {con_args = args}
+      | Just fs <- prefixFields args -> check (map (form . fieldForm) fs)
+      | Just (Const fs) <- h98RecordFields Const args ->
+          check (map (form . recordFieldForm) fs)
+    _ -> Left "no constructor"
+  where
+    check got = expect (got == want) ("got " ++ show got)
+    form f = case f of
+      Compat.PlainField t -> "plain " ++ oneLine t
+      Compat.BangField t -> "marked " ++ oneLine t
+
+clauseFormTests :: Toolchain -> [Test]
+clauseFormTests tc =
+  [ readableAs tc "macro m xs = [spread xs]" True,
+    readableAs tc "macro m xs = f xs where p = Spread" True,
+    readableAs tc "macro m xs = each [x | x <- xs]" False,
+    readableAs tc "macro m xs = xs where p = Each" False,
+    fieldForms
+      tc
+      []
+      "data T = T Int !Int ~Int {-# UNPACK #-} !Int {-# NOUNPACK #-} Int"
+      ["plain Int", "marked Int", "marked Int", "marked Int", "marked Int"],
+    fieldForms tc [] "data T = T (Maybe Int)" ["plain (Maybe Int)"],
+    fieldForms tc ["-haddock"] "data T = T Int -- ^ A doc." ["plain Int"],
+    fieldForms tc [] "data R = R {a :: Int, b :: !Int}" ["plain Int", "marked Int"]
+  ]

@@ -18,9 +18,11 @@ module Macrame.Internal.Tags
     constructorLookupWith,
     tagAnchor,
     shapesOf,
+    learnType,
   )
 where
 
+import Control.Monad (unless)
 import Data.IORef (IORef, modifyIORef', newIORef, readIORef)
 import Data.List.NonEmpty (NonEmpty)
 import Data.Map.Strict (Map)
@@ -258,28 +260,32 @@ typeOf cx c
 shaped ::
   TagContext -> IORef TagTable -> LocatedN RdrName -> Entity -> Entity -> IO TagLookup
 shaped cx ref n c t = do
-  table <- readIORef ref
-  known <- learn table.known
-  learned ref known
+  learnType cx ref t
+  known <- (.known) <$> readIORef ref
   pure $ case Map.lookup t known.declared of
     Just (DataType _) -> judge known
     Just SourceOnly -> judge known
     _ -> TagRejected TagNotFound
   where
-    learn known
-      | Map.member t known.declared = pure known
-      | otherwise = do
-          k <-
-            gatherWith
-              (lookupEntity cx.env)
-              (localDeclared cx.here (resolve cx) cx.decls)
-              known
-              [t]
-          pure k {cyclic = markCycles cx.here k.declared}
     judge known = case readShape known (Just (tagAnchor n)) t of
       Readable _ -> IsTag c t
       Unreadable ds -> TagBadShape ds
       Blocked _ -> IsTag c t
+
+-- | Learn what a type and its fields declare, if it is not known yet.
+-- A shape is read from what is known: a clause can name a shape that
+-- no signature names, like that of a list of constructors written out.
+learnType :: TagContext -> IORef TagTable -> Entity -> IO ()
+learnType cx ref t = do
+  table <- readIORef ref
+  unless (Map.member t table.known.declared) $ do
+    k <-
+      gatherWith
+        (lookupEntity cx.env)
+        (localDeclared cx.here (resolve cx) cx.decls)
+        table.known
+        [t]
+    learned ref k {cyclic = markCycles cx.here k.declared}
 
 -- | Where errors about a tag's type go: at the tag. They only need a
 -- place and a name to show.

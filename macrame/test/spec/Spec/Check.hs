@@ -191,6 +191,64 @@ data Kind = ExprText | TypeText | DeclsText
 -- | A body, as text.
 data Source = Source {kind :: Kind, text :: String}
 
+spreadTests :: Toolchain -> [Test]
+spreadTests tc =
+  [ gives tc exprs (ex "[1, spread xs]") (At (listOf expr)) (ok "[1, spread <xs>]"),
+    gives tc types (ex "[1, spread xs]") (At (listOf expr)) (inSpread "[Expr]" tysFound),
+    gives tc exprs (ex "f 1 (spread xs)") (At expr) (ok "f 1 (spread <xs>)"),
+    gives tc exprs (ex "(1, spread xs)") (At expr) (ok "(1, spread <xs>)"),
+    gives tc exprs (ex "[spread [1, 2]]") (At expr) (ok "[spread [1, 2]]"),
+    gives tc exprs (ty "T (spread xs)") (At tyS) (inSpread "[Ty]" exprsFound),
+    gives tc types (ty "T (spread xs)") (At tyS) (ok "T (spread <xs>)"),
+    gives
+      tc
+      types
+      (ex "\\y -> f y (spread xs)")
+      (At expr)
+      (inSpread "[Expr]" tysFound),
+    gives
+      tc
+      types
+      (ds "data T = T {spread :: xs}")
+      (Body ReturnsDecls)
+      (inSpread "[Var ::: Ty]" tysFound),
+    gives
+      tc
+      types
+      (ds "data T = Spread xs")
+      (Body ReturnsDecls)
+      (inSpread "[Constr]" tysFound),
+    gives
+      tc
+      types
+      (ds "data T = T (spread xs)")
+      (Body ReturnsDecls)
+      (ok "{d: data T = T Hole%0 | Hole%0 = <xs>}"),
+    -- A part of a structure, before its size or number of fields.
+    gives tc exprs (ex "(1, spread xs)") (At pairS) inStructure,
+    gives tc exprs (ex "(spread xs, 1, 2)") (At pairS) inStructure,
+    gives tc exprs (ex "Record T (spread xs)") (At desc) inStructure,
+    gives tc exprs (ex "Record (spread xs)") (At desc) inStructure,
+    gives tc exprs (ex "x :@ Key (spread xs)") (At expr) inStructure,
+    -- The pending path.
+    gives
+      tc
+      exprs
+      (ex "expand listy [spread xs]")
+      inExpr
+      (ok "expand listy [spread <xs>]"),
+    gives tc exprs (ex "expand fstP (spread xs, 1)") inExpr inStructure
+  ]
+  where
+    exprs = [("xs", listOf expr)]
+    types = [("xs", listOf tyS)]
+    inSpread = mismatchIn "in the list of a spread"
+    tysFound = "'xs', a variable of sort [Ty]"
+    exprsFound = "'xs', a variable of sort [Expr]"
+    inStructure =
+      "'spread' cannot be part of a tuple or tag that is read as a structure, not as code"
+    inExpr = Outermost UseInExpression
+
 ex, ty, ds :: String -> Source
 ex = Source ExprText
 ty = Source TypeText
@@ -343,6 +401,7 @@ checkTests tc =
     ++ lookupTests tc
     ++ placeholderTests tc
     ++ descOfTests tc
+    ++ spreadTests tc
     ++ verdictTests
     ++ [respelling]
 

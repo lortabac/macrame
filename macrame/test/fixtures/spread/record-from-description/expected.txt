@@ -1,0 +1,11 @@
+==================== Macrame: expansion of RecordFromDescription ====================
+
+module RecordFromDescription where
+import Macrame
+data User = User {name :: String, age :: Int}
+data RecordDesc = Record Con [Field]
+asRecord :: Macro (DataDesc -> RecordDesc)
+asRecord = Macro
+mirror :: Macro (Con -> RecordDesc -> Decls)
+mirror = Macro
+data Mirror = Mirror {name :: String, age :: Int}

@@ -75,6 +75,7 @@ import Macrame.Internal.Tags
   ( TagContext (..),
     TagTable (..),
     constructorLookup,
+    learnType,
     tagAnchor,
     tagLookup,
   )
@@ -106,7 +107,7 @@ data ReadBodies = ReadBodies
 -- | What became of one equation.
 data Outcome
   = Checked Sorted
-  | -- | Not read: it has a loop word.
+  | -- | Not read: it has @each@ or @Each@.
     Skipped
   | -- | Its macro is suspended, for these reasons.
     Suspends (NonEmpty Blocker)
@@ -146,8 +147,8 @@ data MacroResult = MacroResult
 --
 -- - those of a macro that owns an error the walk found (in the
 --   diagnostics given): that error comes first;
--- - a clause with a loop word (each, spread, Each, Spread), in its body
---   or its @where@ part: loops are skipped;
+-- - a clause with @each@ or @Each@, in its body or its @where@ part:
+--   loops are skipped;
 -- - a body that involves a suspended macro (in the set given), or has a
 --   metadata tag whose type GHC will reject: its macro is suspended.
 --
@@ -193,6 +194,7 @@ readBodies cx ref ms macros groups held scanned heads = do
                     { tag = tags,
                       constructor = constructorLookup cx ref seg,
                       shape = \n e -> do
+                        learnType cx ref e
                         table <- readIORef ref
                         pure (readShape table.known (Just (tagAnchor n)) e)
                     },

@@ -1,8 +1,8 @@
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE TemplateHaskellQuotes #-}
 
--- Bodies with loops are not checked yet. One unrelated error shows
--- that the rest is.
+-- Bodies with each or Each are not checked yet. The spread of l1 is,
+-- and it is fine. One unrelated error shows that the rest is.
 module ReservedLoopWords where
 
 import Macrame

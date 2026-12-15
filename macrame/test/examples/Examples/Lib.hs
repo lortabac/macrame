@@ -10,7 +10,8 @@
 -- * counter, a declaration macro with built names;
 -- * pair, a type macro;
 -- * constructorNames, a declaration macro that takes a description;
--- * constructorList, a wrapper that names descOf on its argument.
+-- * constructorList, a wrapper that names descOf on its argument;
+-- * shape and sumType, a sum type from a description.
 module Examples.Lib
   ( swap,
     allOf,
@@ -20,6 +21,9 @@ module Examples.Lib
     pair,
     constructorNames,
     constructorList,
+    SumDesc (..),
+    shape,
+    sumType,
   )
 where
 
@@ -105,3 +109,25 @@ macro conNames (PosCon c _ : rest) = n : expand conNames rest
 macro conNames (RecCon c _ : rest) = n : expand conNames rest
   where
     n = show c
+
+-- | A sum type: its name and its constructors.
+data SumDesc = Sum Con [Constr]
+
+-- | Some shapes: two with record fields, one with no field.
+shape :: Macro SumDesc
+
+macro shape =
+  Sum
+    Shape
+    [ RecCon Circle [radius :: Double],
+      RecCon Rect [width :: Double, height :: Double],
+      PosCon Empty []
+    ]
+
+-- | The sum type of a description, with 'Eq' and 'Show'.
+sumType :: Macro (SumDesc -> Decls)
+
+macro sumType (Sum T cons) =
+  [d|
+    data T = Spread cons deriving (Eq, Show)
+    |]

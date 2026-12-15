@@ -1,0 +1,24 @@
+==================== Macrame: expansion of Context ====================
+
+module Context where
+import Macrame
+several :: Macro (Var -> [Ty] -> Decls)
+several = Macro
+parenthesised :: Macro (Var -> [Ty] -> Decls)
+parenthesised = Macro
+bare :: Macro (Var -> [Ty] -> Decls)
+bare = Macro
+quoted :: Macro ([Ty] -> Ty)
+quoted = Macro
+f1 :: (Show a, Eq a) => a -> String
+f1 = show
+f2 :: Show a => a -> String
+f2 = show
+f3 :: Show a => a -> a
+f3 = id
+f4 :: (Show a, Eq a) => a -> a
+f4 = id
+f5 :: () => a -> a
+f5 = id
+f6 :: (forall a. (Show a, Ord a) => a -> String)
+f6 = show

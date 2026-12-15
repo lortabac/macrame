@@ -1,0 +1,17 @@
+==================== Macrame: expansion of Deriving ====================
+
+module Deriving where
+import Macrame
+withShow :: Macro (Con -> [Ty] -> Decls)
+withShow = Macro
+only :: Macro (Con -> [Ty] -> Decls)
+only = Macro
+data A
+  = A Int
+  deriving (Show, Eq, Ord)
+data B
+  = B Int
+  deriving ()
+data C
+  = C Int
+  deriving (Eq)

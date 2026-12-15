@@ -409,13 +409,15 @@ equationOf lm = case entry lm of
     Left _ -> Nothing
   Bad _ -> Nothing
 
--- | Whether the plugin reads an equation. One with a loop word (each,
--- spread, Each, Spread) in its body or its @where@ part is not read:
--- loops are skipped.
+-- | Whether the plugin reads an equation. One with @each@ or @Each@ in
+-- its body or its @where@ part is not read: loops are skipped.
 readable :: Equation -> Bool
-readable eq = not (any isLoopWord (bodyNames eq.body ++ namesIn eq.binds))
+readable eq = not (any isLoop (bodyNames eq.body ++ namesIn eq.binds))
   where
-    isLoopWord n = isJust (loopWordOf (unLoc n))
+    isLoop n = case loopWordOf (unLoc n) of
+      Just Each -> True
+      Just EachCon -> True
+      _ -> False
 
 -- | The unqualified names in a body, by spelling, binders included.
 spellingsIn :: Body -> Set LexicalFastString

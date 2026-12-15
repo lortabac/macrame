@@ -1,0 +1,11 @@
+InExpand.hs:15:37: error:
+    [Macrame] 'spread' cannot be a direct argument of 'expand'
+
+InExpand.hs:18:45: error:
+    [Macrame] 'spread' cannot be a direct argument of 'expand'
+
+InExpand.hs:21:37: error:
+    [Macrame] 'spread' cannot be a direct argument of 'expand'
+
+InExpand.hs:24:29: error:
+    [Macrame] 'Spread' cannot be a direct argument of 'expand'

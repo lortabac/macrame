@@ -1,0 +1,26 @@
+==================== Macrame: expansion of ListSort ====================
+
+module ListSort where
+import Macrame
+joined :: Macro ([Expr] -> [Expr] -> [Expr])
+joined = Macro
+allOf :: Macro ([Expr] -> Expr)
+allOf = Macro
+withFirst :: Macro (Expr -> [Expr] -> Expr)
+withFirst = Macro
+inLambda :: Macro ([Expr] -> Expr)
+inLambda = Macro
+count :: Macro ([a] -> Expr)
+count = Macro
+poly :: Macro ([Expr] -> Expr)
+poly = Macro
+viaJoined :: Macro ([Expr] -> Expr)
+viaJoined = Macro
+a :: Bool
+a = (True && ((1 < (2 :: Int)) && (True && True)))
+b :: Bool -> Bool
+b = (\ x -> (x && (True && True)))
+c :: Int
+c = (1 + (1 + (1 + (0 :: Int))))
+d :: Bool
+d = (False && (True && True))

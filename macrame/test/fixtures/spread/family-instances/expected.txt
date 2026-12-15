@@ -1,0 +1,20 @@
+==================== Macrame: expansion of FamilyInstances ====================
+
+module FamilyInstances where
+import Macrame
+type family F a b c
+data family D a b
+type family G a b where
+  G Int Int = Bool
+class C a where
+  type A a b c
+instances :: Macro ([Ty] -> Decls)
+instances = Macro
+closed :: Macro ([Ty] -> Decls)
+closed = Macro
+type instance F Int Char Bool = Bool
+data instance D Char Bool = D1 | D2
+instance C Int where
+  type A Int Char Bool = Char
+type family H a b where
+  H Int Bool = Int

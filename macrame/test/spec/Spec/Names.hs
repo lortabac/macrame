@@ -390,6 +390,26 @@ errorTests tc =
       ["3:13 " ++ form],
     fails
       tc
+      "a placeholder named spread"
+      [varS]
+      ["macro m x = 1", "  where spread = x"]
+      ["3:9 'spread' is reserved and cannot be bound in a macro clause"],
+    fails
+      tc
+      "a placeholder named Spread"
+      [conS]
+      ["macro m x = 1", "  where Spread = x"]
+      ["3:9 'Spread' is reserved and cannot be bound in a macro clause"],
+    fails
+      tc
+      "spread as an operand"
+      [varS]
+      ["macro m x = p", "  where p = spread ++ x"]
+      [ "3:13 'spread' is reserved and cannot be used as an ordinary name in a macro "
+          ++ "clause"
+      ],
+    fails
+      tc
       "a qualified name"
       [varS]
       ["macro m x = p", "  where p = M.x"]

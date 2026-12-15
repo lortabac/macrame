@@ -1,4 +1,5 @@
 {-# LANGUAGE CPP #-}
+{-# LANGUAGE MonoLocalBinds #-}
 
 -- | Differences between the supported GHC versions.
 --
@@ -26,6 +27,24 @@ module Macrame.Internal.Compat
     bangMarked,
     binderName,
 
+    -- * Spreads
+    PrefixField,
+    RecordFieldDecl,
+    FieldForm (..),
+    fieldForm,
+    recordFieldForm,
+    recordFieldLabels,
+    withFieldType,
+    withRecordField,
+    newRecordField,
+    setFirstName,
+    prefixConFrom,
+    recordConFrom,
+    prefixFields,
+    h98PrefixFields,
+    h98RecordFields,
+    gadtRecordFields,
+
     -- * Home units
     lookupHomeModule,
 
@@ -38,14 +57,18 @@ module Macrame.Internal.Compat
   )
 where
 
-import Data.Data (Data, gmapQ)
-import Data.Typeable (cast)
+import Data.Data (Data, gmapM, gmapQ)
+import Data.Type.Equality ((:~:) (..))
+import Data.Typeable (cast, eqT)
 import GHC.Core.DataCon (HsSrcBang (..))
 import GHC.Data.FastString (FastString)
 import GHC.Hs
-  ( GRHSs (..),
+  ( ConDecl (..),
+    FieldOcc (..),
+    GRHSs (..),
     GhcPs,
     HsBind,
+    HsConDeclGADTDetails (..),
     HsConDeclH98Details,
     HsConDetails (..),
     HsConPatDetails,
@@ -72,26 +95,38 @@ import GHC.Plugins
   )
 import GHC.Types.SourceText (SourceText)
 import GHC.Types.SrcLoc (GenLocated (..), unLoc)
+import GHC.Utils.Monad.State.Strict (State, evalState, state)
+import Language.Haskell.Syntax.Extension (noExtField)
 #if MIN_VERSION_ghc(9,14,0)
 import Data.List.NonEmpty qualified as NonEmpty
 #endif
 #if MIN_VERSION_ghc(9,12,0)
-import GHC.Parser.Annotation (noAnn, noLocA)
 import GHC.Hs (HsBndrVar (..))
 #endif
+import GHC.Parser.Annotation (noAnn, noLocA)
 #if MIN_VERSION_ghc(9,14,0)
-import GHC.Hs (HsConDeclField (..), HsConDeclRecField (..), HsMultAnnOf (..), Pat (..))
-import Language.Haskell.Syntax.Basic (SrcStrictness (..))
+import GHC.Hs
+  ( HsConDeclField (..),
+    HsConDeclRecField (..),
+    HsMultAnnOf (..),
+    LHsConDeclRecField,
+    Pat (..),
+  )
+import Language.Haskell.Syntax.Basic (SrcStrictness (..), SrcUnpackedness (..))
 #else
-import GHC.Hs (ConDeclField (..), HsScaled (..))
+import GHC.Hs (ConDeclField (..), HsScaled (..), LBangType, LConDeclField)
 #endif
 #if MIN_VERSION_ghc(9,12,0) && !MIN_VERSION_ghc(9,14,0)
 import GHC.Hs (HsArrowOf (..))
-import Language.Haskell.Syntax.Basic (HsBang (..), SrcStrictness (..))
+import Language.Haskell.Syntax.Basic
+  ( HsBang (..),
+    SrcStrictness (..),
+    SrcUnpackedness (..),
+  )
 #endif
 #if !MIN_VERSION_ghc(9,12,0)
 import GHC.Hs (HsArrow (..))
-import Language.Haskell.Syntax.Basic (SrcStrictness (..))
+import Language.Haskell.Syntax.Basic (SrcStrictness (..), SrcUnpackedness (..))
 #endif
 #if !MIN_VERSION_ghc(9,14,0)
 import GHC.Parser.Annotation (locA, noAnnSrcSpan)
@@ -469,3 +504,209 @@ binderName b = case unLoc b of
   UserTyVar _ _ n -> Just (unLoc n)
   KindedTyVar _ _ n _ -> Just (unLoc n)
 #endif
+
+-- Spreads
+
+-- | A positional field of a constructor.
+#if MIN_VERSION_ghc(9,14,0)
+type PrefixField = HsConDeclField GhcPs
+#else
+type PrefixField = HsScaled GhcPs (LBangType GhcPs)
+#endif
+
+-- | One field declaration of a record, with its labels.
+#if MIN_VERSION_ghc(9,14,0)
+type RecordFieldDecl = LHsConDeclRecField GhcPs
+#else
+type RecordFieldDecl = LConDeclField GhcPs
+#endif
+
+-- | The type of a field, plain or with a strictness mark or an UNPACK
+-- pragma. A doc comment is looked through.
+data FieldForm = PlainField (LHsType GhcPs) | BangField (LHsType GhcPs)
+
+-- | The form of a positional field.
+fieldForm :: PrefixField -> FieldForm
+#if MIN_VERSION_ghc(9,14,0)
+fieldForm f = case (f.cdf_unpack, f.cdf_bang, typeForm f.cdf_type) of
+  (NoSrcUnpack, NoSrcStrict, form) -> form
+  (_, _, form) -> BangField (formType form)
+#else
+fieldForm (HsScaled _ t) = typeForm t
+#endif
+
+-- | The form of the type of a record field.
+recordFieldForm :: RecordFieldDecl -> FieldForm
+#if MIN_VERSION_ghc(9,14,0)
+recordFieldForm (L _ (HsConDeclRecField _ _ spec)) = fieldForm spec
+#else
+recordFieldForm (L _ f) = typeForm f.cd_fld_type
+#endif
+
+-- | The form of a field's type. Before 9.14 a mark is a node around the
+-- type; from 9.14 it is in the field.
+typeForm :: LHsType GhcPs -> FieldForm
+#if MIN_VERSION_ghc(9,14,0)
+typeForm t = case unLoc t of
+  HsDocTy _ inner _ -> typeForm inner
+  _ -> PlainField t
+#else
+typeForm t = case unLoc t of
+  HsDocTy _ inner _ -> typeForm inner
+  other -> case bangOf other of
+    Just b
+      | NoSrcUnpack <- b.unpack, NoSrcStrict <- b.strictness -> typeForm b.inner
+      | otherwise -> BangField (formType (typeForm b.inner))
+    Nothing -> PlainField t
+
+-- | A mark around the type of a field, and the type.
+data Bang = Bang
+  { unpack :: SrcUnpackedness,
+    strictness :: SrcStrictness,
+    inner :: LHsType GhcPs
+  }
+
+-- | The mark around the type of a field.
+bangOf :: HsType GhcPs -> Maybe Bang
+#if MIN_VERSION_ghc(9,12,0)
+bangOf t = case t of
+  HsBangTy _ (HsBang u s) inner -> Just (Bang u s inner)
+  _ -> Nothing
+#else
+bangOf t = case t of
+  HsBangTy _ (HsSrcBang _ u s) inner -> Just (Bang u s inner)
+  _ -> Nothing
+#endif
+#endif
+
+-- | The type of a field, under any mark.
+formType :: FieldForm -> LHsType GhcPs
+formType f = case f of
+  PlainField t -> t
+  BangField t -> t
+
+-- | The labels of a record field declaration.
+recordFieldLabels :: RecordFieldDecl -> [LocatedN RdrName]
+#if MIN_VERSION_ghc(9,14,0)
+recordFieldLabels (L _ (HsConDeclRecField _ ns _)) = concatMap firstName ns
+#else
+recordFieldLabels (L _ f) = concatMap firstName f.cd_fld_names
+#endif
+
+-- | A positional field with another type, and no doc.
+withFieldType :: LHsType GhcPs -> PrefixField -> PrefixField
+#if MIN_VERSION_ghc(9,14,0)
+withFieldType t f = f {cdf_type = t, cdf_doc = Nothing}
+#else
+withFieldType t (HsScaled m _) = HsScaled m t
+#endif
+
+-- | A record field with one label, another type, and no doc. The other
+-- labels are dropped.
+withRecordField ::
+  LocatedN RdrName -> LHsType GhcPs -> RecordFieldDecl -> RecordFieldDecl
+#if MIN_VERSION_ghc(9,14,0)
+withRecordField n t (L l (HsConDeclRecField x ns spec)) =
+  L l (HsConDeclRecField x (map (setFirstName n) (take 1 ns)) (withFieldType t spec))
+#else
+withRecordField n t (L l f) =
+  L
+    l
+    f
+      { cd_fld_names = map (setFirstName n) (take 1 f.cd_fld_names),
+        cd_fld_type = t,
+        cd_fld_doc = Nothing
+      }
+#endif
+
+-- | A new record field with one label. From 9.14 a record field holds
+-- a positional field: the one given, with the type changed.
+newRecordField :: PrefixField -> LocatedN RdrName -> LHsType GhcPs -> RecordFieldDecl
+#if MIN_VERSION_ghc(9,14,0)
+newRecordField f n t =
+  noLocA (HsConDeclRecField noExtField [label] (withFieldType t f))
+  where
+    label = noLocA (FieldOcc noExtField n)
+#else
+newRecordField _ n t =
+  noLocA (ConDeclField noAnn [noLocA (FieldOcc noExtField n)] t Nothing)
+#endif
+
+-- | The first name inside replaced.
+setFirstName :: forall a. (Data a) => LocatedN RdrName -> a -> a
+setFirstName n x = evalState (go x) True
+  where
+    go :: forall b. (Data b) => b -> State Bool b
+    go y
+      | Just Refl <- eqT @b @(LocatedN RdrName) =
+          state (\first -> (if first then n else y, False))
+      | otherwise = gmapM go y
+
+-- | The positional fields of an H98 constructor in prefix form.
+prefixFields :: HsConDeclH98Details GhcPs -> Maybe [PrefixField]
+#if MIN_VERSION_ghc(9,14,0)
+prefixFields d = case d of
+  PrefixCon fs -> Just fs
+  _ -> Nothing
+#else
+prefixFields d = case d of
+  PrefixCon _ fs -> Just fs
+  _ -> Nothing
+#endif
+
+-- | Change the positional fields of an H98 constructor in prefix form.
+h98PrefixFields ::
+  (Applicative f) =>
+  ([PrefixField] -> f [PrefixField]) ->
+  HsConDeclH98Details GhcPs ->
+  Maybe (f (HsConDeclH98Details GhcPs))
+#if MIN_VERSION_ghc(9,14,0)
+h98PrefixFields k d = case d of
+  PrefixCon fs -> Just (PrefixCon <$> k fs)
+  _ -> Nothing
+#else
+h98PrefixFields k d = case d of
+  PrefixCon ts fs -> Just (PrefixCon ts <$> k fs)
+  _ -> Nothing
+#endif
+
+-- | Change the record fields of an H98 constructor.
+h98RecordFields ::
+  (Applicative f) =>
+  ([RecordFieldDecl] -> f [RecordFieldDecl]) ->
+  HsConDeclH98Details GhcPs ->
+  Maybe (f (HsConDeclH98Details GhcPs))
+h98RecordFields k d = case d of
+  RecCon (L l fs) -> Just (RecCon . L l <$> k fs)
+  _ -> Nothing
+
+-- | Change the record fields of a GADT constructor.
+gadtRecordFields ::
+  (Applicative f) =>
+  ([RecordFieldDecl] -> f [RecordFieldDecl]) ->
+  HsConDeclGADTDetails GhcPs ->
+  Maybe (f (HsConDeclGADTDetails GhcPs))
+gadtRecordFields k d = case d of
+  RecConGADT x (L l fs) -> Just (RecConGADT x . L l <$> k fs)
+  _ -> Nothing
+
+-- | A copy of an H98 constructor, with no doc.
+prefixConFrom :: LocatedN RdrName -> [PrefixField] -> ConDecl GhcPs -> ConDecl GhcPs
+prefixConFrom n fs c = case c of
+  ConDeclH98 {} -> c {con_name = n, con_args = prefixCon fs, con_doc = Nothing}
+  _ -> c
+
+-- | The details of an H98 constructor with positional fields.
+prefixCon :: [PrefixField] -> HsConDeclH98Details GhcPs
+#if MIN_VERSION_ghc(9,14,0)
+prefixCon = PrefixCon
+#else
+prefixCon = PrefixCon []
+#endif
+
+-- | A copy of an H98 constructor in record syntax, with no doc. With no
+-- field it is @C {}@.
+recordConFrom :: LocatedN RdrName -> [RecordFieldDecl] -> ConDecl GhcPs -> ConDecl GhcPs
+recordConFrom n fs c = case c of
+  ConDeclH98 {} -> c {con_name = n, con_args = RecCon (noLocA fs), con_doc = Nothing}
+  _ -> c

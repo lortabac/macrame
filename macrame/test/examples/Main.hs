@@ -4,7 +4,17 @@
 module Main (main, answer, double) where
 
 import Control.Monad (unless)
-import Examples.Lib (allOf, constructorList, constructorNames, counter, named, pair, pub)
+import Examples.Lib
+  ( allOf,
+    constructorList,
+    constructorNames,
+    counter,
+    named,
+    pair,
+    pub,
+    shape,
+    sumType,
+  )
 import Examples.Shapes (swap)
 import Macrame (Expr, Macro, descOf)
 import System.Exit (exitFailure)
@@ -24,6 +34,9 @@ main = do
           && start == Red
           && sizeNames == ["Small", "Large"]
           && smallest == Small
+          && show (Rect 1 2) == "Rect {width = 1.0, height = 2.0}"
+          && (Circle 2).radius == 2
+          && Empty /= Circle 0
   unless ok exitFailure
 
 -- A type and a function, generated.
@@ -51,6 +64,9 @@ smallest = Small
 
 -- The names of the sizes, through a wrapper of another module.
 expand constructorList Size
+
+-- A sum type, from a description of another module.
+expand sumType (expand shape)
 
 -- | The origin of the plane.
 origin :: expand pair Int

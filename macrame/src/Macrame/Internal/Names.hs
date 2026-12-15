@@ -84,7 +84,7 @@ import GHC.Utils.Lexeme (startsVarId)
 import GHC.Utils.Outputable (SDoc, ppr, text, (<+>))
 import GHC.Utils.Panic (pprPanic)
 import Language.Haskell.Syntax.Basic (SrcStrictness (..))
-import Macrame.Internal.Clause (Body, Equation (..), spellingsIn)
+import Macrame.Internal.Clause (Body, Equation (..), loopWordOf, spellingsIn)
 import Macrame.Internal.Compat
   ( ConArgs (..),
     conPatArgs,
@@ -100,6 +100,7 @@ import Macrame.Internal.Diagnostic
     Cycle (..),
     Diagnostic (..),
     Expansion,
+    LoopWordUse (..),
     MalformedMacroName (..),
     MalformedNameBinding (..),
     Mismatch (..),
@@ -108,6 +109,8 @@ import Macrame.Internal.Diagnostic
     NameProblem (..),
     ParameterKind (..),
     Place (..),
+    ReservedName (..),
+    ReservedUse (..),
     ShowNotAtTop (..),
     Shown (..),
     SortMismatch (..),
@@ -155,8 +158,11 @@ Var or Con by the case of its spelling. The grammar of e:
 - e1 ++ e2, capitalize e, uncapitalize e, dropPrefix p e, (e).
 
 The operation words count only in function position. 'show' below the
-top has its own message. Anything else is MalformedNameBinding at the
+top has its own message. A loop word (each, spread, Each, Spread) as an
+operand is ReservedName. Anything else is MalformedNameBinding at the
 part that is wrong.
+
+A placeholder can't be named by a loop word either (ReservedName).
 
 A placeholder can't take the name of a head variable or of another
 placeholder. Every form error and clash is reported. Only when there
@@ -283,6 +289,7 @@ readClauseNames vars eq = either (Left . bySpan) Right $ do
       used = spellingsIn eq.body
       others =
         [d | Left ds <- shaped, d <- toList ds]
+          ++ loopPlaceholders items
           ++ uppercaseStrings items
           ++ clashes vars items
   (bs, ()) <-
@@ -352,6 +359,15 @@ item i = case i of
 bySpan :: NonEmpty Diagnostic -> NonEmpty Diagnostic
 bySpan = NonEmpty.sortBy (\a b -> leftmost_smallest (location a) (location b))
 
+-- | Placeholders named by a loop word.
+loopPlaceholders :: [Item] -> [Diagnostic]
+loopPlaceholders items =
+  [ ReservedName MkReservedName {at = getLocA n, use = LoopWordMisused w LoopBound}
+  | i <- items,
+    let n = i.placeholder,
+    Just w <- [loopWordOf (unLoc n)]
+  ]
+
 -- | String placeholders with an uppercase name.
 uppercaseStrings :: [Item] -> [Diagnostic]
 uppercaseStrings items =
@@ -398,7 +414,9 @@ readNameExpr :: Scope -> LHsExpr GhcPs -> Checked NameExpr
 readNameExpr scope le = case unLoc le of
   HsPar _ inner -> readNameExpr scope inner
   HsLit _ l | Just (_, s) <- stringLiteral l -> made (Text s)
-  HsVar _ n@(L _ (Unqual o))
+  HsVar _ n@(L _ r@(Unqual o))
+    | Just w <- loopWordOf r ->
+        Left (pure (ReservedName MkReservedName {at, use = LoopWordMisused w LoopAsName}))
     | Just v <- Map.lookup s scope.variables ->
         if v.sort `elem` map Leaf [VarSort, ConSort, StrSort]
           then made (FromVariable n)

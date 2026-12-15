@@ -27,6 +27,7 @@ module Macrame.Internal.Term
     Syntax (..),
     Hole (..),
     SiteKind (..),
+    Elements (..),
     code,
     relocateCode,
     withHoles,
@@ -154,6 +155,12 @@ parser picks the case of each position, so the spelling is enough.
 Declaration code: the body of a [d| |] quotation is always opaque code
 over its declarations, with holes like any other code.
 
+Spreads: in a clause, spread xs where a sequence goes (an argument, an
+element of a list, a part of a tuple) reads as Spreading. In opaque
+code the spread is a site of kind SpreadSite, and the placeholder takes
+the place of the element. Expansion puts the elements of the list in
+its place: see Note [Spreads] in "Macrame.Internal.Reader".
+
 Not supported: ListTuplePuns turned off. Then [a] and () mean other
 things, and the reader doesn't notice.
 -}
@@ -187,6 +194,10 @@ data Node
     ConsChain (NonEmpty Term) Term
   | -- | A node of a shape. Made by the checker, never by the readers.
     Node TagRef [Term]
+  | -- | @spread xs@: the elements of the list @xs@, in place. Only an
+    -- element of a 'List', a part of a 'Tuple' or an argument of an
+    -- 'App', read in a clause. Expansion removes it.
+    Spreading Term
   | -- | Anything else, as GHC parsed it, with holes.
     Code Code
 
@@ -320,6 +331,22 @@ data SiteKind
     PatternSite
   | -- | A naked line of a declaration quotation.
     LineSite
+  | -- | A @spread@ in code: its term is the list, and it stands for
+    -- the elements.
+    SpreadSite Elements
+  deriving (Eq, Show)
+
+-- | What the elements of a spread in code are.
+data Elements
+  = -- | Expressions: arguments, list elements, tuple parts.
+    ExprElements
+  | -- | Types: arguments, fields, list elements, tuple parts, a
+    -- deriving list, a context.
+    TypeElements
+  | -- | Record fields of a declaration.
+    FieldElements
+  | -- | Constructors of a data declaration.
+    ConstructorElements
   deriving (Eq, Show)
 
 -- | Opaque code, with its text and node count worked out once.
@@ -447,6 +474,7 @@ sameNode a b = case (a, b) of
   (ConsChain xs s, ConsChain ys t) ->
     all2 identical (NonEmpty.toList xs) (NonEmpty.toList ys) && identical s t
   (Node t xs, Node u ys) -> t.constructor == u.constructor && all2 identical xs ys
+  (Spreading x, Spreading y) -> identical x y
   (Code x, Code y) ->
     x.writtenIn == y.writtenIn
       && sameSyntax x.syntax y.syntax
@@ -514,6 +542,7 @@ nodeSize n = case n of
   Bound _ -> 1
   ConsChain xs t -> sum (fmap size xs) + size t
   Node _ xs -> sum (map size xs)
+  Spreading x -> size x
   Code (MkCode _ _ hs _ k) -> k + sum (map (size . (.term)) hs)
 
 -- | The expression, type and pattern nodes of some syntax.
@@ -555,6 +584,7 @@ eraseNode n = case n of
   Bound _ -> n
   ConsChain xs t -> ConsChain (fmap erase xs) (erase t)
   Node t xs -> Node t (map erase xs)
+  Spreading x -> Spreading (erase x)
   Code c -> Code (withHoles (map eraseHole c.holes) c)
   where
     eraseHole h = Hole {site = h.site, term = erase h.term}
@@ -577,6 +607,7 @@ tagsIn t = concatMap piece t.metadata ++ inNode t.node
       Bound _ -> []
       ConsChain xs tl -> concatMap tagsIn xs ++ tagsIn tl
       Node tg xs -> tg : concatMap tagsIn xs
+      Spreading x -> tagsIn x
       Code c -> concatMap (tagsIn . (.term)) c.holes
 
 -- | Every macro a term names: the macro of each use and each macro
@@ -600,6 +631,7 @@ referents t = concatMap piece t.metadata ++ inNode t.node
       Bound _ -> []
       ConsChain xs tl -> concatMap referents xs ++ referents tl
       Node _ xs -> concatMap referents xs
+      Spreading x -> referents x
       Code c -> concatMap (referents . (.term)) c.holes
 
 -- Printing
@@ -648,6 +680,7 @@ pprNode n = case n of
   ConsChain xs tl ->
     hsep (intersperse (char ':') (map operand (NonEmpty.toList xs ++ [tl])))
   Node tg xs -> hsep (pprPrefixOcc (unLoc tg.written) : map operand xs)
+  Spreading x -> text "spread" <+> operand x
   Code c ->
     char '{'
       <> text (kind c.syntax)

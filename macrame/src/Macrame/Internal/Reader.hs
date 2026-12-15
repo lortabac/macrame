@@ -39,21 +39,32 @@ module Macrame.Internal.Reader
   )
 where
 
-import Data.Data (Data, gmapM)
+import Data.Data (Data, gmapM, gmapQ)
 import Data.Foldable (toList)
 import Data.Functor.Compose (Compose (..))
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
+import Data.Maybe (listToMaybe)
+import Data.Proxy (Proxy (..))
 import Data.Type.Equality ((:~:) (..))
-import Data.Typeable (eqT)
+import Data.Typeable (TyCon, cast, eqT, typeOf, typeRep, typeRepTyCon)
 import GHC.Builtin.Types (consDataConName, listTyConName, nilDataConName, unitDataCon)
 import GHC.Core.DataCon (dataConName)
 import GHC.Data.FastString (FastString, LexicalFastString (..), fsLit, unpackFS)
 import GHC.Hs
-  ( GhcPs,
+  ( ArithSeqInfo,
+    ConDecl (..),
+    DataDefnCons (..),
+    DerivClauseTys (..),
+    DotFieldOcc (..),
+    GhcPs,
+    HsArg (..),
+    HsConDeclGADTDetails,
+    HsConDeclH98Details,
     HsDecl (..),
     HsExpr (..),
+    HsFieldBind,
     HsOuterTyVarBndrs (..),
     HsOverLit (..),
     HsSigType (..),
@@ -63,31 +74,36 @@ import GHC.Hs
     HsType (..),
     HsUntypedSplice (..),
     HsWildCardBndrs (..),
+    LConDecl,
+    LHsContext,
     LHsDecl,
     LHsExpr,
     LHsType,
+    LHsTypeArg,
     LPat,
     OverLitVal (..),
     Pat (..),
     PromotionFlag (..),
     SpliceDecl (..),
     SpliceDecoration (..),
+    StmtLR (..),
   )
 import GHC.Hs qualified as Hs
-import GHC.Parser.Annotation (LocatedN, getLocA, locA, noAnn, noAnnSrcSpan)
+import GHC.Parser.Annotation (LocatedN, SrcSpanAnnA, getLocA, locA, noAnn, noAnnSrcSpan)
 import GHC.Types.Basic (Boxity (..))
 import GHC.Types.Name (Name)
 import GHC.Types.Name.Occurrence
   ( NameSpace,
     dataName,
     mkDataOccFS,
+    mkVarOccFS,
     occNameFS,
     occNameSpace,
     occNameString,
     tcName,
     varName,
   )
-import GHC.Types.Name.Reader (RdrName (..))
+import GHC.Types.Name.Reader (RdrName (..), mkRdrUnqual)
 import GHC.Types.SourceText
   ( FractionalLit (..),
     IntegralLit (..),
@@ -98,24 +114,35 @@ import GHC.Types.SrcLoc (GenLocated (..), SrcSpan, unLoc)
 import GHC.Unit.Module (Module)
 import GHC.Utils.Lexeme (isLexCon)
 import GHC.Utils.Monad.State.Strict (State, runState, state)
+import Language.Haskell.Syntax.Basic (FieldLabelString (..))
 import Language.Haskell.Syntax.Extension (noExtField)
-import Macrame.Internal.Clause (keywordOf)
-import Macrame.Internal.Compat (stringLiteral)
+import Macrame.Internal.Clause (keywordOf, loopWordOf)
+import Macrame.Internal.Compat (ConArgs (..), conPatArgs, stringLiteral)
+import Macrame.Internal.Compat qualified as Compat
 import Macrame.Internal.Diagnostic
   ( Alternatives (..),
     AmbiguousTag (..),
     Diagnostic (..),
     Keyword (..),
+    LoopWord,
+    LoopWordUse (..),
     MalformedMetadata (..),
+    MalformedSpread (..),
     MetadataProblem (..),
+    ReservedName (..),
+    ReservedUse (..),
+    SpreadForm (..),
+    SpreadProblem (..),
     TagReason,
     UnknownTag (..),
+    location,
   )
 import Macrame.Internal.Scope (Entity, toGlobal)
 import Macrame.Internal.Sort (Sort)
 import Macrame.Internal.Term
   ( Bound (..),
     Code,
+    Elements (..),
     Hole (..),
     Identifier (..),
     Literal (..),
@@ -135,10 +162,13 @@ import Macrame.Internal.Term
 import Macrame.Internal.Term qualified as Term
 import Macrame.Internal.Walk
   ( ExprUse (..),
+    SpreadOf (..),
     TypeUse (..),
+    exprSpread,
     exprUse,
     lineUse,
     stripPar,
+    typeSpread,
     typeUse,
   )
 
@@ -198,6 +228,42 @@ quoter is no site. A record pun C {f} has one site, the label: the
 parser's right side of a pun is a made-up name.
 -}
 
+{- Note [Spreads]
+
+Spreads count only in clauses (InClause): the body readers read in
+that mode, the others don't. In module code, and in the arguments a use
+copies into a body, spread is an ordinary name.
+
+A spread form is spread x or Spread x with the bare word as the
+function, Spread p as a pattern, a constructor named Spread, or a
+record field whose only label is spread. It is always read as a
+spread, never as a name.
+
+In a part (a list, a tuple, an application) a spread reads as
+Spreading. In opaque code it is a SpreadSite: the placeholder takes the
+place of the element, its parentheses included, or of a field's type.
+The construct words never reach the name check.
+
+Parentheses: an argument can have any. An element of a list, a tuple
+or a deriving list can have none: there they are not list syntax. A
+context with one element keeps one pair, as the parser does.
+
+A misplaced form gets one problem, the first that applies:
+
+1. InExpand: a direct argument of expand;
+2. the position: Misplaced UpperSpread for Spread out of its place,
+   InOtherForm for the forms that take no spread, Misplaced
+   LowerSpread elsewhere;
+3. InParentheses;
+4. MarkedField.
+
+The checker adds InStructure. The span is the form; for a record field
+it is the label.
+
+A loop word used in any other way is ReservedName: LoopAsTag after
+':@', LoopNamedMacro after expand, LoopAsName elsewhere.
+-}
+
 -- | What a tag turned out to be.
 data TagLookup
   = -- | A data constructor and its type: a shape, or a type GHC will
@@ -242,12 +308,23 @@ data Env m = Env
     here :: Module,
     variables :: Variables,
     -- | Gives the term of a use in a type, in place of reading it.
-    onTypeUse :: Maybe (TypeUse -> Term)
+    onTypeUse :: Maybe (TypeUse -> Term),
+    mode :: Mode
   }
 
--- | The readers' context, with no hook for uses.
+-- | Whether the readers read a clause: only there spreads and the loop
+-- words count. See Note [Spreads].
+data Mode = InClause | OutsideClause
+
+-- | The readers' context, with no hook for uses, outside clauses.
 envOf :: Tags m -> Module -> Variables -> Env m
-envOf tags here variables = Env {tags, here, variables, onTypeUse = Nothing}
+envOf tags here variables =
+  Env {tags, here, variables, onTypeUse = Nothing, mode = OutsideClause}
+
+-- | The readers' context for a clause.
+clauseEnv :: Tags m -> Module -> Variables -> Env m
+clauseEnv tags here variables =
+  Env {tags, here, variables, onTypeUse = Nothing, mode = InClause}
 
 -- | Read an expression.
 readExpr :: (Applicative m) => Tags m -> Module -> LHsExpr GhcPs -> m (Got Term)
@@ -282,12 +359,12 @@ readTypeUse tags here =
 -- | Read an expression body, with the head's variables.
 readBodyExpr ::
   (Applicative m) => Tags m -> Module -> Variables -> LHsExpr GhcPs -> m (Got Term)
-readBodyExpr tags here variables = getCompose . expr (envOf tags here variables)
+readBodyExpr tags here variables = getCompose . expr (clauseEnv tags here variables)
 
 -- | Read a type body (inside @[t| |]@), with the head's variables.
 readBodyType ::
   (Applicative m) => Tags m -> Module -> Variables -> LHsType GhcPs -> m (Got Term)
-readBodyType tags here variables = getCompose . ty (envOf tags here variables)
+readBodyType tags here variables = getCompose . ty (clauseEnv tags here variables)
 
 -- | Read a declarations body (inside @[d| |]@), with the head's
 -- variables. Always opaque code; the span is the quotation's.
@@ -300,7 +377,7 @@ readBodyDecls ::
   [LHsDecl GhcPs] ->
   m (Got Term)
 readBodyDecls tags here variables at ds =
-  getCompose (opaque (envOf tags here variables) (DeclsSyntax ds) at)
+  getCompose (opaque (clauseEnv tags here variables) (DeclsSyntax ds) at)
 
 -- | The sort of a head variable, if the name is one.
 boundSort :: Variables -> RdrName -> Maybe Sort
@@ -340,11 +417,37 @@ app at h args = case args of
 
 exprUseTerm :: (Applicative m) => Env m -> ExprUse -> Reading m Term
 exprUseTerm env u =
-  useTerm env AsExpression u.at u.expand u.macro <$> traverse (expr env) u.arguments
+  useMacro env u.macro
+    *> (useTerm env AsExpression u.at u.expand u.macro <$> traverse arg u.arguments)
+  where
+    arg a
+      | InClause <- env.mode, Just s <- exprSpread a' = inExpand s.form (getLocA a')
+      | otherwise = expr env a
+      where
+        a' = stripPar a
 
 typeUseTerm :: (Applicative m) => Env m -> TypeUse -> Reading m Term
 typeUseTerm env u =
-  useTerm env AsType u.at u.expand u.macro <$> traverse (ty env) u.arguments
+  useMacro env u.macro
+    *> (useTerm env AsType u.at u.expand u.macro <$> traverse arg u.arguments)
+  where
+    arg a
+      | InClause <- env.mode, Just s <- typeSpread a' = inExpand s.form (getLocA a')
+      | otherwise = ty env a
+      where
+        a' = stripParTy a
+
+-- | A spread as a direct argument of expand.
+inExpand :: (Applicative m) => SpreadForm -> SrcSpan -> Reading m a
+inExpand f at = reject (spreadError at (InExpand f))
+
+-- | In a clause, the macro of a use can't be a loop word.
+useMacro :: (Applicative m) => Env m -> LocatedN RdrName -> Reading m ()
+useMacro env (L l r)
+  | InClause <- env.mode,
+    Just w <- loopWordOf r =
+      reject (reservedLoop (locA l) w LoopNamedMacro)
+  | otherwise = pure ()
 
 useTerm ::
   Env m -> WrittenAs -> SrcSpan -> SrcSpan -> LocatedN RdrName -> [Term] -> Term
@@ -367,11 +470,17 @@ useTerm env written at e (L l m) args =
 expr :: (Applicative m) => Env m -> LHsExpr GhcPs -> Reading m Term
 expr env le@(L l e)
   | Just u <- exprUse le = exprUseTerm env u
+  | InClause <- env.mode,
+    Just s <- exprSpread le =
+      reject (spreadError at (Misplaced s.form))
   | otherwise = case e of
       HsPar _ inner -> expr env inner
       HsVar _ n@(L _ r)
         | Just srt <- boundSort env.variables r -> pure (boundTerm n srt)
       HsVar _ (L nl r)
+        | InClause <- env.mode,
+          Just w <- loopWordOf r ->
+            reject (reservedLoop (locA nl) w LoopAsName)
         | isExact (dataConName unitDataCon) r -> plain Unit
         | isExact nilDataConName r -> plain (List [])
         | otherwise -> plain (Ident (identifier env (locA nl) r))
@@ -379,13 +488,13 @@ expr env le@(L l e)
       HsLit _ lit | Just x <- literal lit -> plain (Lit x)
       NegApp _ (L _ (HsOverLit _ ol)) _
         | Just x <- negated (overLiteral ol) -> plain (Lit x)
-      ExplicitList _ xs -> term . List <$> traverse (expr env) xs
+      ExplicitList _ xs -> term . List <$> traverse (exprElement env NoParens) xs
       ExplicitTuple _ args Boxed
         | Just (a : b : cs) <- traverse present args ->
             (\x y zs -> term (Tuple x y zs))
-              <$> expr env a
-              <*> expr env b
-              <*> traverse (expr env) cs
+              <$> exprElement env NoParens a
+              <*> exprElement env NoParens b
+              <*> traverse (exprElement env NoParens) cs
       ExprWithTySig _ x HsWC {hswc_body = L _ sig}
         | HsSig {sig_bndrs = HsOuterImplicit {}, sig_body = t} <- sig ->
             (\a b -> term (Annotated a b)) <$> expr env x <*> ty env t
@@ -393,7 +502,9 @@ expr env le@(L l e)
       HsApp {}
         | sp <- exprSpine le [],
           not (isExpandHead sp.applied) ->
-            app at (expr env sp.applied) (map (expr env) sp.args)
+            case exprHead le of
+              Just f | InClause <- env.mode -> reject (misplacedHead f)
+              _ -> app at (expr env sp.applied) (map (exprElement env AnyParens) sp.args)
       OpApp {} | Just c <- exprChain le -> chain (exprLang env) c
       _ -> opaque env (ExprSyntax le) at
   where
@@ -409,6 +520,106 @@ expr env le@(L l e)
 
 -- | An application without parentheses: the head and its arguments.
 data Spine a = Spine {applied :: a, args :: [a]}
+
+-- | A spread form at the head of an application spine, as in
+-- @spread xs y@.
+exprHead :: LHsExpr GhcPs -> Maybe (Form (LHsExpr GhcPs))
+exprHead le = case unLoc le of
+  HsApp _ f _ -> case exprSpread f of
+    Just s -> Just Form {node = f, spread = s, parens = 0}
+    Nothing -> exprHead f
+  _ -> Nothing
+
+-- | A spread form at the head of a spine is misplaced.
+misplacedHead :: Form (GenLocated SrcSpanAnnA b) -> Diagnostic
+misplacedHead f = spreadError (getLocA f.node) (Misplaced f.spread.form)
+
+-- | Which parentheses may stand around a spread. See Note [Spreads].
+data Parens = AnyParens | NoParens | OneParen
+
+-- | Whether this many parentheses may stand there.
+allows :: Parens -> Int -> Bool
+allows p n = case p of
+  AnyParens -> True
+  NoParens -> n == 0
+  OneParen -> n <= 1
+
+-- | A spread form, maybe in parentheses: the form itself, and how many
+-- parentheses.
+data Form a = Form {node :: a, spread :: SpreadOf a, parens :: Int}
+
+-- | A spread form in an expression, through parentheses.
+exprForm :: LHsExpr GhcPs -> Maybe (Form (LHsExpr GhcPs))
+exprForm = go 0
+  where
+    go n le = case unLoc le of
+      HsPar _ inner -> go (n + 1) inner
+      _ -> (\s -> Form {node = le, spread = s, parens = n}) <$> exprSpread le
+
+-- | A spread form in a type, through parentheses.
+typeForm :: LHsType GhcPs -> Maybe (Form (LHsType GhcPs))
+typeForm = go 0
+  where
+    go n lt = case unLoc lt of
+      HsParTy _ inner -> go (n + 1) inner
+      _ -> (\s -> Form {node = lt, spread = s, parens = n}) <$> typeSpread lt
+
+-- | Where a spread may stand, what is wrong with it, if anything. See
+-- Note [Spreads].
+placed :: Parens -> Form a -> Maybe SpreadProblem
+placed p f = case f.spread.form of
+  UpperSpread -> Just (Misplaced UpperSpread)
+  LowerSpread
+    | allows p f.parens -> Nothing
+    | otherwise -> Just InParentheses
+
+-- | What is wrong with a spread as the operand of another one, or in
+-- another form that takes no spread.
+otherForm :: SpreadForm -> SpreadProblem
+otherForm f = case f of
+  LowerSpread -> InOtherForm
+  UpperSpread -> Misplaced UpperSpread
+
+-- | A part that can be a spread: an argument, a list element, a tuple
+-- part.
+exprElement :: (Applicative m) => Env m -> Parens -> LHsExpr GhcPs -> Reading m Term
+exprElement env p le = case exprForm le of
+  Just f | InClause <- env.mode -> case placed p f of
+    Just problem -> reject (spreadError (getLocA f.node) problem)
+    Nothing -> spreading (getLocA f.node) <$> exprOperand env f.spread.operand
+  _ -> expr env le
+
+-- | The operand of a spread: not another spread.
+exprOperand :: (Applicative m) => Env m -> LHsExpr GhcPs -> Reading m Term
+exprOperand env le = case exprForm le of
+  Just f -> reject (spreadError (getLocA f.node) (otherForm f.spread.form))
+  Nothing -> expr env le
+
+-- | Like 'exprElement', for types.
+typeElement :: (Applicative m) => Env m -> Parens -> LHsType GhcPs -> Reading m Term
+typeElement env p lt = case typeForm lt of
+  Just f | InClause <- env.mode -> case placed p f of
+    Just problem -> reject (spreadError (getLocA f.node) problem)
+    Nothing -> spreading (getLocA f.node) <$> typeOperand env f.spread.operand
+  _ -> ty env lt
+
+-- | Like 'exprOperand', for types.
+typeOperand :: (Applicative m) => Env m -> LHsType GhcPs -> Reading m Term
+typeOperand env lt = case typeForm lt of
+  Just f -> reject (spreadError (getLocA f.node) (otherForm f.spread.form))
+  Nothing -> ty env lt
+
+-- | A spread of a list, as a term.
+spreading :: SrcSpan -> Term -> Term
+spreading at x = Term {at, metadata = [], node = Spreading x}
+
+-- | A misplaced spread.
+spreadError :: SrcSpan -> SpreadProblem -> Diagnostic
+spreadError at problem = MalformedSpread MkMalformedSpread {at, problem}
+
+-- | A loop word used as something else.
+reservedLoop :: SrcSpan -> LoopWord -> LoopWordUse -> Diagnostic
+reservedLoop at w u = ReservedName MkReservedName {at, use = LoopWordMisused w u}
 
 -- | The spine of an application. Parentheses end it.
 exprSpine :: LHsExpr GhcPs -> [LHsExpr GhcPs] -> Spine (LHsExpr GhcPs)
@@ -435,6 +646,8 @@ exprLang :: (Applicative m) => Env m -> Lang m (LHsExpr GhcPs)
 exprLang env =
   Lang
     { readTerm = expr env,
+      readField = exprElement env AnyParens,
+      spreadAt = \le -> (\f -> (f.spread.form, getLocA f.node)) <$> exprForm le,
       spanOf = getLocA,
       listTail = exprTail,
       sortedTail = exprSortedTail env.variables,
@@ -540,30 +753,39 @@ sourceOr st fallback = case st of
 ty :: (Applicative m) => Env m -> LHsType GhcPs -> Reading m Term
 ty env lt@(L l t)
   | Just u <- typeUse lt = maybe (typeUseTerm env u) (\f -> pure (f u)) env.onTypeUse
+  | InClause <- env.mode,
+    Just s <- typeSpread lt =
+      reject (spreadError at (Misplaced s.form))
   | otherwise = case t of
       HsParTy _ x -> ty env x
       HsDocTy _ x _ -> ty env x
       HsTyVar _ NotPromoted n@(L _ r)
         | Just srt <- boundSort env.variables r -> pure (boundTerm n srt)
       HsTyVar _ NotPromoted (L nl r)
+        | InClause <- env.mode,
+          Just w <- loopWordOf r ->
+            reject (reservedLoop (locA nl) w LoopAsName)
         | isExact listTyConName r -> plain (List [])
         | otherwise -> plain (Ident (identifier env (locA nl) r))
       HsTyLit _ lit -> plain (Lit (tyLiteral lit))
-      HsListTy _ x -> (\a -> term (List [a])) <$> ty env x
-      HsExplicitListTy _ NotPromoted xs -> term . List <$> traverse (ty env) xs
+      HsListTy _ x -> (\a -> term (List [a])) <$> typeElement env NoParens x
+      HsExplicitListTy _ NotPromoted xs ->
+        term . List <$> traverse (typeElement env NoParens) xs
       HsTupleTy _ HsBoxedOrConstraintTuple xs -> case xs of
         [] -> plain Unit
         [x] -> ty env x
         a : b : cs ->
           (\x y zs -> term (Tuple x y zs))
-            <$> ty env a
-            <*> ty env b
-            <*> traverse (ty env) cs
+            <$> typeElement env NoParens a
+            <*> typeElement env NoParens b
+            <*> traverse (typeElement env NoParens) cs
       HsKindSig _ x k -> (\a b -> term (Annotated a b)) <$> ty env x <*> ty env k
       HsAppTy {}
         | sp <- typeSpine lt [],
           not (isExpandHead sp.applied) ->
-            app at (ty env sp.applied) (map (ty env) sp.args)
+            case typeHead lt of
+              Just f | InClause <- env.mode -> reject (misplacedHead f)
+              _ -> app at (ty env sp.applied) (map (typeElement env AnyParens) sp.args)
       HsOpTy {} | Just c <- typeChain lt -> chain (typeLang env) c
       _ -> opaque env (TySyntax lt) at
   where
@@ -573,6 +795,14 @@ ty env lt@(L l t)
     isExpandHead h = case unLoc h of
       HsTyVar _ _ (L _ r) | Just ExpandWord <- keywordOf r -> True
       _ -> False
+
+-- | Like 'exprHead', for types.
+typeHead :: LHsType GhcPs -> Maybe (Form (LHsType GhcPs))
+typeHead lt = case unLoc lt of
+  HsAppTy _ f _ -> case typeSpread f of
+    Just s -> Just Form {node = f, spread = s, parens = 0}
+    Nothing -> typeHead f
+  _ -> Nothing
 
 typeSpine :: LHsType GhcPs -> [LHsType GhcPs] -> Spine (LHsType GhcPs)
 typeSpine lt args = case unLoc lt of
@@ -605,6 +835,8 @@ typeLang :: (Applicative m) => Env m -> Lang m (LHsType GhcPs)
 typeLang env =
   Lang
     { readTerm = ty env,
+      readField = typeElement env AnyParens,
+      spreadAt = \lt -> (\f -> (f.spread.form, getLocA f.node)) <$> typeForm lt,
       spanOf = getLocA,
       listTail = typeTail,
       sortedTail = typeSortedTail env.variables,
@@ -680,6 +912,10 @@ data Operator = Operator {name :: RdrName, promoted :: Bool}
 -- | What the chain rules need from a syntax.
 data Lang m a = Lang
   { readTerm :: a -> Reading m Term,
+    -- | Read a field of a tag: it can be a spread.
+    readField :: a -> Reading m Term,
+    -- | The word and the span of a spread form, if it is one.
+    spreadAt :: a -> Maybe (SpreadForm, SrcSpan),
     spanOf :: a -> SrcSpan,
     -- | The elements, if it is a list tail.
     listTail :: a -> Maybe [a],
@@ -747,10 +983,19 @@ chain lang c
 -- | One piece of metadata: the operand after a ':@'.
 piece :: (Applicative m) => Lang m a -> a -> Reading m Piece
 piece lang x = case lang.tagOf x of
+  _
+    | InClause <- lang.env.mode,
+      Just (f, at) <- lang.spreadAt x ->
+        reject (spreadError at (Misplaced f))
   Nothing ->
     reject . MalformedMetadata $
       MkMalformedMetadata {at = lang.spanOf x, problem = NotATag}
-  Just u -> Piece <$> tagRef lang.env (toData u.name) <*> traverse lang.readTerm u.fields
+  Just u
+    | InClause <- lang.env.mode,
+      Just w <- loopWordOf (unLoc u.name) ->
+        reject (reservedLoop (getLocA u.name) w LoopAsTag)
+    | otherwise ->
+        Piece <$> tagRef lang.env (toData u.name) <*> traverse lang.readField u.fields
 
 -- | A tag, looked up.
 tagRef :: (Applicative m) => Env m -> LocatedN RdrName -> Reading m TagRef
@@ -806,68 +1051,342 @@ data Found
   | -- | A naked line that is a use.
     ALine ExprUse
 
+-- | What the sweep finds: a site, or a spread or a loop word where it
+-- can't be. See Note [Spreads].
+data Swept = Found Site | Refused Diagnostic
+
 -- | Opaque code: sites become placeholders, then are read.
 opaque :: (Applicative m) => Env m -> Syntax -> SrcSpan -> Reading m Term
 opaque env s at =
   (\hs -> Term {at, metadata = [], node = Code (mk hs)}) <$> traverse readSite sites
   where
-    (swept, (_, found)) = runState (sweepSyntax env.variables s) (0, [])
-    sites = reverse found
+    cx = SweepEnv {variables = env.variables, mode = env.mode}
+    (swept, end) = runState (sweepSyntax cx s) SweepState {count = 0, found = []}
+    sites = once (reverse end.found)
+    -- One name can be met twice (a function's name and its equation's):
+    -- one error is enough.
+    once xs = case xs of
+      [] -> []
+      x@(Refused d) : rest -> x : once (filter (not . sameSpot d) rest)
+      x : rest -> x : once rest
+    sameSpot d x = case x of
+      Refused e -> location d == location e
+      Found _ -> False
     mk :: [Hole] -> Code
     mk = code env.here swept
-    readSite site =
-      Hole site.kind <$> case site.found of
-        AnExpr e -> expr env e
-        AType t -> ty env t
-        AName n srt -> pure (boundTerm n srt)
-        ALine u -> exprUseTerm env u
+    readSite x = case x of
+      Refused d -> reject d
+      Found site ->
+        Hole site.kind <$> case site.found of
+          AnExpr e -> expr env e
+          AType t -> ty env t
+          AName n srt -> pure (boundTerm n srt)
+          ALine u -> exprUseTerm env u
 
--- | The sites found so far: how many, and the list, last first.
-type Sweep = State (Int, [Site])
+-- | What the sweep carries: the head variables, and whether it is in
+-- clause mode.
+data SweepEnv = SweepEnv {variables :: Variables, mode :: Mode}
+
+-- | What the sweep found so far.
+data SweepState = SweepState
+  { -- | How many sites: the number of the next one.
+    count :: Int,
+    -- | Last first.
+    found :: [Swept]
+  }
+
+type Sweep = State SweepState
 
 -- | The root is never a site itself, but its operator can be.
-sweepSyntax :: Variables -> Syntax -> Sweep Syntax
-sweepSyntax vs s = case s of
-  ExprSyntax e -> ExprSyntax <$> sweepExprChildren vs e
-  TySyntax t -> TySyntax <$> sweepTypeChildren vs t
-  DeclsSyntax ds -> DeclsSyntax <$> traverse (sweep vs) ds
+sweepSyntax :: SweepEnv -> Syntax -> Sweep Syntax
+sweepSyntax cx s = case s of
+  ExprSyntax e -> ExprSyntax <$> sweepExprChildren cx e
+  TySyntax t -> TySyntax <$> sweepTypeChildren cx t
+  DeclsSyntax ds -> DeclsSyntax <$> traverse (sweep cx) ds
 
--- | Replace each site by a placeholder. See Note [Reading terms].
-sweep :: forall a. (Data a) => Variables -> a -> Sweep a
-sweep vs x
-  | Just Refl <- eqT @a @(LHsExpr GhcPs) = sweepExpr vs x
-  | Just Refl <- eqT @a @(LHsType GhcPs) = sweepType vs x
-  | Just Refl <- eqT @a @(LHsDecl GhcPs) = sweepDecl vs x
+-- | Replace each site by a placeholder. See Note [Reading terms] and
+-- Note [Spreads].
+sweep :: forall a. (Data a) => SweepEnv -> a -> Sweep a
+sweep cx x
+  | Just Refl <- eqT @a @(LHsExpr GhcPs) = sweepExpr cx x
+  | Just Refl <- eqT @a @(LHsType GhcPs) = sweepType cx x
+  | Just Refl <- eqT @a @(LHsDecl GhcPs) = sweepDecl cx x
   | Just Refl <- eqT @a @(HsUntypedSplice GhcPs) = case x of
       HsQuasiQuote {} -> pure x
-      _ -> gmapM (sweep vs) x
-  | Just Refl <- eqT @a @(LPat GhcPs) = sweepPat vs x
-  | Just Refl <- eqT @a @(LocatedN RdrName) = sweepName vs NameSite x
+      _ -> gmapM (sweep cx) x
+  | Just Refl <- eqT @a @(LPat GhcPs) = sweepPat cx x
+  | Just Refl <- eqT @a @(LocatedN RdrName) = sweepName cx NameSite x
+  | InClause <- cx.mode, Just r <- sweepSpread cx x = r
   | noSyntaxInside x = pure x
-  | otherwise = gmapM (sweep vs) x
+  | otherwise = gmapM (sweep cx) x
 
-sweepExpr :: Variables -> LHsExpr GhcPs -> Sweep (LHsExpr GhcPs)
-sweepExpr vs le
-  | isExprSite vs (stripPar le) = exprPlaceholder le <$> addSite ExprSite (AnExpr le)
-  | otherwise = sweepExprChildren vs le
+-- | The constructs that hold spreads in declarations, and the forms
+-- that take none. Nothing for anything else. See Note [Spreads].
+sweepSpread :: forall a. (Data a) => SweepEnv -> a -> Maybe (Sweep a)
+sweepSpread cx x
+  | Just Refl <- eqT @a @(DataDefnCons (LConDecl GhcPs)) = Just (sweepCons cx x)
+  | Just Refl <- eqT @a @(HsConDeclH98Details GhcPs) = Just (sweepH98Fields cx x)
+  | Just Refl <- eqT @a @(HsConDeclGADTDetails GhcPs) =
+      Compat.gadtRecordFields (traverse (sweepRecordField cx)) x
+  | Just Refl <- eqT @a @[LHsTypeArg GhcPs] = Just (traverse (sweepFamilyArg cx) x)
+  | Just Refl <- eqT @a @(LHsContext GhcPs) = Just (sweepContext cx x)
+  | Just Refl <- eqT @a @(DerivClauseTys GhcPs) = case x of
+      DctMulti y sigs -> Just (DctMulti y <$> traverse (sweepDerived cx) sigs)
+      _ -> Nothing
+  | Just Refl <- eqT @a @(ArithSeqInfo GhcPs) = Just (inOtherForm cx x)
+  | Just Refl <- eqT @a @(StmtLR GhcPs GhcPs (LHsExpr GhcPs)) = case x of
+      LastStmt {} -> Just (inOtherForm cx x)
+      _ -> Nothing
+  | Just Refl <- eqT @a @(DotFieldOcc GhcPs) = Just (dotLabel x)
+  | typeRepTyCon (typeOf x) == fieldBindTyCon,
+    Just (L l r) <- fieldLabel x,
+    isSpreadLabel r =
+      Just (x <$ refuse (locA l) (Misplaced LowerSpread))
+  | otherwise = Nothing
+
+-- | The label of a record dot, as in @r.f@ or @(.f)@: a loop word is
+-- refused. It is no name, so 'sweepName' never sees it.
+dotLabel :: DotFieldOcc GhcPs -> Sweep (DotFieldOcc GhcPs)
+dotLabel d = case d of
+  DotFieldOcc {dfoLabel = L l (FieldLabelString fs)}
+    | Just w <- loopWordOf (mkRdrUnqual (mkVarOccFS fs)) -> d <$ refuseName (locA l) w
+  _ -> pure d
+
+-- | Note a spread that can't be where it is.
+refuse :: SrcSpan -> SpreadProblem -> Sweep ()
+refuse at p = noted (Refused (spreadError at p))
+
+-- | Note a loop word used as a name.
+refuseName :: SrcSpan -> LoopWord -> Sweep ()
+refuseName at w = noted (Refused (reservedLoop at w LoopAsName))
+
+-- | Note an error, with no number.
+noted :: Swept -> Sweep ()
+noted x = state (\st -> ((), SweepState {count = st.count, found = x : st.found}))
+
+-- | Sweep the parts, where a spread is in another form.
+inOtherForm :: (Data a) => SweepEnv -> a -> Sweep a
+inOtherForm cx = gmapM (otherPart cx)
+
+-- | A part of a form that takes no spread. See Note [Spreads].
+otherPart :: forall b. (Data b) => SweepEnv -> b -> Sweep b
+otherPart cx c
+  | Just Refl <- eqT @b @(LHsExpr GhcPs),
+    Just f <- exprForm c =
+      c <$ refuse (getLocA f.node) (otherForm f.spread.form)
+  | Just Refl <- eqT @b @(LHsType GhcPs),
+    Just f <- typeForm c =
+      c <$ refuse (getLocA f.node) (otherForm f.spread.form)
+  | Just Refl <- eqT @b @[LHsType GhcPs] = traverse (otherPart cx) c
+  | otherwise = sweep cx c
+
+-- | A part that can be a spread, in an expression. The placeholder
+-- takes the place of the part, its parentheses included.
+exprElementSite :: SweepEnv -> Parens -> LHsExpr GhcPs -> Sweep (LHsExpr GhcPs)
+exprElementSite cx p le = case exprForm le of
+  Just f -> case placed p f of
+    Just problem -> le <$ refuse (getLocA f.node) problem
+    Nothing -> case exprForm f.spread.operand of
+      Just g -> le <$ refuse (getLocA g.node) (otherForm g.spread.form)
+      Nothing ->
+        exprPlaceholder le
+          <$> addSite (SpreadSite ExprElements) (AnExpr f.spread.operand)
+  _ -> sweep cx le
+
+-- | Like 'exprElementSite', for types.
+typeElementSite ::
+  SweepEnv -> Elements -> Parens -> LHsType GhcPs -> Sweep (LHsType GhcPs)
+typeElementSite cx e p lt = case typeForm lt of
+  Just f -> case placed p f of
+    Just problem -> lt <$ refuse (getLocA f.node) problem
+    Nothing -> maybe lt (typePlaceholder lt) <$> typeOperandSite e f.spread.operand
+  _ -> sweep cx lt
+
+-- | The site of a spread's operand, a type. Nothing if the operand is
+-- itself a spread.
+typeOperandSite :: Elements -> LHsType GhcPs -> Sweep (Maybe Int)
+typeOperandSite e operand = case typeForm operand of
+  Just g -> Nothing <$ refuse (getLocA g.node) (otherForm g.spread.form)
+  Nothing -> Just <$> addSite (SpreadSite e) (AType operand)
+
+-- | The constructors of a data declaration: @Spread xs@ is one.
+sweepCons ::
+  SweepEnv -> DataDefnCons (LConDecl GhcPs) -> Sweep (DataDefnCons (LConDecl GhcPs))
+sweepCons cx d = case d of
+  NewTypeCon c
+    | namedSpread (unLoc c) -> NewTypeCon c <$ refuse (getLocA c) (Misplaced UpperSpread)
+    | otherwise -> NewTypeCon <$> sweep cx c
+  DataTypeCons b cs -> DataTypeCons b <$> traverse con cs
+  where
+    con lc@(L l c)
+      | not (namedSpread c) = sweep cx lc
+      | otherwise = case spreadField c of
+          Nothing -> lc <$ refuse (locA l) (Misplaced UpperSpread)
+          Just sf -> case Compat.fieldForm sf.field of
+            Compat.BangField _ -> lc <$ refuse (locA l) (MarkedField UpperSpread)
+            Compat.PlainField t ->
+              maybe lc (\i -> L l (Compat.prefixConFrom sf.name [placed' t i sf.field] c))
+                <$> typeOperandSite ConstructorElements t
+    placed' t i = Compat.withFieldType (typePlaceholder t i)
+
+-- | Whether a constructor declaration is named @Spread@.
+namedSpread :: ConDecl GhcPs -> Bool
+namedSpread c = case c of
+  ConDeclH98 {con_name = L _ r} -> isSpreadCon r
+  ConDeclGADT {con_names = ns} -> any (isSpreadCon . unLoc) ns
+  where
+    isSpreadCon r = case r of
+      Unqual o -> occNameString o == "Spread"
+      _ -> False
+
+-- | The name and the field of @Spread x@.
+data SpreadField = SpreadField {name :: LocatedN RdrName, field :: Compat.PrefixField}
+
+-- | @Spread x@ in its one allowed form: Haskell 98, prefix, one field,
+-- no forall, no context.
+spreadField :: ConDecl GhcPs -> Maybe SpreadField
+spreadField c = case c of
+  ConDeclH98 {con_name = n, con_forall = False, con_ex_tvs = [], con_mb_cxt = Nothing}
+    | Just [f] <- Compat.prefixFields c.con_args -> Just SpreadField {name = n, field = f}
+  _ -> Nothing
+
+-- | The fields of a Haskell 98 constructor: positional fields and
+-- record fields can be spreads. Infix fields can't.
+sweepH98Fields ::
+  SweepEnv -> HsConDeclH98Details GhcPs -> Sweep (HsConDeclH98Details GhcPs)
+sweepH98Fields cx d
+  | Just r <- Compat.h98PrefixFields (traverse positional) d = r
+  | Just r <- Compat.h98RecordFields (traverse (sweepRecordField cx)) d = r
+  | otherwise = gmapM (sweep cx) d
+  where
+    positional f = case Compat.fieldForm f of
+      Compat.PlainField t | Just g <- typeForm t -> case g.spread.form of
+        UpperSpread -> f <$ refuse (getLocA g.node) (Misplaced UpperSpread)
+        LowerSpread ->
+          maybe f (\i -> Compat.withFieldType (typePlaceholder t i) f)
+            <$> typeOperandSite TypeElements g.spread.operand
+      Compat.BangField t | Just g <- typeForm t -> case g.spread.form of
+        UpperSpread -> f <$ refuse (getLocA g.node) (Misplaced UpperSpread)
+        LowerSpread -> f <$ refuse (getLocA g.node) (MarkedField LowerSpread)
+      _ -> sweep cx f
+
+-- | A record field declaration: @spread :: xs@, alone, is a spread.
+sweepRecordField :: SweepEnv -> Compat.RecordFieldDecl -> Sweep Compat.RecordFieldDecl
+sweepRecordField cx f = case Compat.recordFieldLabels f of
+  [n@(L l r)] | isSpreadLabel r -> case Compat.recordFieldForm f of
+    Compat.BangField _ -> f <$ refuse (locA l) (MarkedField LowerSpread)
+    Compat.PlainField t ->
+      maybe f (\i -> Compat.withRecordField n (typePlaceholder t i) f)
+        <$> typeOperandSite FieldElements t
+  _ -> sweep cx f
+
+-- | Whether a field label is the word @spread@.
+isSpreadLabel :: RdrName -> Bool
+isSpreadLabel r = case r of
+  Unqual o -> occNameString o == "spread"
+  _ -> False
+
+-- | An argument of a type or data family instance head.
+sweepFamilyArg :: SweepEnv -> LHsTypeArg GhcPs -> Sweep (LHsTypeArg GhcPs)
+sweepFamilyArg cx a = case a of
+  HsValArg x t -> HsValArg x <$> typeElementSite cx TypeElements AnyParens t
+  -- An argument after @ takes no spread.
+  HsTypeArg x k -> HsTypeArg x <$> otherPart cx k
+  _ -> sweep cx a
+
+-- | A context: each element can be a spread. A single element keeps one
+-- pair of parentheses.
+sweepContext :: SweepEnv -> LHsContext GhcPs -> Sweep (LHsContext GhcPs)
+sweepContext cx (L l ts) = L l <$> traverse (typeElementSite cx TypeElements p) ts
+  where
+    p = case ts of
+      [_] -> OneParen
+      _ -> NoParens
+
+-- | An element of a deriving list. The placeholder takes the place of
+-- the body of its signature.
+sweepDerived :: SweepEnv -> Hs.LHsSigType GhcPs -> Sweep (Hs.LHsSigType GhcPs)
+sweepDerived cx ls = case ls of
+  L l (HsSig x bs b)
+    | Just _ <- typeForm b ->
+        L l . HsSig x bs <$> typeElementSite cx TypeElements NoParens b
+  _ -> sweep cx ls
+
+-- | The type of a record field in a construction, an update or a
+-- pattern.
+fieldBindTyCon :: TyCon
+fieldBindTyCon = typeRepTyCon (typeRep (Proxy @HsFieldBind))
+
+-- | The label of a record field in a construction, an update or a
+-- pattern: the first name that is not on the right side.
+fieldLabel :: (Data a) => a -> Maybe (LocatedN RdrName)
+fieldLabel x = listToMaybe (concat (gmapQ label x))
+  where
+    label :: forall b. (Data b) => b -> [LocatedN RdrName]
+    label c
+      | Just (_ :: LHsExpr GhcPs) <- cast c = []
+      | Just (_ :: LPat GhcPs) <- cast c = []
+      | otherwise = namesIn c
+
+-- | Every name inside.
+namesIn :: forall a. (Data a) => a -> [LocatedN RdrName]
+namesIn x = case cast x of
+  Just n -> [n]
+  Nothing -> concat (gmapQ namesIn x)
+
+-- | Sweep an expression: a site, a misplaced spread, or its parts.
+sweepExpr :: SweepEnv -> LHsExpr GhcPs -> Sweep (LHsExpr GhcPs)
+sweepExpr cx le
+  | InClause <- cx.mode,
+    Just s <- exprSpread le =
+      le <$ refuse (getLocA le) (Misplaced s.form)
+  | isExprSite cx.variables (stripPar le) =
+      exprPlaceholder le <$> addSite ExprSite (AnExpr le)
+  | otherwise = sweepExprChildren cx le
 
 -- | Sweep inside an expression. A head variable as an operator is an
--- operator site.
-sweepExprChildren :: Variables -> LHsExpr GhcPs -> Sweep (LHsExpr GhcPs)
-sweepExprChildren vs le@(L l e) = case e of
+-- operator site. In clause mode, the parts that can be spreads are
+-- looked at first.
+sweepExprChildren :: SweepEnv -> LHsExpr GhcPs -> Sweep (LHsExpr GhcPs)
+sweepExprChildren cx le@(L l e) = case e of
   OpApp x a op b ->
     (\a' op' b' -> L l (OpApp x a' op' b')) <$> go a <*> operator op <*> go b
   SectionL x a op -> (\a' op' -> L l (SectionL x a' op')) <$> go a <*> operator op
   SectionR x op a -> (\op' a' -> L l (SectionR x op' a')) <$> operator op <*> go a
+  _ | InClause <- cx.mode, Just r <- exprParts cx le -> r
   _ -> gmapM go le
   where
     go :: forall b. (Data b) => b -> Sweep b
-    go = sweep vs
+    go = sweep cx
     operator op = case unLoc op of
       HsVar _ n@(L _ r)
-        | Just srt <- boundSort vs r ->
+        | Just srt <- boundSort cx.variables r ->
             exprPlaceholder op <$> addSite OperatorSite (AName n srt)
       _ -> go op
+
+-- | The parts of an expression that can be spreads, or that take none.
+-- Nothing for other expressions.
+exprParts :: SweepEnv -> LHsExpr GhcPs -> Maybe (Sweep (LHsExpr GhcPs))
+exprParts cx (L l e) = case e of
+  HsApp x f a -> Just ((\f' a' -> L l (HsApp x f' a')) <$> go f <*> element AnyParens a)
+  ExplicitList x xs -> Just (L l . ExplicitList x <$> traverse (element NoParens) xs)
+  ExplicitTuple x args Boxed
+    | all present args ->
+        Just ((\as -> L l (ExplicitTuple x as Boxed)) <$> traverse component args)
+  ExplicitTuple x args b ->
+    Just ((\as -> L l (ExplicitTuple x as b)) <$> traverse (inOtherForm cx) args)
+  HsAppType x f t ->
+    Just ((\f' t' -> L l (HsAppType x f' t')) <$> go f <*> inOtherForm cx t)
+  _ -> Nothing
+  where
+    go = sweep cx
+    element = exprElementSite cx
+    present a = case a of
+      Present _ _ -> True
+      _ -> False
+    component a = case a of
+      Present y c -> Present y <$> element NoParens c
+      _ -> pure a
 
 -- | The placeholder for hole n, where an expression stood.
 exprPlaceholder :: LHsExpr GhcPs -> Int -> LHsExpr GhcPs
@@ -875,58 +1394,96 @@ exprPlaceholder le n = L (noAnnSrcSpan at) (HsVar noExtField (hole at n dataName
   where
     at = getLocA le
 
-sweepType :: Variables -> LHsType GhcPs -> Sweep (LHsType GhcPs)
-sweepType vs lt
-  | isTypeSite vs (stripParTy lt) = place <$> addSite TypeSite (AType lt)
-  | otherwise = sweepTypeChildren vs lt
+-- | The placeholder for hole n, where a type stood.
+typePlaceholder :: LHsType GhcPs -> Int -> LHsType GhcPs
+typePlaceholder lt n = L (noAnnSrcSpan at) (HsTyVar noAnn NotPromoted (hole at n tcName))
   where
     at = getLocA lt
-    place n = L (noAnnSrcSpan at) (HsTyVar noAnn NotPromoted (hole at n tcName))
+
+-- | Like 'sweepExpr', for types.
+sweepType :: SweepEnv -> LHsType GhcPs -> Sweep (LHsType GhcPs)
+sweepType cx lt
+  | InClause <- cx.mode,
+    Just s <- typeSpread lt =
+      lt <$ refuse (getLocA lt) (Misplaced s.form)
+  | isTypeSite cx.variables (stripParTy lt) =
+      typePlaceholder lt <$> addSite TypeSite (AType lt)
+  | otherwise = sweepTypeChildren cx lt
 
 -- | Sweep inside a type. A head variable as a type operator is an
--- operator site.
-sweepTypeChildren :: Variables -> LHsType GhcPs -> Sweep (LHsType GhcPs)
-sweepTypeChildren vs lt@(L l t) = case t of
+-- operator site. In clause mode, the parts that can be spreads are
+-- looked at first.
+sweepTypeChildren :: SweepEnv -> LHsType GhcPs -> Sweep (LHsType GhcPs)
+sweepTypeChildren cx lt@(L l t) = case t of
   HsOpTy x p a op b ->
     (\a' op' b' -> L l (HsOpTy x p a' op' b'))
-      <$> sweep vs a
-      <*> sweepName vs OperatorSite op
-      <*> sweep vs b
-  _ -> gmapM (sweep vs) lt
+      <$> sweep cx a
+      <*> sweepName cx OperatorSite op
+      <*> sweep cx b
+  _ | InClause <- cx.mode, Just r <- typeParts cx lt -> r
+  _ -> gmapM (sweep cx) lt
+
+-- | Like 'exprParts', for types.
+typeParts :: SweepEnv -> LHsType GhcPs -> Maybe (Sweep (LHsType GhcPs))
+typeParts cx (L l t) = case t of
+  HsAppTy x f a ->
+    Just ((\f' a' -> L l (HsAppTy x f' a')) <$> sweep cx f <*> element AnyParens a)
+  HsListTy x a -> Just (L l . HsListTy x <$> element NoParens a)
+  HsExplicitListTy x p xs -> Just (L l . HsExplicitListTy x p <$> elements xs)
+  HsTupleTy x HsBoxedOrConstraintTuple xs ->
+    Just (L l . HsTupleTy x HsBoxedOrConstraintTuple <$> elements xs)
+  HsTupleTy {} -> Just (L l <$> inOtherForm cx t)
+  HsExplicitTupleTy {} -> Just (L l <$> inOtherForm cx t)
+  HsAppKindTy x f k ->
+    Just ((\f' k' -> L l (HsAppKindTy x f' k')) <$> sweep cx f <*> otherPart cx k)
+  _ -> Nothing
+  where
+    element = typeElementSite cx TypeElements
+    elements = traverse (element NoParens)
 
 -- | A naked line that is a use is a line site. A $(..) line is not:
 -- it is swept as any expression.
-sweepDecl :: Variables -> LHsDecl GhcPs -> Sweep (LHsDecl GhcPs)
-sweepDecl vs ld = case ld of
+sweepDecl :: SweepEnv -> LHsDecl GhcPs -> Sweep (LHsDecl GhcPs)
+sweepDecl cx ld = case ld of
   L l (SpliceD x (SpliceDecl y (L sl (HsUntypedSpliceExpr z e)) BareSplice))
     | Just u <- lineUse ld ->
         (\n -> L l (SpliceD x (SpliceDecl y (L sl (line n)) BareSplice)))
           <$> addSite LineSite (ALine u)
     where
       line n = HsUntypedSpliceExpr z (exprPlaceholder e n)
-  _ -> gmapM (sweep vs) ld
+  _ -> gmapM (sweep cx) ld
 
--- | A head variable as a pattern variable is a pattern site.
-sweepPat :: Variables -> LPat GhcPs -> Sweep (LPat GhcPs)
-sweepPat vs lp = case lp of
+-- | A head variable as a pattern variable is a pattern site. In clause
+-- mode, @Spread p@ is a misplaced spread.
+sweepPat :: SweepEnv -> LPat GhcPs -> Sweep (LPat GhcPs)
+sweepPat cx lp = case lp of
   L l (VarPat x n@(L nl r))
-    | Just srt <- boundSort vs r ->
+    | Just srt <- boundSort cx.variables r ->
         (\i -> L l (VarPat x (L nl (placeholder i varName))))
           <$> addSite PatternSite (AName n srt)
-  _ -> gmapM (sweep vs) lp
+  L l (ConPat _ (L _ (Unqual o)) args)
+    | InClause <- cx.mode,
+      occNameString o == "Spread",
+      PrefixArgs [_] <- conPatArgs args ->
+        lp <$ refuse (locA l) (Misplaced UpperSpread)
+  _ -> gmapM (sweep cx) lp
 
 -- | A head variable as a name. The placeholder keeps the name's
--- namespace.
-sweepName :: Variables -> SiteKind -> LocatedN RdrName -> Sweep (LocatedN RdrName)
-sweepName vs k n@(L l r) = case r of
+-- namespace. In clause mode, a loop word is refused.
+sweepName :: SweepEnv -> SiteKind -> LocatedN RdrName -> Sweep (LocatedN RdrName)
+sweepName cx k n@(L l r) = case r of
   Unqual o
-    | Just srt <- boundSort vs r ->
+    | Just srt <- boundSort cx.variables r ->
         (\i -> L l (placeholder i (occNameSpace o))) <$> addSite k (AName n srt)
+    | InClause <- cx.mode, Just w <- loopWordOf r -> n <$ refuseName (locA l) w
   _ -> pure n
 
 -- | Number a site.
 addSite :: SiteKind -> Found -> Sweep Int
-addSite k x = state (\(n, sites) -> (n, (n + 1, Site {kind = k, found = x} : sites)))
+addSite k x = state $ \st ->
+  ( st.count,
+    SweepState {count = st.count + 1, found = Found Site {kind = k, found = x} : st.found}
+  )
 
 hole :: SrcSpan -> Int -> NameSpace -> LocatedN RdrName
 hole at n ns = L (noAnnSrcSpan at) (placeholder n ns)

@@ -1,0 +1,23 @@
+Parentheses.hs:10:22: error:
+    [Macrame] 'spread' cannot be put in parentheses here
+
+Parentheses.hs:13:24: error:
+    [Macrame] 'spread' cannot be put in parentheses here
+
+Parentheses.hs:16:23: error:
+    [Macrame] 'spread' cannot be put in parentheses here
+
+Parentheses.hs:19:39: error:
+    [Macrame] 'spread' cannot be put in parentheses here
+
+Parentheses.hs:22:34: error:
+    [Macrame] 'spread' cannot be put in parentheses here
+
+Parentheses.hs:26:33: error:
+    [Macrame] 'spread' cannot be put in parentheses here
+
+Parentheses.hs:31:20: error:
+    [Macrame] 'spread' cannot be put in parentheses here
+
+Parentheses.hs:37:12: error:
+    [Macrame] 'spread' cannot be put in parentheses here

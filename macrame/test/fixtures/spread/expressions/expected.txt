@@ -1,0 +1,62 @@
+==================== Macrame: expansion of Expressions ====================
+
+module Expressions where
+import Macrame
+g :: Int -> Int -> Int -> Int
+g a b c = a + b + c
+args :: Macro ([Expr] -> Expr)
+args = Macro
+lambda :: Macro ([Expr] -> Expr)
+lambda = Macro
+decl :: Macro ([Expr] -> Decls)
+decl = Macro
+elements :: Macro ([Expr] -> Expr)
+elements = Macro
+pair :: Macro ([Expr] -> Expr)
+pair = Macro
+unit :: Macro ([Expr] -> Expr)
+unit = Macro
+alone :: Macro ([Expr] -> Expr)
+alone = Macro
+annotated :: Macro ([Expr] -> Expr)
+annotated = Macro
+comprehension :: Macro ([Expr] -> Expr)
+comprehension = Macro
+annotatedType :: Macro ([Ty] -> Expr)
+annotatedType = Macro
+wrapTy :: Macro (Ty -> Expr)
+wrapTy = Macro
+typeForm :: Macro ([Ty] -> Expr)
+typeForm = Macro
+lambdaList :: Macro ([Expr] -> Expr)
+lambdaList = Macro
+lambdaTuple :: Macro ([Expr] -> Expr)
+lambdaTuple = Macro
+a1 :: Int
+a1 = (g 1 2 3)
+a2 :: Int -> Int
+a2 = (\ x -> g x 2 3)
+y :: Int
+y = g 1 2 3
+a3 :: [Int]
+a3 = [1, 3, 4, 2]
+a4 :: Bool
+a4 = True
+a5 :: (Bool, Int)
+a5 = (True, 1)
+a6 :: ()
+a6 = ()
+a7 :: Int -> Int
+a7 = negate
+a8 :: Int
+a8 = (g 1 2 3 :: Int)
+a9 :: [Int]
+a9 = ([g x 2 3 | x <- [1, 2 :: Int]])
+a10 :: Int -> [Int]
+a10 = (\ x -> [x, 1, 2])
+a11 :: Int -> Int
+a11 = (\ x -> x)
+a12 :: Either Int Bool
+a12 = (undefined :: Either Int Bool)
+a13 :: Either Int Bool
+a13 = (undefined :: Either Int Bool)

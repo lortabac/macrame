@@ -1136,7 +1136,9 @@ limit = 2 * 21
 - **An argument in a binding position must be unqualified**
   (`ArgumentNotAName`). `Var` and `Con` admit a qualified name such as
   `M.x`, which can be referred to and cannot be defined. This is one
-  of the few errors reported during expansion (section 12).
+  of the few errors reported during expansion (section 12). The
+  constructors and record fields that a `spread` declares (section 7)
+  are in a binding position too.
 - A local binder of the body is not a hole. Where it is passed to
   another macro, it is an `Expr`: it cannot be given to a `Var`
   parameter, so a fresh name is never used to define anything.
@@ -1678,7 +1680,8 @@ sort:
 - In a `deriving` clause and in a context, the parentheses are list
   syntax, so a `spread` can stand alone in them: `deriving (spread cs)`
   and `(spread cs) => …` are allowed. An empty list leaves
-  `deriving ()` and an empty context, which are valid Haskell.
+  `deriving ()` and an empty context, which are valid Haskell. A
+  context needs no parentheses: `spread cs => t` is allowed too.
 - A tuple is read as its components written out. If one component is
   left, the result is that component: `(x, spread xs)` with an empty
   list is `x`, as `(x)` is. If none is left, the result is the unit:
@@ -1693,8 +1696,22 @@ sort:
   `[spread tys]` with one element is the list type `[a]`. The plugin
   never adds a promotion tick.
 - In any other position, `spread` is an error (`MalformedSpread`). In
-  particular it does not work on the two sides of a function arrow; a
-  type `a -> b -> c` is built by a recursive type macro.
+  particular it does not work on the two sides of a function arrow, as
+  a component of an unboxed or promoted tuple or of a tuple section,
+  as an element of an enumeration or of a comprehension, as an
+  argument after `@`, or in a tuple or a tag that is read as a
+  structure; a type `a -> b -> c` is built by a recursive type macro.
+  The arguments of a type include those of a type or data family
+  instance head. `Spread` cannot be the constructor of a `newtype` or
+  a constructor in GADT syntax. A field made by a `spread`, and the
+  field of `Spread`, have no strictness mark and no `UNPACK` or
+  `NOUNPACK` pragma. In a macro clause these are always read as a
+  spread, and this section says where each may stand: `spread` or
+  `Spread` applied to one argument, in an expression, a type or a
+  pattern; a constructor named `Spread` in a declaration; a record
+  field whose only label is `spread`, in a declaration, a
+  construction, an update or a pattern. `spread` and `Spread` used in
+  any other way are a `ReservedName` (above).
 - In constructor position the word is capitalised, `Spread`, because
   only an uppercase word parses there.
 
@@ -2901,7 +2918,8 @@ with its position. For an error at a use written in a clause, the
 quoted line is that use, and the use is the innermost frame. An error
 whose failing use is the outermost use, or a use written in its
 arguments, quotes no line. `ArgumentNotAName` quotes the head
-variable, at the binder or in the name expression. Another error in a
+variable, at the binder or in the name expression, or, for a name that
+a `spread` declares, the operand of the `spread`. Another error in a
 name binding quotes the part that fails: `NamePrefixMismatch` the
 `dropPrefix`, and `MalformedMacroName` the name binding of the
 placeholder. These positions are those of the definitions, which the
@@ -2959,7 +2977,7 @@ Definitions. These are reported when the defining module is compiled:
 | `MalformedSignature` | A type in a signature that is neither a sort nor a `data` or `newtype` declaration: a class, a type family, a `forall`, a context, a function arrow anywhere but at the top of a `Macro (…)` (section 3); or a signature that is not a `Macro …`. A data type that cannot be a shape is `MalformedShape`. |
 | `MalformedNameBinding` | A `where` item, or a `let` qualifier of a loop, that is not `Placeholder = NameExpr`; a cyclic binding; a placeholder or a loop variable with the name of a head variable, or of another placeholder or loop variable in scope; a string placeholder that is uppercase. |
 | `MalformedEach` | An `each` that is not in front of a comprehension or a prefix equation; a comprehension that stands as a line of a declaration body and whose element is not a signature `name :: Type`; an `Each` that is not the outermost word of a case alternative's pattern; a qualifier of a loop that is neither a generator nor a `let` of name bindings; a generator whose pattern can fail on an element of its list (section 7); a repeated equation or alternative with several guarded right-hand sides. |
-| `MalformedSpread` | A `spread` or `Spread` in a position that section 7 does not list, or as a direct argument of an `expand`. |
+| `MalformedSpread` | A `spread` or `Spread` in a position that section 7 does not list, as a direct argument of an `expand`, or with a strictness mark or an `UNPACK` or `NOUNPACK` pragma on its field. |
 
 Definitions and uses. These are reported where the term is written: in
 a clause or a signature, when the defining module is compiled, or in

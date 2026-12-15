@@ -1,0 +1,41 @@
+Reserved.hs:21:28: error:
+    [Macrame] 'spread' is reserved and cannot be used as an ordinary name in a macro clause
+
+Reserved.hs:24:31: error:
+    [Macrame] 'spread' is reserved and cannot be used as an ordinary name in a macro clause
+
+Reserved.hs:27:19: error:
+    [Macrame] 'spread' is reserved and cannot be used as an ordinary name in a macro clause
+
+Reserved.hs:30:26: error:
+    [Macrame] 'spread' is reserved and cannot be used as an ordinary name in a macro clause
+
+Reserved.hs:34:5: error:
+    [Macrame] 'spread' is reserved and cannot be used as an ordinary name in a macro clause
+
+Reserved.hs:38:22: error:
+    [Macrame] 'Spread' is reserved and cannot be used as a tag in a macro clause
+
+Reserved.hs:41:33: error:
+    [Macrame] 'Spread' is reserved and cannot be used as an ordinary name in a macro clause
+
+Reserved.hs:44:34: error:
+    [Macrame] 'Spread' is reserved and cannot be used as an ordinary name in a macro clause
+
+Reserved.hs:47:28: error:
+    [Macrame] 'spread' is reserved and cannot be the name of a macro in a macro clause
+
+Reserved.hs:51:9: error:
+    [Macrame] 'spread' is reserved and cannot be bound in a macro clause
+
+Reserved.hs:57:16: error:
+    [Macrame] 'spread' is reserved and cannot be used as an ordinary name in a macro clause
+
+Reserved.hs:61:17: error:
+    [Macrame] 'spread' is reserved and cannot be used as an ordinary name in a macro clause
+
+Reserved.hs:68:17: error:
+    [Macrame] 'spread' is reserved and cannot be used as an ordinary name in a macro clause
+
+Reserved.hs:71:29: error:
+    [Macrame] 'spread' is reserved and cannot be used as an ordinary name in a macro clause

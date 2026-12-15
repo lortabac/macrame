@@ -1,0 +1,83 @@
+Misplaced.hs:18:22: error:
+    [Macrame] 'spread' can only be an argument, or an element of a list, a tuple, a deriving clause, a context or a record declaration
+
+Misplaced.hs:21:27: error:
+    [Macrame] 'spread' can only be an argument, or an element of a list, a tuple, a deriving clause, a context or a record declaration
+
+Misplaced.hs:24:24: error:
+    [Macrame] 'spread' can only be an argument, or an element of a list, a tuple, a deriving clause, a context or a record declaration
+
+Misplaced.hs:27:26: error:
+    [Macrame] 'spread' can only be an argument, or an element of a list, a tuple, a deriving clause, a context or a record declaration
+
+Misplaced.hs:30:31: error:
+    [Macrame] 'spread' can only be an argument, or an element of a list, a tuple, a deriving clause, a context or a record declaration
+
+Misplaced.hs:33:35: error:
+    [Macrame] 'spread' can only be an argument, or an element of a list, a tuple, a deriving clause, a context or a record declaration
+
+Misplaced.hs:37:15: error:
+    [Macrame] 'spread' can only be an argument, or an element of a list, a tuple, a deriving clause, a context or a record declaration
+
+Misplaced.hs:41:23: error:
+    [Macrame] 'spread' can only be an argument, or an element of a list, a tuple, a deriving clause, a context or a record declaration
+
+Misplaced.hs:44:32: error:
+    [Macrame] 'spread' can only be an argument, or an element of a list, a tuple, a deriving clause, a context or a record declaration
+
+Misplaced.hs:47:29: error:
+    [Macrame] 'spread' can only be an argument, or an element of a list, a tuple, a deriving clause, a context or a record declaration
+
+Misplaced.hs:50:42: error:
+    [Macrame] 'spread' can only be an argument, or an element of a list, a tuple, a deriving clause, a context or a record declaration
+
+Misplaced.hs:53:37: error:
+    [Macrame] 'spread' can only be an argument, or an element of a list, a tuple, a deriving clause, a context or a record declaration
+
+Misplaced.hs:56:27: error:
+    [Macrame] 'spread' can only be an argument, or an element of a list, a tuple, a deriving clause, a context or a record declaration
+
+Misplaced.hs:59:27: error:
+    [Macrame] 'spread' can only be an argument, or an element of a list, a tuple, a deriving clause, a context or a record declaration
+
+Misplaced.hs:62:35: error:
+    [Macrame] 'spread' can only be an argument, or an element of a list, a tuple, a deriving clause, a context or a record declaration
+
+Misplaced.hs:67:12: error:
+    [Macrame] 'spread' can only be an argument, or an element of a list, a tuple, a deriving clause, a context or a record declaration
+
+Misplaced.hs:73:14: error:
+    [Macrame] 'spread' can only be an argument, or an element of a list, a tuple, a deriving clause, a context or a record declaration
+
+Misplaced.hs:77:32: error:
+    [Macrame] 'spread' can only be an argument, or an element of a list, a tuple, a deriving clause, a context or a record declaration
+
+Misplaced.hs:80:23: error:
+    [Macrame] 'spread' can only be an argument, or an element of a list, a tuple, a deriving clause, a context or a record declaration
+
+Misplaced.hs:83:32: error:
+    [Macrame] 'spread' can only be an argument, or an element of a list, a tuple, a deriving clause, a context or a record declaration
+
+Misplaced.hs:86:32: error:
+    [Macrame] 'spread' can only be an argument, or an element of a list, a tuple, a deriving clause, a context or a record declaration
+
+Misplaced.hs:89:33: error:
+    [Macrame] 'spread' can only be an argument, or an element of a list, a tuple, a deriving clause, a context or a record declaration
+
+Misplaced.hs:92:25: error:
+    [Macrame] 'spread' can only be an argument, or an element of a list, a tuple, a deriving clause, a context or a record declaration
+
+Misplaced.hs:95:26: error:
+    [Macrame] 'spread' can only be an argument, or an element of a list, a tuple, a deriving clause, a context or a record declaration
+
+Misplaced.hs:99:10: error:
+    [Macrame] 'spread' can only be an argument, or an element of a list, a tuple, a deriving clause, a context or a record declaration
+
+Misplaced.hs:105:14: error:
+    [Macrame] 'spread' can only be an argument, or an element of a list, a tuple, a deriving clause, a context or a record declaration
+
+Misplaced.hs:110:23: error:
+    [Macrame] 'spread' can only be an argument, or an element of a list, a tuple, a deriving clause, a context or a record declaration
+
+Misplaced.hs:114:22: error:
+    [Macrame] 'spread' can only be an argument, or an element of a list, a tuple, a deriving clause, a context or a record declaration

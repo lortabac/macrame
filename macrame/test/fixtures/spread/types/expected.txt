@@ -1,0 +1,81 @@
+==================== Macrame: expansion of Types ====================
+
+module Types where
+import Macrame
+data T x y z = T x y z
+applied :: Macro ([Ty] -> Ty)
+applied = Macro
+signature :: Macro ([Ty] -> Decls)
+signature = Macro
+either' :: Macro ([Ty] -> Ty)
+either' = Macro
+fields :: Macro (Con -> [Ty] -> Decls)
+fields = Macro
+single :: Macro (Con -> [Ty] -> Decls)
+single = Macro
+withOther :: Macro (Con -> Con -> [Ty] -> Decls)
+withOther = Macro
+wrapped :: Macro ([Ty] -> Decls)
+wrapped = Macro
+tuple :: Macro ([Ty] -> Ty)
+tuple = Macro
+none :: Macro ([Ty] -> Ty)
+none = Macro
+list :: Macro ([Ty] -> Ty)
+list = Macro
+listAlone :: Macro ([Ty] -> Ty)
+listAlone = Macro
+listSig :: Macro ([Ty] -> Decls)
+listSig = Macro
+tupleSig :: Macro (Var -> [Ty] -> Decls)
+tupleSig = Macro
+ticked :: Macro ([Ty] -> Ty)
+ticked = Macro
+tickedAlone :: Macro ([Ty] -> Ty)
+tickedAlone = Macro
+data Proxy (a :: k) = Proxy
+t1 :: (T Int Bool Char)
+t1 = T 1 True 'c'
+s :: T Int Bool Char
+s = T 1 True 'c'
+t2 :: (Either Int Bool)
+t2 = Left 1
+t3 :: (Either) Int Bool
+t3 = Right True
+data P0 = P0 Int
+data P2 = P2 Int Bool Char
+data S0 = S0
+data S1 = S1 Int
+data S2 = S2 Int Bool
+data W = W Int | Other
+newtype N = N Int
+t4 :: (Int, Bool)
+t4 = (1, True)
+t5 :: Int
+t5 = 1
+t6 :: ()
+t6 = ()
+t7 :: (Proxy [Int, Bool])
+t7 = Proxy
+t8 :: (Proxy [Int])
+t8 = Proxy
+t9 :: (Proxy [Bool])
+t9 = Proxy
+t10 :: (Proxy [Bool, Char])
+t10 = Proxy
+t11 :: (Proxy [])
+t11 = Proxy
+p :: Proxy [Int, Bool]
+p = Proxy
+u1 :: (Int, Bool)
+u1 = undefined
+u0 :: Int
+u0 = undefined
+t12 :: (Proxy '[Int])
+t12 = Proxy
+t13 :: (Proxy '[Int, Bool])
+t13 = Proxy
+t14 :: (Proxy '[Int, Bool, Char])
+t14 = Proxy
+t15 :: (Proxy '[])
+t15 = Proxy

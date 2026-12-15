@@ -1,0 +1,20 @@
+==================== Macrame: expansion of Constructors ====================
+
+module Constructors where
+import Macrame
+withFixed :: Macro (Con -> [Constr] -> Decls)
+withFixed = Macro
+twice :: Macro (Con -> [Constr] -> [Constr] -> Decls)
+twice = Macro
+only :: Macro (Con -> [Constr] -> Decls)
+only = Macro
+nullary :: Macro ([Con] -> [Constr])
+nullary = Macro
+enum :: Macro (Con -> [Con] -> Decls)
+enum = Macro
+data T1 = A | B Int (Maybe Bool) | C {c :: Char}
+data T2 = X | Middle | Y Int
+data Empty
+data Color
+  = Red | Green | Blue
+  deriving (Show, Eq)
