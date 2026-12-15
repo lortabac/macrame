@@ -137,6 +137,11 @@ the declarations of its term there; a line in the module is replaced
 by the rewrite. Then the equations of each list are joined again: see
 Note [Regrouping equations] in "Macrame.Internal.Regroup".
 
+A use in a type is replaced by one type, parenthesised unless an atom.
+The type variables of a type body that are not head variables are
+copied as written, with no renaming: in a signature they become the
+signature's own variables.
+
 The chain: the uses being expanded, innermost first. A root starts a
 new one. A use in a body adds a frame on top of the use whose body it
 is in. A use in an argument of a use in a body is expanded before that

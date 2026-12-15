@@ -1,0 +1,22 @@
+==================== Macrame: expansion of Lib ====================
+
+module Lib (
+        pair, quad
+    ) where
+import Macrame
+pair :: Macro (Ty -> Ty)
+pair = Macro
+twice :: Macro (Ty -> Ty)
+twice = Macro
+quad :: Macro (Ty -> Ty)
+quad = Macro
+==================== Macrame: expansion of App ====================
+
+module App where
+import Data.Map ( Map )
+import Data.Map qualified as Map
+import Lib qualified
+table :: Map String ((Int, Int))
+table = Map.fromList [("a", (1, 2))]
+q :: (Int, Int)
+q = (1, 2)

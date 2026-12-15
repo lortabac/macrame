@@ -1,0 +1,18 @@
+==================== Macrame: expansion of InGeneratedCode ====================
+
+module InGeneratedCode where
+import Macrame
+pair :: Macro (Ty -> Ty)
+pair = Macro
+quad :: Macro (Ty -> Ty)
+quad = Macro
+ex :: Macro Expr
+ex = Macro
+decl :: Macro (Var -> Decls)
+decl = Macro
+n :: (Int, Int)
+n = (1, 2)
+w :: ((Int, Int), (Int, Int))
+w = ((1, 2), (3, 4))
+z :: (Int, Int)
+z = ((1, 2) :: (Int, Int))

@@ -1,0 +1,3 @@
+TypeKeywordNoExtension.hs:18:19: error: [GHC-47007]
+    Illegal keyword 'type'
+    Suggested fix: Perhaps you intended to use ExplicitNamespaces

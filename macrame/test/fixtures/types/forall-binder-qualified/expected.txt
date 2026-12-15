@@ -1,0 +1,4 @@
+ForallBinderQualified.hs:14:6: error:
+    [Macrame] 'M.id' is a binder or part of a name expression, so it cannot be qualified
+        v  (ForallBinderQualified.hs:12:29)
+      in the expansion of ForallBinderQualified.poly, used at ForallBinderQualified.hs:14:6

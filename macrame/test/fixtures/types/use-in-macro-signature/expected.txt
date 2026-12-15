@@ -1,0 +1,2 @@
+UseInMacroSignature.hs:12:13: error:
+    [Macrame] The signature of 'm' uses the type expand pairS Expr, which is not a sort

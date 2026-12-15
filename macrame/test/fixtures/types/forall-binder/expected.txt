@@ -1,0 +1,8 @@
+==================== Macrame: expansion of ForallBinder ====================
+
+module ForallBinder where
+import Macrame
+poly :: Macro (Var -> Ty -> Ty)
+poly = Macro
+k :: (forall b. b -> Int)
+k _ = 0

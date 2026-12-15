@@ -1,0 +1,12 @@
+==================== Macrame: expansion of DefTypeKeyword ====================
+
+module DefTypeKeyword where
+import Macrame
+def :: Macro (Var -> Ty -> Expr -> Decls)
+def = Macro
+tupleOf :: Macro ([Ty] -> Ty)
+tupleOf = Macro
+limit :: (Maybe Int)
+limit = Nothing
+both :: (Maybe Int, Bool)
+both = (Nothing, True)

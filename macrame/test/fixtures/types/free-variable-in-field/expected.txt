@@ -1,0 +1,10 @@
+FreeVariableInField.hs:13:13: error: [GHC-76037]
+    Not in scope: type variable ‘env’
+
+==================== Macrame: expansion of FreeVariableInField ====================
+
+module FreeVariableInField where
+import Macrame
+withEnv :: Macro (Ty -> Ty)
+withEnv = Macro
+data P = P ((env -> Int))

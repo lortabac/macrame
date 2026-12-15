@@ -1,0 +1,12 @@
+==================== Macrame: expansion of WithEnv ====================
+
+module WithEnv where
+import Macrame
+withEnv :: Macro (Ty -> Ty)
+withEnv = Macro
+ask :: (env -> Int)
+ask _ = 1
+both :: (Int, Int)
+both = (ask True, ask 'c')
+g :: env -> (env -> env)
+g _ _ = undefined

@@ -1,0 +1,8 @@
+==================== Macrame: expansion of TypeKeywordNoExtension ====================
+
+module TypeKeywordNoExtension where
+import Macrame
+def :: Macro (Var -> Ty -> Expr -> Decls)
+def = Macro
+limit :: (Maybe Int)
+limit = Nothing
