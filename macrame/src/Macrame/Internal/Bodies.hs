@@ -60,7 +60,7 @@ import Macrame.Internal.Signature
     Verdict (..),
     readShape,
   )
-import Macrame.Internal.Sort (MacroSort (..), Result (..))
+import Macrame.Internal.Sort (MacroSort (..))
 import Macrame.Internal.Suspend (Edge (..))
 import Macrame.Internal.Tags
   ( TagContext (..),
@@ -236,14 +236,12 @@ writing b = case b of
   _ -> AsExpression
 
 -- | The table of a module's macros, with the module's source for
--- quoted lines. Only macros that return a term: declaration macros
--- can't be expanded yet.
+-- quoted lines.
 clauseTable :: Module -> Maybe String -> [MacroBody] -> Table
 clauseTable here source bodies =
   Map.fromList
     [ (e, Clauses {macro = toGlobal e, clauses = NonEmpty.zipWith clause hs b.bodies})
     | b <- bodies,
-      Returns _ <- [b.heads.macro.sort.result],
       let e = Entity here b.heads.macro.definition.name
           hs = b.heads.heads
     ]

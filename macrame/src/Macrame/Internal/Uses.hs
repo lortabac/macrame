@@ -19,17 +19,10 @@ import Data.Map.Strict (Map)
 import Data.Set (Set)
 import Data.Typeable (cast)
 import GHC.Data.StringBuffer (len, lexemeToString)
-import GHC.Hs
-  ( GhcPs,
-    HsDecl (..),
-    HsUntypedSplice (..),
-    LHsDecl,
-    SpliceDecl (..),
-    SpliceDecoration (..),
-  )
+import GHC.Hs (GhcPs, LHsDecl)
 import GHC.Parser.Annotation (getLocA)
 import GHC.Types.Name.Occurrence (OccName)
-import GHC.Types.SrcLoc (GenLocated (..), SrcSpan)
+import GHC.Types.SrcLoc (SrcSpan)
 import GHC.Unit.Module.ModSummary (ModSummary (..))
 import GHC.Utils.Outputable (text)
 import Macrame.Internal.Check (Env (..), UsePlace (..), checkUse)
@@ -37,7 +30,7 @@ import Macrame.Internal.Clause (Group, snippet)
 import Macrame.Internal.Diagnostic (Diagnostic, Shown (..))
 import Macrame.Internal.Lookup (macroLookup)
 import Macrame.Internal.Pattern (Lookups (..))
-import Macrame.Internal.Reader (Got (..), readExprUse, readTypeUse, stripPar)
+import Macrame.Internal.Reader (Got (..), readExprUse, readTypeUse)
 import Macrame.Internal.Resolve (segmentOf)
 import Macrame.Internal.Scan (Owned (..))
 import Macrame.Internal.Scope (Entity)
@@ -67,7 +60,7 @@ import Macrame.Internal.Walk
     Region (..),
     What (..),
     Within (..),
-    exprUse,
+    lineUse,
   )
 
 -- | What reading the uses gives.
@@ -181,7 +174,4 @@ lineSpans x = case cast x of
 
 -- | The span of a declaration that is a naked line and a use.
 lineOf :: LHsDecl GhcPs -> [SrcSpan]
-lineOf d = case d of
-  L _ (SpliceD _ (SpliceDecl _ (L _ (HsUntypedSpliceExpr _ e)) BareSplice))
-    | Just u <- exprUse (stripPar e) -> [u.at]
-  _ -> []
+lineOf d = [u.at | Just u <- [lineUse d]]

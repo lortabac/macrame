@@ -1,0 +1,13 @@
+==================== Macrame: expansion of NestedJoined ====================
+
+module NestedJoined where
+import Macrame
+data Color = Red | Green | Blue
+isC :: Macro (Var -> Con -> Decls)
+isC = Macro
+both :: Macro (Var -> Con -> Con -> Decls)
+both = Macro
+isWarm :: Color -> Bool
+isWarm Red = True
+isWarm Green = True
+isWarm _ = False

@@ -14,6 +14,14 @@ module Macrame.Internal.Resolve
     segments,
     segmentOf,
     groupSegment,
+    Groups (..),
+    startGroups,
+    nextGroup,
+
+    -- * Splices left after expansion
+    Leftover (..),
+    leftover,
+    comparable,
 
     -- * Resolving
     Resolved (..),
@@ -36,7 +44,7 @@ import Data.Data (Data, gmapQ)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe, listToMaybe, mapMaybe)
+import Data.Maybe (fromMaybe, isJust, isNothing, listToMaybe, mapMaybe)
 import Data.Set qualified as Set
 import Data.Typeable (cast)
 import GHC.Data.FastString (FastString)
@@ -121,7 +129,7 @@ import Macrame.Internal.Scope
     toGlobal,
     withImplicitPrelude,
   )
-import Macrame.Internal.Walk (Context (..), Event (..), Owner (..), What (..))
+import Macrame.Internal.Walk (Context (..), Event (..), Owner (..), What (..), lineUse)
 import Macrame.Internal.Walk qualified as Walk
 
 {- Note [Checking with GHC]
@@ -138,10 +146,12 @@ The first group whose position in the module's file falls in segment
 k compares the names of segment k. All the positions of a group fall
 in one segment: code a splice generates carries the splice's start,
 which counts as after the splice. A group with no position in the file
-is an empty one (a module that starts with a splice, or a last splice
-that generates nothing): it takes the next segment not yet compared.
-So the names inside a first splice are compared in the empty group
-before it, whose environment has the imports only.
+is an empty one (a module that starts with a splice, or a splice that
+generates nothing): it takes the next segment not yet compared, unless
+the last segment compared has groups left, from splices an expansion
+generated (see Note [Lines left as written]). So the names inside a
+first splice are compared in the empty group before it, whose
+environment has the imports only.
 
 A name written inside a top-level splice belongs to the segment before
 it: GHC renames the splice with the earlier groups only.
@@ -161,6 +171,9 @@ Limits:
   typechecking fails;
 - a splice with no real position (one another plugin added) still cuts
   a segment, but is not counted, so later segment numbers are off;
+- a splice that an expansion generates cuts a group for GHC, but not a
+  segment: the names of its segment are not compared (see
+  Note [Lines left as written]);
 - positions compare by file first, so with LINE pragmas (code from
   alex or happy) a name can get the wrong segment.
 -}
@@ -246,7 +259,8 @@ entity n = (\m -> Entity {home = m, occ = nameOccName n}) <$> nameModule_maybe n
 newtype Segment = Segment Int
   deriving (Eq, Ord, Show)
 
--- | The declarations, cut at each top-level splice.
+-- | The declarations, cut at each top-level splice. A naked line that
+-- is a use is not a splice: it is expanded before GHC sees it.
 data Split = Split
   { -- | The segments, in order.
     parts :: NonEmpty [LHsDecl GhcPs],
@@ -254,13 +268,14 @@ data Split = Split
     splices :: [RealSrcSpan]
   }
 
--- | Cut the declarations at each top-level splice.
+-- | Cut the declarations at each top-level splice. A line that is a use
+-- does not cut: it stays in its segment.
 segments :: [LHsDecl GhcPs] -> Split
 segments = foldr step (Split ([] :| []) [])
   where
     realSpan d = [s | RealSrcSpan s _ <- [getLocA d]]
     step d (Split (seg :| segs) spans) = case unLoc d of
-      SpliceD _ _ -> Split ([] :| seg : segs) (realSpan d ++ spans)
+      SpliceD _ _ | Nothing <- lineUse d -> Split ([] :| seg : segs) (realSpan d ++ spans)
       _ -> Split ((d : seg) :| segs) spans
 
 -- | The segment of a name: one more than the number of splices that
@@ -295,6 +310,93 @@ realSpans x = case cast x of
   Just (RealSrcSpan s _) -> [s]
   Just (UnhelpfulSpan _) -> []
   Nothing -> concat (gmapQ realSpans x)
+
+{- Note [Lines left as written]
+
+After expansion, the module can still have top-level splices that are
+not among the module's own splices. The plugin's segments don't know
+them, but GHC cuts its groups there, so the names around them can't be
+compared. Two kinds:
+
+- A line left as written: a use not expanded (suspended, or not
+  expandable yet). GHC fails on the line: without TemplateHaskell a
+  top-level splice is rejected; with it, GHC renames the group before
+  the line, then can't run the line as a splice. The plugin resolved
+  that segment's names with the whole segment in scope, which GHC's
+  group lacks. So no name is compared from that segment on: GHC's
+  error is the one to see.
+- A splice an expansion generated (a body with a splice line). It
+  carries the use's location, so it lies in the use's segment k, and
+  GHC cuts there. Both GHC groups map to k: the first lacks the names
+  defined after the use, the second finds nothing left. So the names of
+  segment k are not compared. The group after the generated splice can
+  be empty, when the splice gives nothing and a real splice follows:
+  it still maps to k, so each generated splice of k counts one group
+  more for k. The group after the next real splice gives k+1.
+
+Corner: with TemplateHaskell on and some other expand in scope, a line
+left as written could run as a splice and compile. Its segment's names
+then go unchecked.
+-}
+
+-- | The top-level splices of the expanded declarations that are not
+-- the module's own. See Note [Lines left as written].
+data Leftover = Leftover
+  { -- | The segment of each line left as written.
+    written :: [Segment],
+    -- | The segment of each splice an expansion generated.
+    generated :: [Segment]
+  }
+
+-- | The splices left in the expanded declarations, with the module's
+-- own splices.
+leftover :: [RealSrcSpan] -> [LHsDecl GhcPs] -> Leftover
+leftover splices decls =
+  Leftover
+    { written = [k | (d, k) <- extra, isJust (lineUse d)],
+      generated = [k | (d, k) <- extra, isNothing (lineUse d)]
+    }
+  where
+    extra =
+      [ (d, segmentOf splices at)
+      | d <- decls,
+        SpliceD _ _ <- [unLoc d],
+        let at = getLocA d,
+        RealSrcSpan s _ <- [at],
+        s `notElem` splices
+      ]
+
+-- | Drop the names that GHC's groups can't answer for. See
+-- Note [Lines left as written].
+comparable :: Leftover -> [Resolved] -> [Resolved]
+comparable l = filter keep
+  where
+    keep r = all (r.segment <) l.written && r.segment `notElem` l.generated
+
+-- | Where the comparison is: the last segment compared, and how many
+-- groups more each segment gets from generated splices. See
+-- Note [Checking with GHC].
+data Groups = Groups {compared :: Maybe Segment, more :: Map.Map Segment Int}
+
+-- | Nothing compared yet.
+startGroups :: Leftover -> Groups
+startGroups l =
+  Groups {compared = Nothing, more = Map.fromListWith (+) [(k, 1) | k <- l.generated]}
+
+-- | The segment a group compares, from its position if it has one. See
+-- Note [Checking with GHC].
+nextGroup :: Maybe Segment -> Groups -> (Segment, Groups)
+nextGroup found g = (k, Groups {compared = Just k, more})
+  where
+    k = fromMaybe empty found
+    empty = case g.compared of
+      Nothing -> Segment 1
+      Just c@(Segment n)
+        | Map.findWithDefault 0 c g.more > 0 -> c
+        | otherwise -> Segment (n + 1)
+    more
+      | Just k == g.compared = Map.adjust (subtract 1) k g.more
+      | otherwise = g.more
 
 -- Resolving
 

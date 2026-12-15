@@ -62,6 +62,7 @@ import Macrame.Internal.Diagnostic
 import Macrame.Internal.Match (Bindings, matchHead)
 import Macrame.Internal.Options (Options (..))
 import Macrame.Internal.Pattern (Pattern)
+import Macrame.Internal.Regroup (Origin (..), Sourced (..), regroupDecls)
 import Macrame.Internal.Scope (Entity (..), toGlobal)
 import Macrame.Internal.Sort (Result (..))
 import Macrame.Internal.Term
@@ -92,9 +93,10 @@ import Macrame.Internal.Walk
     TypeUse (..),
     What (..),
     exprUse,
+    lineUse,
     typeUse,
   )
-import Macrame.Internal.Writer (asOneExpr, asOneType)
+import Macrame.Internal.Writer (asOneExpr, asOneType, writeDecls)
 
 {- Note [Expansion]
 
@@ -125,10 +127,15 @@ type variable binder) can't take a qualified name: ArgumentNotAName.
 Other names in code (a constructor in a pattern, a field label, an
 operator in backticks, a name quote) can.
 
-Some uses can't be expanded: one of a declaration macro, or of a
-macro whose clauses were not read. Meeting one anywhere abandons the
-whole outermost use: it is left as written, with no message, and GHC
-reports the expand it can't find.
+Some uses can't be expanded: one of a macro whose clauses were not
+read. Meeting one anywhere abandons the whole outermost use: it is left
+as written, with no message, and GHC reports the expand it can't find.
+
+A use of a declaration macro is a line. Its declarations go in place
+of the line, in order: a line in a body is a hole, and the writer puts
+the declarations of its term there; a line in the module is replaced
+by the rewrite. Then the equations of each list are joined again: see
+Note [Regrouping equations] in "Macrame.Internal.Regroup".
 
 The chain: the uses being expanded, innermost first. A root starts a
 new one. A use in a body adds a frame on top of the use whose body it
@@ -229,8 +236,8 @@ bindingSpans events =
 data Rewritten = Rewritten {decls :: [LHsDecl GhcPs], diagnostics :: [Diagnostic]}
 
 -- | Expand the outermost uses given, and put the results in the
--- declarations. A use whose result is declarations is left alone, as
--- is a use that can't be expanded. See Note [Expansion].
+-- declarations. A use that can't be expanded is left alone. See
+-- Note [Expansion].
 expandModule :: ExpandEnv -> [Sorted] -> [LHsDecl GhcPs] -> Rewritten
 expandModule env uses ds =
   Rewritten
@@ -238,12 +245,12 @@ expandModule env uses ds =
       diagnostics = [d | (_, Failed d) <- outcomes]
     }
   where
-    outcomes = [(s.term, expandUse env s.term) | s <- uses, Returns _ <- [s.result]]
+    outcomes = [(s, expandUse env s.term) | s <- uses]
     replacements =
       Map.fromList
-        [ (r, replacement t (erase x))
-        | (t, Done x) <- outcomes,
-          RealSrcSpan r _ <- [t.at]
+        [ (r, replacement s (erase x))
+        | (s, Done x) <- outcomes,
+          RealSrcSpan r _ <- [s.term.at]
         ]
 
 -- * Rewriting
@@ -254,20 +261,27 @@ data Replacement
     AsExpr (LHsExpr GhcPs)
   | -- | For a use in a type.
     AsTy (LHsType GhcPs)
+  | -- | For a line.
+    AsDecls [LHsDecl GhcPs]
 
 -- | The result of a use, written where the use was. Parenthesised
 -- unless an atom, so any result stands as one term.
-replacement :: Term -> Term -> Replacement
-replacement t x = case t.node of
-  Use u | AsType <- u.written -> maybe failed AsTy (asOneType x)
-  _ -> maybe failed AsExpr (asOneExpr x)
+replacement :: Sorted -> Term -> Replacement
+replacement s x = case s.result of
+  ReturnsDecls -> maybe failed AsDecls (writeDecls x)
+  Returns _ -> case s.term.node of
+    Use u | AsType <- u.written -> maybe failed AsTy (asOneType x)
+    _ -> maybe failed AsExpr (asOneExpr x)
   where
     failed = pprPanic "Macrame.Internal.Expand.replacement" (pprTerm x)
 
 -- | Put the results in place of the uses, by the use's location. Any
--- other use is left as written, with what is inside it.
+-- other use is left as written, with what is inside it. A line's
+-- declarations are not rewritten again: they hold no use. Each list
+-- of declarations is regrouped.
 rewrite :: forall a. (Data a) => Map RealSrcSpan Replacement -> a -> a
 rewrite rs x
+  | Just Refl <- eqT @a @[LHsDecl GhcPs] = regroupDecls (concatMap decl x)
   | Just Refl <- eqT @a @(LHsExpr GhcPs) = case exprUse x of
       Just u -> case lookupAt u.at of
         Just (AsExpr e) -> e
@@ -284,6 +298,9 @@ rewrite rs x
     lookupAt s = case s of
       RealSrcSpan r _ -> Map.lookup r rs
       UnhelpfulSpan _ -> Nothing
+    decl d = case lookupAt . (.at) =<< lineUse d of
+      Just (AsDecls ds) -> map (Sourced Generated) ds
+      _ -> [Sourced Written (rewrite rs d)]
 
 -- * Internal
 
@@ -536,7 +553,6 @@ instantiate at b t = do
     Code c -> do
       env <- (.env) <$> context
       traverse_ (notAName env) c.holes
-      traverse_ notALine c.holes
       hs <- traverse (\h -> Hole h.site <$> go h.term) c.holes
       pure
         Term
@@ -560,11 +576,6 @@ instantiate at b t = do
             Ident j -> j
             _ -> pprPanic "Macrame.Internal.Expand.instantiate" (pprTerm x)
       _ -> i
-    -- A line hole is only in a declaration body, and declaration macros
-    -- are not in the table yet: this matters from when they are.
-    notALine h = case h.site of
-      LineSite -> stop Unexpandable
-      _ -> pure ()
     notAName env h = case h.term.node of
       Bound v
         | binderSite env h,

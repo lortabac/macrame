@@ -1,0 +1,27 @@
+==================== Macrame: expansion of Lib ====================
+
+module Lib (
+        counter
+    ) where
+import Macrame
+counter :: Macro (Con -> Var -> Decls)
+counter = Macro
+==================== Macrame: expansion of App ====================
+
+module App where
+import Lib ( counter )
+import qualified Lib as L
+newtype Clicks
+  = Clicks Int
+  deriving Show
+incClicks :: Clicks -> Clicks
+incClicks (Clicks n) = Clicks (n + 1)
+newtype Taps
+  = Taps Int
+  deriving Show
+incTaps :: Taps -> Taps
+incTaps (Taps n) = Taps (n + 1)
+clicks :: Clicks
+clicks = incClicks (Clicks 0)
+taps :: Taps
+taps = incTaps (Taps 1)

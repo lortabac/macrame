@@ -1834,10 +1834,17 @@ data Blue = Blue deriving (Show, Eq)
   describe _ = "other"                 -- joins them, as the last equation
   ```
 
-  Two hand-written equations are never joined by the plugin. If they
-  become adjacent only because what stood between them is gone, a macro
-  definition or a use that expanded to nothing, they stay two
-  definitions, and GHC reports them as it would have without macros.
+  As GHC's parser does, a definition whose first equation has no
+  arguments is not joined with the next one, and a documentation
+  comment between two equations that are joined is dropped. Every
+  equation a macro outputs counts as generated, also one written by
+  hand in its body.
+
+  Two equations written in the module are never joined by the plugin.
+  If they become adjacent only because what stood between them is
+  gone, a macro definition or a use that expanded to nothing, they stay
+  two definitions, and GHC reports them as it would have without
+  macros.
 
 ### Output restrictions
 
@@ -2675,6 +2682,8 @@ is written.
   macro as a top-level line looks like a splice to the parser, but is
   expanded before GHC sees it. So it does not divide the module, and
   a name inside it belongs to the segment where the line stands.
+  Otherwise a use could not name a type declared after it, or after
+  another use.
 - **What a name must be.** The name of a macro, after `expand` or
   passed by name for a `Macro (…)`, must be one value
   (`AmbiguousMacro`), and that value a macro (`UnknownMacro`). A tag
@@ -2696,7 +2705,11 @@ is written.
   which the message says and reports with both answers. The plugin's
   resolver is thus a prediction of
   GHC's: a case it gets wrong is reported, and never silently
-  expanded. **(Verified with a resolver of this kind; section 14.)**
+  expanded. Two cases are not compared, because GHC's groups don't
+  match the plugin's segments there: the names of a segment where an
+  expansion generates a splice, and the names from a top-level line
+  left as written on, its own segment included. **(Verified with a
+  resolver of this kind; section 14.)**
 - **A definition that a macro generates is not seen.** The plugin
   resolves these names before any use is expanded. If an expansion
   defines a top-level name that makes one of them ambiguous, the
@@ -3500,11 +3513,10 @@ reading the code (section 15.2).
   stub, so the lookup of an imported macro reads its signature as for
   any macro. The plugin then recognises the entity and does not look
   for a table: `Macrame` is compiled without the plugin and has none.
-- *Segments.* A use of a declaration macro as a top-level line parses
-  as a splice. Once such a line is expanded, GHC sees no splice, so
-  the line is not counted when the module is cut into segments
-  (section 11). Otherwise a use could not name a type declared after
-  it, or after another use.
+- *Segments.* A top-level use does not divide the module: see
+  section 11, "Names the plugin resolves". This part is implemented,
+  ahead of `descOf` itself **(verified: fixtures compare the names
+  around such lines with GHC)**.
 - *No new mechanism* for recompilation or for warnings. The import of
   `descOf` is marked as used like that of any macro, and the type is
   local, so there is no new dependency.
@@ -3659,10 +3671,10 @@ open questions; they are listed in section 13.
 
 The mechanisms the plugin relies on have been tried in the two spikes
 (section 14), with the exceptions listed here. Twelve items are
-listed; items 5 and 9 are settled, and item 11 is settled except for
-its first and last claims. Of the items that remain, the first six and
-the last one need an implementation; the others can be settled with the
-spikes:
+listed. Items 5 and 9 are settled; item 11 is settled except for its
+first and last claims, and item 12 in part. Of the items that remain,
+the first six and the last one need an implementation; the others can
+be settled with the spikes:
 
 1. **The expansion rules and the sort rules themselves.** Everything
    marked "(verified)" about syntax means that it parses. No macro has
@@ -3745,10 +3757,11 @@ spikes:
       adds the macro library package.
 12. **`descOf`** (section 9). Nothing of it has been tried: reading a
     data declaration into a term, resolving a type name during
-    expansion, comparing it with GHC afterwards, recognising a macro
-    without a table, and leaving top-level uses out when the module
+    expansion, comparing it with GHC afterwards, and recognising a
+    macro without a table. Leaving top-level uses out when the module
     is cut into segments, so that such a use no longer divides the
-    module (section 11).
+    module (section 11), is settled by the implementation: fixtures
+    compare the names around such uses with GHC.
 
 ### 15.3 Set aside
 

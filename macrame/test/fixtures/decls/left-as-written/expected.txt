@@ -1,0 +1,4 @@
+LeftAsWritten.hs:22:8: error: [GHC-18157]
+    GHC stage restriction:
+      ‘later’ is used in a top-level splice, quasi-quote, or annotation,
+      and must be imported, not defined locally

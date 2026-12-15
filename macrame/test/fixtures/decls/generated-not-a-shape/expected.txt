@@ -1,0 +1,2 @@
+GeneratedNotAShape.hs:17:25: error:
+    [Macrame] The tag 'Gen' is not a data constructor in scope

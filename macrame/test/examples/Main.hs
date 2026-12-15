@@ -5,7 +5,7 @@
 module Main (main, answer, double) where
 
 import Control.Monad (unless)
-import Examples.Lib (allOf, pub)
+import Examples.Lib (allOf, named, pub)
 import Examples.Shapes (swap)
 import Macrame (Expr, Macro)
 import System.Exit (exitFailure)
@@ -18,7 +18,11 @@ main = do
           && expand allOf [True, 1 < (2 :: Int)]
           && expand double (expand answer) == (84 :: Int)
           && expand pub 40 == (42 :: Int)
+          && pingName Ping == "ping"
   unless ok exitFailure
+
+-- A type and a function, generated.
+expand named Ping pingName "ping"
 
 -- | The answer.
 answer :: Macro Expr

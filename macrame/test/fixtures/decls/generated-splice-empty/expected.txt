@@ -1,0 +1,14 @@
+==================== Macrame: expansion of GeneratedSpliceEmpty ====================
+
+module GeneratedSpliceEmpty where
+import Macrame
+withSplice :: Macro (Con -> Decls)
+withSplice = Macro
+tagged :: Macro (Expr -> Expr)
+tagged = Macro
+data T = T
+pure []
+$(pure [])
+data Meta = Opt
+v :: Int
+v = 1

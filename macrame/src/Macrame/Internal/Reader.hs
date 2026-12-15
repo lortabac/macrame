@@ -30,7 +30,6 @@ module Macrame.Internal.Reader
     -- * Names
     isTagName,
     toData,
-    stripPar,
 
     -- * Literals
     overLiteral,
@@ -133,7 +132,14 @@ import Macrame.Internal.Term
     placeholder,
   )
 import Macrame.Internal.Term qualified as Term
-import Macrame.Internal.Walk (ExprUse (..), TypeUse (..), exprUse, typeUse)
+import Macrame.Internal.Walk
+  ( ExprUse (..),
+    TypeUse (..),
+    exprUse,
+    lineUse,
+    stripPar,
+    typeUse,
+  )
 
 {- Note [Reading terms]
 
@@ -396,12 +402,6 @@ exprChain le = case flat le of
             link = Link {operator = Operator {name = op, promoted = False}, operand = y}
          in (x, r1 ++ [link] ++ r2)
       _ -> (e, [])
-
--- | Drop parentheses around an expression.
-stripPar :: LHsExpr GhcPs -> LHsExpr GhcPs
-stripPar le = case unLoc le of
-  HsPar _ inner -> stripPar inner
-  _ -> le
 
 exprLang :: (Applicative m) => Env m -> Lang m (LHsExpr GhcPs)
 exprLang env =
@@ -871,7 +871,7 @@ sweepTypeChildren vs lt@(L l t) = case t of
 sweepDecl :: Variables -> LHsDecl GhcPs -> Sweep (LHsDecl GhcPs)
 sweepDecl vs ld = case ld of
   L l (SpliceD x (SpliceDecl y (L sl (HsUntypedSpliceExpr z e)) BareSplice))
-    | Just u <- exprUse (stripPar e) ->
+    | Just u <- lineUse ld ->
         (\n -> L l (SpliceD x (SpliceDecl y (L sl (line n)) BareSplice)))
           <$> addSite LineSite (ALine u)
     where

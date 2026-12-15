@@ -1,0 +1,5 @@
+Chain.hs:16:1: error:
+    [Macrame] No clause of 'only' matches its arguments
+        expand only s  (Chain.hs:13:5)
+      in the expansion of Chain.only, used at Chain.hs:13:5
+      in the expansion of Chain.outer, used at Chain.hs:16:1

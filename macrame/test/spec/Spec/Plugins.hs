@@ -1,6 +1,3 @@
--- MonoLocalBinds: swap matches on Refl, a GADT, and GHC warns without it.
-{-# LANGUAGE MonoLocalBinds #-}
-
 -- | Test plugins built on the real one.
 module Spec.Plugins
   ( -- * Plugins
@@ -16,9 +13,6 @@ module Spec.Plugins
     -- * Terms
     termsPlugin,
 
-    -- * Expansion without declaration lines
-    dropLinesPlugin,
-
     -- * Dependencies
     noDependencyPlugin,
     missingDependencyPlugin,
@@ -29,33 +23,20 @@ module Spec.Plugins
 where
 
 import Control.Monad.IO.Class (liftIO)
-import Data.Data (Data, gmapT)
 import Data.IORef (IORef, modifyIORef', readIORef)
 import Data.List (sort)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Typeable (eqT, (:~:) (..))
 import GHC.Data.FastString (fsLit)
 import GHC.Data.StringBuffer (stringToStringBuffer)
 import GHC.Driver.Config.Parser (initParserOpts)
 import GHC.Driver.Main (getHscEnv)
 import GHC.Driver.Plugins (ParsedResult (..), Plugin (..))
-import GHC.Hs
-  ( GhcPs,
-    HsDecl (..),
-    HsModule (..),
-    HsParsedModule (..),
-    HsUntypedSplice (..),
-    LHsDecl,
-    SpliceDecl (..),
-    SpliceDecoration (..),
-  )
+import GHC.Hs (HsModule (..), HsParsedModule (..))
 import GHC.Parser (parseDeclaration)
 import GHC.Parser.Lexer (ParseResult (..), initParserState, unP)
-import GHC.Plugins (PsMessages (..))
 import GHC.Tc.Types (TcGblEnv (..))
 import GHC.Tc.Utils.Monad (updTcRef, writeTcRef)
-import GHC.Types.Error (isEmptyMessages)
 import GHC.Types.Name.Occurrence (OccName, occNameString)
 import GHC.Types.SrcLoc (GenLocated (..), mkRealSrcLoc)
 import GHC.Unit.Module (Module, ModuleName, moduleName, moduleNameString)
@@ -72,7 +53,6 @@ import GHC.Utils.Outputable
   )
 import Macrame (plugin)
 import Macrame.Internal.Clause (Collection (..), Definition (..), collect)
-import Macrame.Internal.Reader (stripPar)
 import Macrame.Internal.Resolve (segments)
 import Macrame.Internal.Scan (Owned (..))
 import Macrame.Internal.Scope (Entity (..))
@@ -90,9 +70,9 @@ import Macrame.Internal.Signature
   )
 import Macrame.Internal.Sort (MacroSort, ShapeDecl (..), Tag (..), pprMacroSort, pprSort)
 import Macrame.Internal.Tags (newTagTable, tagContext)
-import Macrame.Internal.Term (noSyntaxInside, pprTerm)
+import Macrame.Internal.Term (pprTerm)
 import Macrame.Internal.Uses (ReadUses (..), readUses)
-import Macrame.Internal.Walk (exprUse, walk)
+import Macrame.Internal.Walk (walk)
 import Spec.Samples (nameOf)
 
 -- | The plugin, plus a declaration @data Gen = Gen@ added to each
@@ -246,35 +226,6 @@ termsPlugin ref =
   where
     oneLine = showSDocOneLine defaultSDocContext
 
--- | The plugin, then, when it reported no error, each bare line that
--- is a use dropped, at the top level or in a @[d| |]@. Declaration
--- macros are not expanded yet, so GHC can't compile those lines. Every
--- other use is expanded by the plugin. Used for positive fixtures.
-dropLinesPlugin :: Plugin
-dropLinesPlugin =
-  plugin
-    { parsedResultAction = \opts ms r -> do
-        r' <- parsedResultAction plugin opts ms r
-        pure $
-          if isEmptyMessages r'.parsedResultMessages.psErrors
-            then dropLines r'
-            else r'
-    }
-
-dropLines :: ParsedResult -> ParsedResult
-dropLines r = r {parsedResultModule = hpm {hpm_module = L l m'}}
-  where
-    m' = m {hsmodDecls = dropped m.hsmodDecls}
-    hpm = r.parsedResultModule
-    L l m = hpm.hpm_module
-
--- | Drop the use lines anywhere in the module, with a generic walk.
-dropped :: forall a. (Data a) => a -> a
-dropped x
-  | Just Refl <- eqT @a @[LHsDecl GhcPs] = map dropped (filter (not . isUseLine) x)
-  | noSyntaxInside x = x
-  | otherwise = gmapT dropped x
-
 -- | The plugin, with every file dependency dropped after its
 -- typechecker hook: a user of another module's macros is then not
 -- compiled again when they change.
@@ -297,14 +248,6 @@ missingDependencyPlugin =
         updTcRef env'.tcg_dependent_files ("Missing.hs" :)
         pure env'
     }
-
--- | Whether a declaration is a bare line that is a use, as in
--- "Macrame.Internal.Uses". Such a line has no stand-in: it is dropped.
-isUseLine :: LHsDecl GhcPs -> Bool
-isUseLine d = case d of
-  L _ (SpliceD _ (SpliceDecl _ (L _ (HsUntypedSpliceExpr _ e)) BareSplice))
-    | Just _ <- exprUse (stripPar e) -> True
-  _ -> False
 
 -- | A plugin that does nothing for one module, as if that module were
 -- compiled without it.

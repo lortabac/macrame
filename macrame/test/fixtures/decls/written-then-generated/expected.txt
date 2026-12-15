@@ -1,0 +1,10 @@
+==================== Macrame: expansion of WrittenThenGenerated ====================
+
+module WrittenThenGenerated where
+import Macrame
+data Color = Red | Green
+isFirst :: Macro (Var -> Con -> Decls)
+isFirst = Macro
+isRed :: Color -> Bool
+isRed Green = False
+isRed Red = True

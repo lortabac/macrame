@@ -108,7 +108,7 @@ import Macrame.Internal.Signature
     importedMacroSort,
     readShape,
   )
-import Macrame.Internal.Sort (MacroSort (..), Result (..))
+import Macrame.Internal.Sort (MacroSort (..))
 import Macrame.Internal.Table
   ( Extensions,
     NameSpaceTag (..),
@@ -366,8 +366,8 @@ data LoadedMacros = LoadedMacros
   }
 
 -- | Load the macros given, and every macro their bodies expand or
--- name. A macro that can't be expanded yet is left out: a declaration
--- macro, or one with a clause that is not read. See
+-- name. A macro that can't be expanded yet is left out: one with a
+-- clause that is not read. See
 -- Note [Loading macros].
 load :: TagContext -> IORef TagTable -> ModSummary -> [Need] -> IO LoadedMacros
 load cx ref ms = go Set.empty none
@@ -396,8 +396,8 @@ load cx ref ms = go Set.empty none
 -- | What became of one macro to load or read.
 data ReadResult
   = Usable Loaded
-  | -- | Not expanded yet: unknown to its table, a declaration macro, or
-    -- one with a clause that is not read.
+  | -- | Not expanded yet: unknown to its table, or one with a clause
+    -- that is not read.
     Skipped
   | Problems [Diagnostic]
 
@@ -471,15 +471,13 @@ readMacro cx ref ms n extensions sm sort =
           let bad = concat [ds | Bad ds <- toList steps]
               held = [() | Held _ <- toList steps]
           pure $ case traverse done (NonEmpty.zip steps parsed) of
-            Just cs -> case sort.result of
-              Returns _ ->
-                Usable
-                  Loaded
-                    { clauses = Clauses {macro = toGlobal e, clauses = cs},
-                      binders =
-                        bindingSpans (concatMap (clauseEvents . (.match)) parsed)
-                    }
-              ReturnsDecls -> Skipped
+            Just cs ->
+              Usable
+                Loaded
+                  { clauses = Clauses {macro = toGlobal e, clauses = cs},
+                    binders =
+                      bindingSpans (concatMap (clauseEvents . (.match)) parsed)
+                  }
             Nothing
               | null held, all missingTable bad -> Problems (map atUse bad)
               -- It read in its own module, against the same tables.

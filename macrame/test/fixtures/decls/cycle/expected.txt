@@ -1,0 +1,5 @@
+Cycle.hs:13:1: error:
+    [Macrame] 'loop' is used again with the same arguments while it is being expanded
+        expand loop x  (Cycle.hs:10:5)
+      in the expansion of Cycle.loop, used at Cycle.hs:10:5
+      in the expansion of Cycle.loop, used at Cycle.hs:13:1

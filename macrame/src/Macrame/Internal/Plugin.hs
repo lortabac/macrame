@@ -86,13 +86,16 @@ import Macrame.Internal.Pending (Key (..), Pending (..), forget, recall, remembe
 import Macrame.Internal.Report (addToParsed, addToRenamed)
 import Macrame.Internal.Resolve
   ( Resolved (..),
-    Segment (..),
     Split (..),
+    comparable,
     compareWith,
     groupSegment,
+    leftover,
+    nextGroup,
     resolveAll,
     segmentOf,
     segments,
+    startGroups,
     uniqueNames,
   )
 import Macrame.Internal.Scan (Owned (..), scan)
@@ -307,6 +310,7 @@ macros ms opts result = do
       local p = clauseTable ms.ms_mod source p.bodies.macros
       source = (\b -> lexemeToString b (len b)) <$> ms.ms_hspp_buf
       uses = maybe [] (.checked.uses) parts
+      left = leftover split.splices expanded.hsmodDecls
   if any isError ds
     then do
       liftIO (forget key)
@@ -320,8 +324,8 @@ macros ms opts result = do
           Pending
             { file,
               splices = split.splices,
-              resolved,
-              compared = Nothing,
+              resolved = comparable left resolved,
+              groups = startGroups left,
               table = storedTable ms parts,
               keep = namesToKeep ms.ms_mod parts,
               dependencies
@@ -459,12 +463,11 @@ renamed opts env group = do
       if null p.resolved
         then liftIO (remember key p)
         else do
-          let k = case p.file >>= \f -> groupSegment f p.splices group of
-                Just found -> found
-                -- An empty group: see Note [Checking with GHC].
-                Nothing -> maybe (Segment 1) (\(Segment n) -> Segment (n + 1)) p.compared
+          -- An empty group has no segment: see Note [Checking with GHC].
+          let found = p.file >>= \f -> groupSegment f p.splices group
+              (k, groups) = nextGroup found p.groups
               (now, later) = partition (\r -> r.segment == k) p.resolved
-          liftIO (remember key p {resolved = later, compared = Just k})
+          liftIO (remember key p {resolved = later, groups})
           check opts env now
   pure (env, group)
 

@@ -1,0 +1,4 @@
+ArgumentNotAName.hs:15:1: error:
+    [Macrame] 'M.limit' is a binder or part of a name expression, so it cannot be qualified
+        name  (ArgumentNotAName.hs:11:5)
+      in the expansion of ArgumentNotAName.def, used at ArgumentNotAName.hs:15:1

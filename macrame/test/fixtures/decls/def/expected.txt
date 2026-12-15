@@ -1,0 +1,10 @@
+==================== Macrame: expansion of Def ====================
+
+module Def where
+import Macrame
+def :: Macro (Var -> Ty -> Expr -> Decls)
+def = Macro
+limit :: Int
+limit = (2 * 21)
+twice :: Int
+twice = limit + limit

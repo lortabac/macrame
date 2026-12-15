@@ -2,6 +2,7 @@
 module Spec.Parse
   ( -- * Parsing
     parseModuleText,
+    parseModuleFlags,
   )
 where
 
@@ -19,10 +20,14 @@ import Spec.Session (Toolchain (..))
 -- | Parse a module written in a file @Test.hs@, with some extensions
 -- on (like @"TemplateHaskell"@). Nothing if it doesn't parse.
 parseModuleText :: Toolchain -> [String] -> String -> IO (Maybe (HsModule GhcPs))
-parseModuleText tc extensions text = runGhc (Just tc.libdir) $ do
+parseModuleText tc extensions = parseModuleFlags tc (map ("-X" ++) extensions)
+
+-- | 'parseModuleText' with any GHC flags (like @"-haddock"@).
+parseModuleFlags :: Toolchain -> [String] -> String -> IO (Maybe (HsModule GhcPs))
+parseModuleFlags tc flags text = runGhc (Just tc.libdir) $ do
   dflags0 <- getSessionDynFlags
   logger <- getLogger
-  (dflags, _, _) <- parseDynamicFlags logger dflags0 (map (noLoc . ("-X" ++)) extensions)
+  (dflags, _, _) <- parseDynamicFlags logger dflags0 (map noLoc flags)
   let start = mkRealSrcLoc (fsLit "Test.hs") 1 1
       st = initParserState (initParserOpts dflags) (stringToStringBuffer text) start
   pure $ case unP parseModule st of

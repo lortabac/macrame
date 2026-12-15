@@ -1,0 +1,11 @@
+==================== Macrame: expansion of BodyEquations ====================
+
+module BodyEquations where
+import Macrame
+nothing :: Macro Decls
+nothing = Macro
+twoEquations :: Macro (Var -> Decls)
+twoEquations = Macro
+g :: Int -> Int
+g 0 = 1
+g n = n

@@ -1,0 +1,2 @@
+UseInWhere.hs:11:1: error: [GHC-58481]
+    parse error (possibly incorrect indentation or mismatched brackets)

@@ -1,0 +1,11 @@
+==================== Macrame: expansion of InQuotation ====================
+
+module InQuotation where
+import Language.Haskell.TH ( Dec, Q )
+import Macrame
+counter :: Macro (Con -> Var -> Decls)
+counter = Macro
+q :: Q [Dec]
+q = [d| newtype Foo = Foo Int
+        incFoo :: Foo -> Foo
+        incFoo (Foo n) = Foo (n + 1) |]

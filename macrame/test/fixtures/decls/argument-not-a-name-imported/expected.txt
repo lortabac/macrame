@@ -1,0 +1,4 @@
+App.hs:8:1: error:
+    [Macrame] 'M.limit' is a binder or part of a name expression, so it cannot be qualified
+        name  (Lib.hs:10:5)
+      in the expansion of Lib.def, used at App.hs:8:1

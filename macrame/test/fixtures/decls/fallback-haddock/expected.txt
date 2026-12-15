@@ -1,0 +1,10 @@
+==================== Macrame: expansion of FallbackHaddock ====================
+
+module FallbackHaddock where
+import Macrame
+data Color = Red | Green
+isFirst :: Macro (Var -> Con -> Decls)
+isFirst = Macro
+isRed :: Color -> Bool
+isRed Red = True
+isRed _ = False

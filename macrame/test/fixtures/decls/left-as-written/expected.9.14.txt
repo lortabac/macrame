@@ -1,0 +1,2 @@
+LeftAsWritten.hs:22:8: error: [GHC-28914]
+    Level error: ‘later’ is bound at level 0 but used at level -1

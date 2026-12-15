@@ -1,0 +1,20 @@
+==================== Macrame: expansion of Lib ====================
+
+module Lib (
+        pairOf
+    ) where
+import Macrame
+helper :: Macro (Var -> Decls)
+helper = Macro
+pairOf :: Macro (Var -> Var -> Decls)
+pairOf = Macro
+==================== Macrame: expansion of App ====================
+
+module App where
+import Lib ( pairOf )
+one :: Int
+one = 0
+two :: Int
+two = 0
+three :: Int
+three = one + two + 1

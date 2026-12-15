@@ -1,0 +1,1 @@
+-fplugin-opt=Macrame:dump-expansions -fplugin-opt=Macrame:resolve-all

@@ -1,0 +1,5 @@
+Lib.hs:15:23: warning: [GHC-40910] [-Wunused-top-binds]
+    Defined but not used: ‘incClicks’
+
+App.hs:7:10: error: [GHC-88464]
+    Variable not in scope: incClicks :: Clicks -> Clicks
