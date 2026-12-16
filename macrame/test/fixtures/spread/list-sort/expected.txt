@@ -19,7 +19,7 @@ viaJoined = Macro
 a :: Bool
 a = (True && ((1 < (2 :: Int)) && (True && True)))
 b :: Bool -> Bool
-b = (\ x -> (x && (True && True)))
+b = (\ _x%1 -> (_x%1 && (True && True)))
 c :: Int
 c = (1 + (1 + (1 + (0 :: Int))))
 d :: Bool

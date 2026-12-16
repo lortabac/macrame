@@ -31,30 +31,30 @@ instance Named Color where
   nameOf Green = "Green"
   nameOf Blue = "Blue"
 score :: Color -> Int
-score c
-  = points c + 1
+score _c%1
+  = _points%2 _c%1 + 1
   where
-      points :: Color -> Int
-      points Green = 5
-      points Red = 10
-      points _ = 0
+      _points%2 :: Color -> Int
+      _points%2 Green = 5
+      _points%2 Red = 10
+      _points%2 _ = 0
 oneValue :: Int
 twoValue :: Int
 oneValue = 0
 twoValue = 0
 isRed :: Color -> Bool
 isBlue :: Color -> Bool
-isRed x
-  = case x of
+isRed _x%1
+  = case _x%1 of
       Red -> True
       _ -> False
-isBlue x
-  = case x of
+isBlue _x%1
+  = case _x%1 of
       Blue -> True
       _ -> False
 hot :: Color -> Bool
 hot
   = (let
-       f Red = True
-       f _ = False
-     in f)
+       _f%1 Red = True
+       _f%1 _ = False
+     in _f%1)

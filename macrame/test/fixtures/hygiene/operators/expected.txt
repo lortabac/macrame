@@ -1,0 +1,10 @@
+==================== Macrame: expansion of Operators ====================
+
+module Operators where
+import Macrame
+op :: Macro (Expr -> Expr)
+op = Macro
+(<+>) :: Int -> Int -> Int
+(<+>) = (+)
+a :: Int
+a = (let _l%2 `_<+>%1` _r%3 = _l%2 - _r%3 in (1 <+> 2) `_<+>%1` 1)

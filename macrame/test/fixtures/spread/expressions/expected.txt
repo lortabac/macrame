@@ -35,7 +35,7 @@ lambdaTuple = Macro
 a1 :: Int
 a1 = (g 1 2 3)
 a2 :: Int -> Int
-a2 = (\ x -> g x 2 3)
+a2 = (\ _x%1 -> g _x%1 2 3)
 y :: Int
 y = g 1 2 3
 a3 :: [Int]
@@ -51,11 +51,11 @@ a7 = negate
 a8 :: Int
 a8 = (g 1 2 3 :: Int)
 a9 :: [Int]
-a9 = ([g x 2 3 | x <- [1, 2 :: Int]])
+a9 = ([g _x%1 2 3 | _x%1 <- [1, 2 :: Int]])
 a10 :: Int -> [Int]
-a10 = (\ x -> [x, 1, 2])
+a10 = (\ _x%1 -> [_x%1, 1, 2])
 a11 :: Int -> Int
-a11 = (\ x -> x)
+a11 = (\ _x%1 -> _x%1)
 a12 :: Either Int Bool
 a12 = (undefined :: Either Int Bool)
 a13 :: Either Int Bool

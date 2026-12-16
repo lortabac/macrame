@@ -8,6 +8,6 @@ newtype Clicks
   = Clicks Int
   deriving Show
 incClicks :: Clicks -> Clicks
-incClicks (Clicks n) = Clicks (n + 1)
+incClicks (Clicks _n%1) = Clicks (_n%1 + 1)
 start :: Clicks
 start = incClicks (Clicks 0)

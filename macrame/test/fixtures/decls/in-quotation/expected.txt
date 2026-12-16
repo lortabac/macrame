@@ -8,4 +8,4 @@ counter = Macro
 q :: Q [Dec]
 q = [d| newtype Foo = Foo Int
         incFoo :: Foo -> Foo
-        incFoo (Foo n) = Foo (n + 1) |]
+        incFoo (Foo _n%1) = Foo (_n%1 + 1) |]

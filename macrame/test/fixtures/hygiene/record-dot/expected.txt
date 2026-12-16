@@ -1,0 +1,9 @@
+==================== Macrame: expansion of RecordDot ====================
+
+module RecordDot where
+import Macrame
+data T = T {a :: Int}
+plusA :: Macro (Expr -> Expr)
+plusA = Macro
+f :: T -> Int
+f t = ((\ _a%1 -> _a%1 + t.a) 1)

@@ -52,6 +52,10 @@ module Macrame.Internal.Compat
     h98RecordFields,
     gadtRecordFields,
 
+    -- * Hygiene
+    SpecialiseParts (..),
+    specialiseParts,
+
     -- * Home units
     lookupHomeModule,
 
@@ -110,6 +114,9 @@ import GHC.Utils.Monad.State.Strict (State, evalState, state)
 import Language.Haskell.Syntax.Extension (noExtField)
 #if MIN_VERSION_ghc(9,14,0)
 import Data.List.NonEmpty qualified as NonEmpty
+import GHC.Hs (Sig (..))
+#else
+import GHC.Hs (Sig)
 #endif
 #if MIN_VERSION_ghc(9,12,0)
 import GHC.Hs (HsBndrVar (..))
@@ -771,3 +778,30 @@ recordConFrom :: LocatedN RdrName -> [RecordFieldDecl] -> ConDecl GhcPs -> ConDe
 recordConFrom n fs c = case c of
   ConDeclH98 {} -> c {con_name = n, con_args = RecCon (noLocA fs), con_doc = Nothing}
   _ -> c
+
+-- Hygiene
+
+-- | A @SPECIALISE@ pragma with an expression, as 9.14 parses it.
+data SpecialiseParts
+  = forall b.
+  (Data b) =>
+  SpecialiseParts
+  { -- | The rule binders.
+    binders :: b,
+    expr :: LHsExpr GhcPs,
+    -- | The pragma with other binders and expression.
+    rebuild :: b -> LHsExpr GhcPs -> Sig GhcPs
+  }
+
+-- | The parts of a @SPECIALISE@ pragma with an expression. Nothing for
+-- any other signature, and always before 9.14.
+specialiseParts :: Sig GhcPs -> Maybe SpecialiseParts
+#if MIN_VERSION_ghc(9,14,0)
+specialiseParts s = case s of
+  SpecSigE x bs e p ->
+    Just
+      SpecialiseParts {binders = bs, expr = e, rebuild = \bs' e' -> SpecSigE x bs' e' p}
+  _ -> Nothing
+#else
+specialiseParts _ = Nothing
+#endif

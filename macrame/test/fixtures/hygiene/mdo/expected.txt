@@ -1,0 +1,18 @@
+==================== Macrame: expansion of Mdo ====================
+
+module Mdo where
+import Macrame
+knot :: Macro (Expr -> Expr)
+knot = Macro
+recBlock :: Macro (Expr -> Expr)
+recBlock = Macro
+one :: Int -> IO [Int]
+one zs
+  = (mdo let _ys%1 = zs : take 2 _zs%2
+         _zs%2 <- pure _ys%1
+         pure _zs%2)
+two :: Int -> IO [Int]
+two b
+  = (do rec _a%1 <- pure (b : take 1 _b%2)
+            _b%2 <- pure _a%1
+        pure _b%2)

@@ -1,0 +1,25 @@
+==================== Macrame: expansion of WhereBlock ====================
+
+module WhereBlock where
+import Macrame
+sign :: Macro (Var -> Decls)
+sign = Macro
+signOf :: Int -> String
+signOf _n%1
+  | _n%1 < _zero%2 = "negative"
+  | Just _z%5 <- _isZero%3 _n%1, _z%5 = "zero"
+  | let _big%6 = 100, _n%1 > _big%6 = "big"
+  | otherwise = "positive"
+  where
+      _zero%2 = 0
+      _isZero%3 _m%4 = Just (_m%4 == _zero%2)
+classify :: Macro (Expr -> Expr)
+classify = Macro
+kind :: Int -> String
+kind small
+  = (case (small + 1) of
+       _n%1
+         | _n%1 < _small%2 -> "small"
+         | otherwise -> "other"
+         where
+             _small%2 = 10 :: Int)

@@ -84,6 +84,7 @@ import Macrame.Internal.Expand
     normalise,
   )
 import Macrame.Internal.Heads (MacroHeads (..))
+import Macrame.Internal.Hygiene (TypeArguments (..))
 import Macrame.Internal.Names
   ( ClauseNames (..),
     emptyScope,
@@ -303,7 +304,8 @@ setupWith tc limits ls = do
                   binders = bindingSpans events,
                   limits,
                   descriptions = describeAll ds uses,
-                  typeName = arriving ds
+                  typeName = arriving ds,
+                  typeArguments = NoRequiredTypeArguments
                 },
             uses,
             decls = collection.decls
@@ -321,6 +323,7 @@ checkEnv ds cn =
       here = testModule,
       fallible = \_ -> pure False,
       unused = \_ -> pure (),
+      localNames = Set.empty,
       shown = \_ d -> Shown d
     }
 
@@ -401,6 +404,7 @@ checked ds e = do
           here = testModule,
           fallible = \_ -> pure False,
           unused = \_ -> pure (),
+          localNames = Set.empty,
           shown = \_ d -> Shown d
         }
     useLines =
@@ -991,7 +995,7 @@ spreadTests tc =
       tc
       "a spread in code"
       (codeM ++ ["x = expand spreadCode [1, 2]"])
-      "\\ w -> g w 1 2",
+      "\\ _w%1 -> g _w%1 1 2",
     givesTerm
       tc
       "the tuple's metadata goes after the part's"
@@ -1077,7 +1081,7 @@ loopTests tc =
       tc
       "equations in a let, joined with a fixed one"
       (letM ++ ["x = expand letL [A, B]"])
-      "let f A = 1 f B = 1 f _ = 0 in f",
+      "let _f%1 A = 1 _f%1 B = 1 _f%1 _ = 0 in _f%1",
     givesDecls
       tc
       "signatures and equations"
@@ -1796,7 +1800,8 @@ elsewhere tc ref = do
             binders = e.binders,
             limits = e.limits,
             descriptions = e.descriptions,
-            typeName = \_ -> error "looked up"
+            typeName = \_ -> error "looked up",
+            typeArguments = e.typeArguments
           }
   o <- changedArgument tc fromLib noLookup
   pure $

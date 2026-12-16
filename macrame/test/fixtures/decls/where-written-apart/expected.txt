@@ -1,14 +1,14 @@
 WhereWrittenApart.hs:37:1: error: [GHC-10498]
-    Conflicting definitions for ‘g’
+    Conflicting definitions for ‘_g%2’
     Bound at: WhereWrittenApart.hs:37:1-24
               WhereWrittenApart.hs:37:1-24
 
 WhereWrittenApart.hs:39:1: error: [GHC-10498]
-    Conflicting definitions for ‘g’
+    Conflicting definitions for ‘_g%2’
     Bound at: WhereWrittenApart.hs:39:1-21
               WhereWrittenApart.hs:39:1-21
 
 WhereWrittenApart.hs:42:5: error: [GHC-10498]
-    Conflicting definitions for ‘f’
+    Conflicting definitions for ‘_f%1’
     Bound at: WhereWrittenApart.hs:42:5-16
               WhereWrittenApart.hs:42:5-16

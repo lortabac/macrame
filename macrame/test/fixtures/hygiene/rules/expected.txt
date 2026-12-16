@@ -1,0 +1,10 @@
+==================== Macrame: expansion of Rules ====================
+
+module Rules where
+import Macrame
+ruled :: Macro (Var -> Decls)
+ruled = Macro
+next :: Int -> Int
+next _n%1 = _n%1 + 1
+{-# NOINLINE next #-}
+{-# RULES "v/v" forall _k%2. next (next _k%2) = _k%2 + 2 #-}

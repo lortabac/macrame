@@ -332,6 +332,8 @@ data TermKind
     LowercaseName
   | -- | At @Var@ or @Con@: an operator.
     OperatorName
+  | -- | A local binder of the body, at any sort but @Expr@.
+    LocalBinderTerm
 
 -- Definitions
 

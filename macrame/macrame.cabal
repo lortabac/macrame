@@ -32,6 +32,7 @@ library
     Macrame.Internal.Diagnostic
     Macrame.Internal.Expand
     Macrame.Internal.Heads
+    Macrame.Internal.Hygiene
     Macrame.Internal.Load
     Macrame.Internal.Lookup
     Macrame.Internal.Match
@@ -79,6 +80,7 @@ test-suite spec
     Spec.Expand
     Spec.Fixture
     Spec.Golden
+    Spec.Hygiene
     Spec.Match
     Spec.Names
     Spec.NoCode

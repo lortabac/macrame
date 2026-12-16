@@ -18,4 +18,4 @@ columns = ["userName", "userAge"]
 size :: Int
 size = (1 + (1 + (0 :: Int)))
 tagged :: Int -> (Int, [String])
-tagged = (\ x -> (x :: Int, ["userName", "userAge"]))
+tagged = (\ _x%1 -> (_x%1 :: Int, ["userName", "userAge"]))

@@ -1,0 +1,26 @@
+==================== Macrame: expansion of Comprehension ====================
+
+module Comprehension where
+import Macrame
+pairs :: Macro (Expr -> Expr)
+pairs = Macro
+zipped :: Macro (Expr -> Expr)
+zipped = Macro
+transformed :: Macro (Expr -> Expr)
+transformed = Macro
+g :: [a] -> [a]
+g = take 1
+a :: [Int] -> [(Int, Int)]
+a x = ([(_x%1, _y%2) | _x%1 <- x, _y%2 <- x, _x%1 < _y%2])
+b :: [Int] -> [(Int, Int)]
+b y = ([(_x%1, _y%2) | _x%1 <- y |  _y%2 <- reverse y])
+c :: [Int] -> [(Int, ())]
+c x = ([(_x%1, _g%2) | _x%1 <- x, _g%2 <- [()], then g])
+==================== Macrame: expansion of MonadComprehension ====================
+
+module MonadComprehension where
+import Macrame
+both :: Macro (Expr -> Expr)
+both = Macro
+d :: Maybe Int -> Maybe Int
+d x = ([_x%1 + _y%2 | _x%1 <- x, _y%2 <- x])

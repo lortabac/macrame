@@ -94,6 +94,7 @@ import Macrame.Internal.Expand
     limitsOf,
   )
 import Macrame.Internal.Heads (MacroHeads (..), ReadHeads (..), readHeads)
+import Macrame.Internal.Hygiene (typeArgumentsOf)
 import Macrame.Internal.Load (LoadedMacros (..), dependencyFiles, load, needsOf)
 import Macrame.Internal.Lookup (localMacroName)
 import Macrame.Internal.NoCode (Code (..), SourceHash (..), codeOf, exposeKept, keepTable)
@@ -341,7 +342,8 @@ macros ms opts result = do
             limits = limitsOf opts,
             descriptions = maybe Map.empty (.descriptions) parts,
             -- Without parts there is no use to expand.
-            typeName = maybe noUses (.typeName) parts
+            typeName = maybe noUses (.typeName) parts,
+            typeArguments = typeArgumentsOf ms.ms_hspp_opts
           }
       noUses n = pprPanic "Macrame.Internal.Plugin.macros" (ppr n)
       local p = clauseTable ms.ms_mod source p.bodies.macros

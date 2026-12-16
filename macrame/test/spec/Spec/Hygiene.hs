@@ -1,0 +1,438 @@
+-- | Unit tests of hygiene: scoping and renaming of the local binders of
+-- a body. Each test parses a body with GHC's parser, reads it, and
+-- renames it or looks at its scoping.
+module Spec.Hygiene
+  ( -- * Tests
+    hygieneTests,
+  )
+where
+
+import Control.Exception (SomeException, evaluate, try)
+import Data.List (sort)
+import Data.Set qualified as Set
+import GHC.Types.Name.Occurrence (mkVarOcc, occNameString)
+import GHC.Types.Name.Reader (RdrName, mkRdrUnqual, rdrNameOcc)
+import GHC.Types.SrcLoc (unLoc)
+import GHC.Utils.Outputable (defaultSDocContext, ppr, showSDocOneLine)
+import Macrame.Internal.Diagnostic
+  ( Diagnostic (..),
+    LocalBinder (..),
+    UnusedMacroLocal (..),
+  )
+import Macrame.Internal.Hygiene
+  ( Binder (..),
+    FreshCount (..),
+    NewName (..),
+    Occurrence (..),
+    Renaming (..),
+    Role (..),
+    Scoping (..),
+    TypeArguments (..),
+    Visibility (..),
+    freshName,
+    isFreshName,
+    locallyBound,
+    renameLocals,
+    scopingOf,
+    unusedLocals,
+  )
+import Macrame.Internal.Sort (Result (..))
+import Macrame.Internal.Term (Term, pprTerm)
+import Spec.Check (Source, Vars, checkedText, ds, ex, readTextIn)
+import Spec.Pattern (conS, expr, listOf)
+import Spec.Session (Toolchain)
+import Spec.Test (Test (..), Verdict (..))
+
+-- | All hygiene tests.
+hygieneTests :: Toolchain -> [Test]
+hygieneTests tc =
+  nameTests
+    ++ renameTests tc
+    ++ opaqueTests tc
+    ++ scopingTests tc
+    ++ loopTests tc
+
+-- Helpers
+
+-- | The extensions the bodies may need.
+extensions :: [String]
+extensions =
+  [ "NamedFieldPuns",
+    "RecordWildCards",
+    "Arrows",
+    "QuasiQuotes",
+    "RecursiveDo",
+    "ParallelListComp",
+    "TransformListComp",
+    "MultiWayIf"
+  ]
+
+-- | The flags the bodies are scoped with: the test modules turn
+-- RequiredTypeArguments on.
+flags :: TypeArguments
+flags = RequiredTypeArguments
+
+-- | A body renamed, from a count.
+rename :: Int -> Term -> Renaming
+rename n = renameLocals flags (FreshCount n)
+
+-- | The scoping of a body.
+scope :: Term -> Scoping
+scope = scopingOf flags
+
+-- | A body, read.
+readBody :: Toolchain -> Vars -> Source -> IO (Either String Term)
+readBody tc vs s = fmap snd <$> readTextIn tc extensions vs [] s
+
+-- | A term, on one line.
+printed :: Term -> String
+printed t = showSDocOneLine defaultSDocContext (pprTerm t)
+
+-- | A test on a body that reads.
+onBody :: Toolchain -> String -> Vars -> Source -> (Term -> Maybe String) -> Test
+onBody tc n vs s judge = Test ("hygiene: " ++ n) $ do
+  r <- readBody tc vs s
+  pure $ case r of
+    Left e -> FailedWith e
+    Right t -> maybe Passed FailedWith (judge t)
+
+-- | The body renamed from 1 prints like this.
+renames :: Toolchain -> String -> Vars -> Source -> String -> Test
+renames tc n vs s want = onBody tc n vs s $ \t ->
+  let got = printed (rename 1 t).term
+   in if got == want then Nothing else Just ("got " ++ show got)
+
+-- | The binders of a body: spelling, renamed or kept, number of uses.
+bindersOf :: Term -> [String]
+bindersOf t = map one (scope t).binders
+  where
+    one b = spelling b.written ++ newName b.newName ++ " " ++ show b.uses
+    newName f = case f of
+      Renamed r -> " as " ++ name r
+      Kept -> " kept"
+    spelling n = name (unLoc n)
+
+-- | The binders of a body are these.
+binds :: Toolchain -> String -> Vars -> Source -> [String] -> Test
+binds tc n vs s want = onBody tc n vs s $ \t ->
+  let got = bindersOf t
+   in if got == want then Nothing else Just ("got " ++ show got)
+
+-- | A name's spelling.
+name :: RdrName -> String
+name = occNameString . rdrNameOcc
+
+-- | A variable name.
+var :: String -> RdrName
+var = mkRdrUnqual . mkVarOcc
+
+-- | A test of something true.
+check :: String -> Bool -> Test
+check n b = Test ("hygiene: " ++ n) (pure (if b then Passed else FailedWith "false"))
+
+-- | A head variable @xs@ of sort @[Expr]@.
+exprs :: Vars
+exprs = [("xs", listOf expr)]
+
+-- | A head variable @cs@ of sort @[Con]@.
+cons :: Vars
+cons = [("cs", listOf conS)]
+
+-- Tests
+
+-- | Fresh names.
+nameTests :: [Test]
+nameTests =
+  [ check "fresh name" (shown (freshName (FreshCount 3) (var "y")) == "_y%3"),
+    check "fresh operator" (shown (freshName (FreshCount 3) (var "+++")) == "_+++%3"),
+    check "isFreshName accepts _y%12" (isFreshName (freshName (FreshCount 12) (var "y"))),
+    check "isFreshName rejects y, _y, _y%, y%1, _%1" $
+      not (any (isFreshName . var) ["y", "_y", "_y%", "y%1", "_%1"])
+  ]
+  where
+    shown = showSDocOneLine defaultSDocContext . ppr
+
+-- | Renaming, form by form.
+renameTests :: Toolchain -> [Test]
+renameTests tc =
+  [ renames tc "lambda" [] (ex "\\x -> x") "{e: \\ _x%1 -> _x%1}",
+    renames
+      tc
+      "inner shadows outer"
+      []
+      (ex "\\x -> \\x -> x")
+      "{e: \\ _x%1 -> \\ _x%2 -> _x%2}",
+    renames
+      tc
+      "a let group is recursive"
+      []
+      (ex "let f = g; g = f in f")
+      "{e: let _f%1 = _g%2 _g%2 = _f%1 in _f%1}",
+    renames
+      tc
+      "a signature names the binder"
+      []
+      (ex "let f :: Int; f = 1 in f")
+      "{e: let _f%1 :: Int _f%1 = 1 in _f%1}",
+    renames
+      tc
+      "patterns bind left to right"
+      []
+      (ex "\\(f, f -> 4) -> f")
+      "{e: \\ (_f%1, _f%1 -> 4) -> _f%1}",
+    renames
+      tc
+      "the right side of a do binding sees the scope before"
+      []
+      (ex "\\x -> do { x <- x; pure x }")
+      "{e: \\ _x%1 -> do _x%2 <- _x%1 pure _x%2}",
+    renames
+      tc
+      "mdo binders scope over the block"
+      []
+      (ex "mdo { a <- pure b; b <- pure a; pure b }")
+      "{e: mdo _a%1 <- pure _b%2 _b%2 <- pure _a%1 pure _b%2}",
+    renames
+      tc
+      "guards bind for the guards after them"
+      []
+      (ex "\\x -> case x of { y | Just z <- y, let w = z -> w }")
+      "{e: \\ _x%1 -> case _x%1 of _y%2 | Just _z%3 <- _y%2, let _w%4 = _z%3 -> _w%4}",
+    renames
+      tc
+      "a multi-way if binds per alternative"
+      []
+      (ex "\\n -> if | let m = n, m > 0 -> m | otherwise -> 0")
+      "{e: \\ _n%1 -> if | let _m%2 = _n%1, _m%2 > 0 -> _m%2 | otherwise -> 0}",
+    renames
+      tc
+      "parallel blocks don't see each other"
+      exprs
+      (ex "[ (x, y) | x <- xs | y <- x ]")
+      "{e: [(_x%1,  _y%2) | _x%1 <- Hole%0 |  _y%2 <- x] | Hole%0 = <xs>}",
+    renames
+      tc
+      "then sees the scope before the statements"
+      exprs
+      (ex "\\g -> [ (x, g) | x <- xs, g <- [1], then g ]")
+      ( "{e: \\ _g%1 -> [(_x%2,  _g%3) | _x%2 <- Hole%0, _g%3 <- [1], then _g%1]"
+          ++ " | Hole%0 = <xs>}"
+      ),
+    renames
+      tc
+      "a pun in a construction"
+      []
+      (ex "\\name -> T { name }")
+      "{e: \\ _name%1 -> T {name = _name%1}}",
+    renames
+      tc
+      "a pun in a pattern"
+      []
+      (ex "\\T { name } -> name")
+      "{e: \\ T {name = _name%1} -> _name%1}",
+    renames
+      tc
+      "a pun in an update"
+      []
+      (ex "\\name r -> r { name }")
+      "{e: \\ _name%1 _r%2 -> _r%2 {name = _name%1}}",
+    renames
+      tc
+      "a qualified pun binds the name"
+      []
+      (ex "\\M.T { M.name } -> name")
+      "{e: \\ M.T {M.name = _name%1} -> _name%1}",
+    renames
+      tc
+      "a field label is not a binder"
+      []
+      (ex "\\name -> T { name = name }")
+      "{e: \\ _name%1 -> T {name = _name%1}}",
+    renames
+      tc
+      "head variables are not binders"
+      [("v", expr)]
+      (ex "\\x -> v + x")
+      "{e: \\ _x%1 -> Hole%0 + _x%1 | Hole%0 = <v>}",
+    renames
+      tc
+      "a name passed to a macro is renamed, not the macro"
+      []
+      (ex "\\f -> expand f f")
+      "{e: \\ _f%1 -> Hole%0 | Hole%0 = expand f _f%1}",
+    renames
+      tc
+      "type variables are not renamed"
+      []
+      (ex "\\x -> (x :: a)")
+      "{e: \\ _x%1 -> (_x%1 :: a)}",
+    renames tc "a name quote is a use" [] (ex "\\x -> 'x") "{e: \\ _x%1 -> '_x%1}",
+    renames
+      tc
+      "only the hole changed"
+      []
+      (ex "\\_ -> expand f (\\z -> z)")
+      "{e: \\ _ -> Hole%0 | Hole%0 = expand f {e: \\ _z%1 -> _z%1}}",
+    renames
+      tc
+      "a declaration body's definitions keep their names"
+      []
+      (ds "f x = x; g = f")
+      "{d: f _x%1 = _x%1; g = f}",
+    Test "hygiene: the count goes on" $ do
+      r <- readBody tc [] (ex "\\x -> x")
+      pure $ case r of
+        Left e -> FailedWith e
+        Right t ->
+          let x = rename 5 t
+              FreshCount n = x.next
+           in if printed x.term == "{e: \\ _x%5 -> _x%5}" && n == 6
+                then Passed
+                else FailedWith (printed x.term ++ " " ++ show n)
+  ]
+
+-- | Binders that keep their names.
+opaqueTests :: Toolchain -> [Test]
+opaqueTests tc =
+  [ binds
+      tc
+      "a wildcard pattern keeps outer binders"
+      []
+      (ex "\\x -> \\T {..} -> x")
+      ["x kept 1"],
+    binds
+      tc
+      "a wildcard construction keeps the binders in scope"
+      []
+      (ex "let a = 1 in T { b = \\z -> z, .. }")
+      ["a kept 0", "z as _z%1 1"],
+    binds
+      tc
+      "an opaque form in a hole counts"
+      []
+      (ex "\\x -> expand f (\\T {..} -> 1)")
+      ["x kept 0"],
+    binds tc "proc" [] (ex "\\f -> proc y -> f -< y") ["f kept 0"],
+    binds
+      tc
+      "a hole under proc is walked"
+      []
+      (ex "proc y -> expand f (\\z -> z) -< y")
+      ["z as _z%1 1"],
+    binds tc "a splice" [] (ex "\\x -> $(foo)") ["x kept 0"],
+    binds tc "a quasi-quote" [] (ex "\\x -> [q|x|]") ["x kept 0"],
+    binds tc "a type use" [] (ex "\\a -> (undefined :: a)") ["a kept 0"],
+    onBody tc "a type variable, without RequiredTypeArguments" [] tyVar $ \t ->
+      let got = printed (renameLocals NoRequiredTypeArguments (FreshCount 1) t).term
+          want = "{e: \\ _a%1 -> let _f%2 :: a -> a _f%2 = id in _f%2 _a%1}"
+       in if got == want then Nothing else Just ("got " ++ show got),
+    onBody tc "after a wildcard pattern, names may be bound" [] wild $ \t ->
+      let s = scope t
+       in case ([o.visibility | o <- s.occurrences], length s.opaqueForms) of
+            ([PossiblyBound], 1) -> Nothing
+            other -> Just (show other)
+  ]
+  where
+    wild = ex "\\T {..} -> y"
+    tyVar = ex "\\a -> let f :: a -> a; f = id in f a"
+
+-- | What the scoping records.
+scopingTests :: Toolchain -> [Test]
+scopingTests tc =
+  [ binds tc "uses are counted" [] (ex "\\x -> x + x") ["x as _x%1 2"],
+    binds
+      tc
+      "a signature is not a use"
+      []
+      (ex "let f :: Int; f = 1 in 2")
+      ["f as _f%1 0"],
+    binds
+      tc
+      "one binder per spelling in a group"
+      []
+      (ex "let f 1 = 1; f _ = 2 in f")
+      ["f as _f%1 1"],
+    onBody tc "roles" [] (ex "\\name -> (T { name }, \\T { name } -> 1)") $ \t ->
+      let got = [o.role | o <- (scope t).occurrences]
+       in if got == [BindingSite, PunUse, PunBindingSite]
+            then Nothing
+            else Just (show got),
+    onBody tc "unused binders" [] unused $ \t ->
+      let got = [(name p.name, kind p.binder) | UnusedMacroLocal p <- unusedIn t]
+          kind k = case k of
+            PatternBinder -> "pattern"
+            LetBinder -> "let"
+       in if got == [("y", "let")] then Nothing else Just (show got),
+    onBody tc "unused binders, renamed" [] (ex "\\x -> let y = 1 in 2") $ \t ->
+      let got = sort [name p.name | UnusedMacroLocal p <- unusedIn t]
+       in if got == ["x", "y"] then Nothing else Just (show got),
+    onBody tc "locally bound names" [] (ex "\\o -> expand f o + p") $ \t ->
+      let n = Set.size (locallyBound (scope t))
+       in if n == 2 then Nothing else Just (show n)
+  ]
+  where
+    unused = ex "\\x -> (let y = 1 in 2, \\_z -> \\T {..} -> x)"
+    unusedIn = unusedLocals flags (var "m")
+
+-- | Raw and checked loops.
+loopTests :: Toolchain -> [Test]
+loopTests tc =
+  [ binds
+      tc
+      "a generator variable hides an outer binder"
+      exprs
+      (ex "\\o -> each [ o | o <- xs ]")
+      ["o as _o%1 0"],
+    binds
+      tc
+      "an outer binder seen in a raw loop"
+      cons
+      (ex "\\f -> each [ f | C <- cs ]")
+      ["f as _f%1 1"],
+    binds
+      tc
+      "a raw equation loop's function is a group binder"
+      cons
+      (ex "let each f C | C <- cs = True in f")
+      ["f as _f%1 1"],
+    Test "hygiene: renaming a raw loop panics" $ do
+      r <- readBody tc cons (ex "each [ 1 | C <- cs ]")
+      case r of
+        Left e -> pure (FailedWith e)
+        Right t -> do
+          x <- try @SomeException (evaluate (count (rename 1 t)))
+          pure (either (const Passed) (const (FailedWith "no panic")) x),
+    checkedRenames
+      "a checked equation loop in a let is one binder with the equation"
+      cons
+      (Returns expr)
+      (ex "let each f C | C <- cs = True; f _ = False in f")
+      ( "{e: let Hole%0 = Hole%0 _f%1 _ = False in _f%1 | Hole%0 = "
+          ++ "each {{d: _f%1 Hole%0 = True | Hole%0 = <C>} | C <- <cs>}}"
+      ),
+    checkedRenames
+      "an equation loop at the top keeps its function"
+      cons
+      ReturnsDecls
+      (ds "each f C | C <- cs = 1")
+      "{d: Hole%0 | Hole%0 = each {{d: f Hole%0 = 1 | Hole%0 = <C>} | C <- <cs>}}",
+    Test "hygiene: read and checked bodies agree on local names" $ do
+      let s = ex "\\o -> each [ (o, C) | C <- cs ]"
+      r <- readBody tc cons s
+      c <- checkedText tc cons s (Returns expr)
+      pure $ case (r, c) of
+        (Right t, Right u)
+          | locallyBound (scope t) == locallyBound (scope u) -> Passed
+          | otherwise -> FailedWith "they differ"
+        (Left e, _) -> FailedWith e
+        (_, Left e) -> FailedWith e
+  ]
+  where
+    count x = case x.next of FreshCount n -> n
+    checkedRenames n vs res s want = Test ("hygiene: " ++ n) $ do
+      r <- checkedText tc vs s res
+      pure $ case r of
+        Left e -> FailedWith e
+        Right t ->
+          let got = printed (rename 1 t).term
+           in if got == want then Passed else FailedWith ("got " ++ show got)

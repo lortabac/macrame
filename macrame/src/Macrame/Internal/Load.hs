@@ -569,6 +569,8 @@ readClause cx ref e sort p = do
                       fallible = \_ -> pure False,
                       -- Reported in its own module.
                       unused = \_ -> pure (),
+                      -- Checked in its own module.
+                      localNames = Set.empty,
                       shown = shownIn
                     }
             v <- checkBody env (writing p.equation.body) (mkRdrUnqual e.occ) sort.result t

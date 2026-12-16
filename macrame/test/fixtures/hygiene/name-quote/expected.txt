@@ -1,0 +1,10 @@
+==================== Macrame: expansion of NameQuote ====================
+
+module NameQuote where
+import Macrame
+named :: Macro (Var -> Decls)
+named = Macro
+f :: Int
+f = 1
+describe :: Int -> String
+describe _x%1 = show 'f ++ show _x%1

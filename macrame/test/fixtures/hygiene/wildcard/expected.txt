@@ -1,0 +1,29 @@
+==================== Macrame: expansion of Wildcard ====================
+
+module Wildcard where
+import Macrame
+data T = T {a :: Int, b :: Int}
+helper :: Macro (Expr -> Expr)
+helper = Macro
+applyOne :: Macro (Expr -> Expr)
+applyOne = Macro
+sumT :: Macro (Expr -> Expr)
+sumT = Macro
+build :: Macro (Expr -> Expr)
+build = Macro
+inHole :: Macro (Expr -> Expr)
+inHole = Macro
+underWildcard :: Macro (Expr -> Expr)
+underWildcard = Macro
+one :: T -> Int
+one t = ((\ T {..} -> a + b) t)
+two :: Int -> T
+two n
+  = (let
+       a = n
+       b = n
+     in T {..})
+three :: T -> Int
+three t = ((\ T {..} -> (a + 1)) t)
+four :: Int -> T
+four x = (let b = x in T {a = ((\ _z%1 -> _z%1) 1), ..})

@@ -6,8 +6,8 @@ data Color = Red | Green
 score :: Macro (Var -> [Con] -> Decls)
 score = Macro
 points :: Color -> Int
-points c
-  = g c
+points _c%1
+  = _g%2 _c%1
   where
-      g Green = 1
-      g _ = 0
+      _g%2 Green = 1
+      _g%2 _ = 0

@@ -1,0 +1,11 @@
+Unused.hs:14:20: warning: [-Wunused-matches]
+    [Macrame] The local binder 'y' is not used in the body of 'lambda'
+
+Unused.hs:17:24: warning: [-Wunused-local-binds]
+    [Macrame] The local binder 'y' is not used in the body of 'letBound'
+
+Unused.hs:25:7: warning: [-Wunused-matches]
+    [Macrame] The local binder 'n' is not used in the body of 'withWhere'
+
+Unused.hs:27:9: warning: [-Wunused-local-binds]
+    [Macrame] The local binder 'unusedHere' is not used in the body of 'withWhere'

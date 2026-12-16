@@ -1,0 +1,8 @@
+==================== Macrame: expansion of Twice ====================
+
+module Twice where
+import Macrame ( Expr, Macro )
+twice :: Macro (Expr -> Expr)
+twice = Macro
+z :: Int -> Int
+z y = (let _y%1 = (y + 1) in _y%1 + _y%1)

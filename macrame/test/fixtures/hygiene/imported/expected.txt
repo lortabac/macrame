@@ -1,0 +1,15 @@
+==================== Macrame: expansion of Lib ====================
+
+module Lib (
+        twice
+    ) where
+import Macrame
+twice :: Macro (Expr -> Expr)
+twice = Macro
+==================== Macrame: expansion of App ====================
+
+module App where
+import Lib ( twice )
+import Macrame
+f :: Int -> Int
+f y = (let _y%1 = (y * 2) in _y%1 + _y%1)
