@@ -1,0 +1,19 @@
+GeneratorSort.hs:10:38: error:
+    [Macrame] Wrong sort in the list of a generator
+        expected: a list of any sort
+        found:    'x', a variable of sort Expr
+
+GeneratorSort.hs:13:31: error:
+    [Macrame] Wrong sort in the list of a generator
+        expected: a list of any sort
+        found:    'expand one', a use of sort Expr
+
+GeneratorSort.hs:16:33: error:
+    [Macrame] Wrong sort in the list of a generator
+        expected: a list of any sort
+        found:    '(1, 2)', an expression
+
+GeneratorSort.hs:19:32: error:
+    [Macrame] Wrong sort in the list of a generator
+        expected: a list of any sort
+        found:    'things', an expression

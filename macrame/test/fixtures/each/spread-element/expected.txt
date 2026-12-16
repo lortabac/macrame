@@ -1,0 +1,5 @@
+SpreadElement.hs:7:25: error:
+    [Macrame] 'spread' cannot be a component of an unboxed or promoted tuple or of a tuple section, an element of an enumeration, the element of a comprehension, an argument after '@', or the operand of another spread
+
+SpreadElement.hs:10:26: error:
+    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, written 'Spread xs'

@@ -1,0 +1,5 @@
+Guarded.hs:12:5: error:
+    [Macrame] A repeated equation or alternative cannot have several guarded right-hand sides
+
+Guarded.hs:19:3: error:
+    [Macrame] A repeated equation or alternative cannot have several guarded right-hand sides

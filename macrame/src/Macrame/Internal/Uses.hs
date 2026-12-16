@@ -30,6 +30,7 @@ import Macrame.Internal.Clause (Group, snippet)
 import Macrame.Internal.Describe (typeLookup)
 import Macrame.Internal.Diagnostic (Diagnostic, Shown (..))
 import Macrame.Internal.Lookup (macroLookup)
+import Macrame.Internal.Names (emptyScope)
 import Macrame.Internal.Pattern (Lookups (..))
 import Macrame.Internal.Reader (Got (..), readExprUse, readTypeUse)
 import Macrame.Internal.Resolve (segmentOf)
@@ -153,8 +154,11 @@ checkUses cx ref ms macros groups held heldAt decls used = do
                     },
                 macro = macroLookup cx ref macros groups held seg,
                 typeName = typeLookup cx ref seg,
-                variables = mempty,
-                placeholders = mempty,
+                scope = emptyScope,
+                here = cx.here,
+                -- Module code has no loops.
+                fallible = \_ -> pure False,
+                unused = \_ -> pure (),
                 shown = \s d -> Shown (text (snippet source s d))
               }
       checkUse env (placeOf t) t

@@ -11,7 +11,9 @@
 -- * pair, a type macro;
 -- * constructorNames, a declaration macro that takes a description;
 -- * constructorList, a wrapper that names descOf on its argument;
--- * shape and sumType, a sum type from a description.
+-- * shape and sumType, a sum type from a description;
+-- * enum, an enumeration with a function that names each constructor,
+--   with loops.
 module Examples.Lib
   ( swap,
     allOf,
@@ -24,6 +26,7 @@ module Examples.Lib
     SumDesc (..),
     shape,
     sumType,
+    enum,
   )
 where
 
@@ -131,3 +134,25 @@ macro sumType (Sum T cons) =
   [d|
     data T = Spread cons deriving (Eq, Show)
     |]
+
+-- | An enumeration of the constructors given, and @describe@, which
+-- gives the name of each one.
+enum :: Macro (Con -> [Con] -> Decls)
+
+macro enum T cons =
+  [d|
+    data T = Spread (expand nullary cons)
+      deriving (Show, Eq, Enum, Bounded)
+
+    describe :: T -> String
+
+    each describe C
+      | C <- cons,
+        let label = show C =
+          label
+    |]
+
+-- | A constructor with no field for each name.
+nullary :: Macro ([Con] -> [Constr])
+
+macro nullary cons = each [PosCon C [] | C <- cons]

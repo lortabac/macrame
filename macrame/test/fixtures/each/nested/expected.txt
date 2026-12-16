@@ -1,0 +1,17 @@
+==================== Macrame: expansion of Nested ====================
+
+module Nested where
+import Macrame
+data Group = Group Con [Con]
+pairs :: Macro ([Group] -> Expr)
+pairs = Macro
+inner :: Macro ([Group] -> Expr)
+inner = Macro
+siblings :: Macro ([Expr] -> [Expr] -> Expr)
+siblings = Macro
+names :: [String]
+names = ["FruitApple", "FruitPear", "VegLeek"]
+tree :: [(String, [String])]
+tree = [("Fruit", ["Apple", "Pear"]), ("Veg", [])]
+both :: ([Int], [Int])
+both = ([1, 2], [3])

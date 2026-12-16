@@ -126,7 +126,23 @@ edgeTests tc =
       "name in an argument"
       ["macro c = expand f a 2", "macro f x = x"]
       ["a", "f"]
-      [("c", "f"), ("c", "a")]
+      [("c", "f"), ("c", "a")],
+    edges
+      "loop variable after expand"
+      ["macro l ms = each [expand a 1 | a <- ms]"]
+      ["a"]
+      [],
+    edges
+      "loop placeholder after expand"
+      ["macro l vs = each [expand a 1 | v <- vs, let a = v]"]
+      ["a"]
+      [],
+    edges "loop variable as a name" ["macro l ms = each [a | a <- ms]"] ["a"] [],
+    edges
+      "lambda binder after expand"
+      ["macro k3 = \\a -> expand a 1"]
+      ["a", "k3"]
+      [("k3", "a")]
   ]
   where
     edges n ls checked want = Test ("suspend: edges: " ++ n) $

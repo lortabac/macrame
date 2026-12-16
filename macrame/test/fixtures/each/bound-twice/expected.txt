@@ -1,0 +1,39 @@
+BoundTwice.hs:8:38: error:
+    [Macrame] 'x' is bound twice
+      BoundTwice.hs:8:20: head variable
+      BoundTwice.hs:8:38: loop variable
+
+BoundTwice.hs:11:40: error:
+    [Macrame] 'p' is bound twice
+      BoundTwice.hs:11:40: loop variable
+      BoundTwice.hs:13:5: name binding
+
+BoundTwice.hs:16:44: error:
+    [Macrame] 'x' is bound twice
+      BoundTwice.hs:16:35: first binding
+      BoundTwice.hs:16:44: second binding
+
+BoundTwice.hs:19:45: error:
+    [Macrame] 'x' is bound twice
+      BoundTwice.hs:19:45: second binding
+      BoundTwice.hs:19:57: first binding
+
+BoundTwice.hs:22:49: error:
+    [Macrame] 'v' is bound twice
+      BoundTwice.hs:22:18: head variable
+      BoundTwice.hs:22:49: name binding
+
+BoundTwice.hs:25:47: error:
+    [Macrame] 'w' is bound twice
+      BoundTwice.hs:25:34: loop variable
+      BoundTwice.hs:25:47: name binding
+
+BoundTwice.hs:28:57: error:
+    [Macrame] 'p' is bound twice
+      BoundTwice.hs:28:50: first binding
+      BoundTwice.hs:28:57: second binding
+
+BoundTwice.hs:31:47: error:
+    [Macrame] 'p' is bound twice
+      BoundTwice.hs:31:38: name binding
+      BoundTwice.hs:31:47: loop variable

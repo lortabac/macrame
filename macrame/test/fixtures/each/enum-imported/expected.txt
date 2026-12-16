@@ -1,0 +1,22 @@
+==================== Macrame: expansion of Lib ====================
+
+module Lib (
+        enum
+    ) where
+import Macrame
+enum :: Macro (Con -> [Con] -> Decls)
+enum = Macro
+nullary :: Macro ([Con] -> [Constr])
+nullary = Macro
+==================== Macrame: expansion of App ====================
+
+module App where
+import Lib ( enum )
+data Size
+  = Small | Large
+  deriving (Show, Eq, Enum, Bounded)
+describe :: Size -> String
+describe Small = "Small"
+describe Large = "Large"
+small :: String
+small = describe Small

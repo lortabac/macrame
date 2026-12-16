@@ -72,7 +72,7 @@ import Macrame.Internal.Diagnostic
     Reported (..),
     SizeLimit (..),
   )
-import Macrame.Internal.Match (Bindings, matchHead)
+import Macrame.Internal.Match (Bindings, match, matchHead)
 import Macrame.Internal.Names (NameBindings, NameFailure (..), buildNames)
 import Macrame.Internal.Options (Options (..))
 import Macrame.Internal.Pattern (Pattern)
@@ -86,8 +86,10 @@ import Macrame.Internal.Term
     Elements (..),
     Hole (..),
     Identifier (..),
+    Loop (..),
     Node (..),
     Piece (..),
+    Qualifier (..),
     SiteKind (..),
     Sorted (..),
     Term (..),
@@ -96,6 +98,7 @@ import Macrame.Internal.Term
     erase,
     identical,
     noSyntaxInside,
+    pprPattern,
     pprTerm,
     relocateCode,
     size,
@@ -156,6 +159,15 @@ tuple's metadata after its own; with none it is (). An application
 left with no argument is its function, with the metadata after its
 own. A spread site in code gets the list as its term: the writer puts
 the elements in.
+
+Loops: a loop becomes the list of its copies. Its qualifiers run left
+to right, with the bindings so far: a generator's list is
+instantiated, its metadata dropped, and the rest runs once per element,
+with the pattern's variables bound to it; a let adds its placeholders,
+built as the where part's are. When no qualifier is left, the repeated
+term is instantiated: that is one copy. A loop in code is a hole whose
+term becomes the copies: the writer puts them in place of the
+placeholder. The checker made sure that every pattern matches.
 
 Some uses can't be expanded: one of a macro whose clauses were not
 read. Meeting one anywhere abandons the whole outermost use: it is left
@@ -769,6 +781,10 @@ instantiate at b t = do
       args <- traverse go u.arguments
       let u' = useWithArguments args (useWithMacro (macroOf u.macro) u)
       apply nested at t {metadata = ms} u'
+    Loop l -> do
+      copies <- runLoop at b l
+      pure Term {at, metadata = ms, node = List copies}
+    Unchecked _ -> pprPanic "Macrame.Internal.Expand.instantiate" (pprTerm t)
     Code c -> do
       env <- (.env) <$> context
       traverse_ (notAName env) c.holes
@@ -837,6 +853,23 @@ instantiate at b t = do
               ArgumentNotAName MkArgumentNotAName {expansion = e, name = i.name}
       _ -> pure ()
 
+-- | The copies of a loop, in order. See Note [Expansion].
+runLoop :: SrcSpan -> Bindings -> Loop -> Expanding [Term]
+runLoop at b0 l = go b0 l.qualifiers
+  where
+    go b qs = case qs of
+      [] -> pure <$> instantiate at b l.repeated
+      Generator p xs : rest -> do
+        list <- instantiate at b xs
+        concat <$> traverse (each b p rest) (elementsOf list)
+      LetBindings ns : rest -> do
+        c <- context
+        b' <- named c.env.here at b ns
+        go b' rest
+    each b p rest x = case match b p x of
+      Just b' -> go b' rest
+      Nothing -> pprPanic "Macrame.Internal.Expand.runLoop" (pprPattern p <+> pprTerm x)
+
 -- | The elements of an instantiated spread operand. The checker made
 -- sure it is a list.
 elementsOf :: Term -> [Term]
@@ -895,8 +928,11 @@ parts f n = case n of
   TypeForm x -> TypeForm <$> f x
   -- Callers handle uses first.
   Use _ -> pprPanic "Macrame.Internal.Expand.parts" (text "a use")
-  -- Only bodies have spreads, and 'instantiate' takes them first.
+  -- Only bodies have spreads and loops, and 'instantiate' takes them
+  -- first.
   Spreading _ -> pprPanic "Macrame.Internal.Expand.parts" (text "a spread")
+  Unchecked _ -> pprPanic "Macrame.Internal.Expand.parts" (text "a loop")
+  Loop _ -> pprPanic "Macrame.Internal.Expand.parts" (text "a loop")
   Bound _ -> pure n
   ConsChain xs tl -> ConsChain <$> traverse f xs <*> f tl
   Node tg xs -> Node tg <$> traverse f xs

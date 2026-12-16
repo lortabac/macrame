@@ -25,6 +25,7 @@ module Macrame.Internal.Reader
     readBodyExpr,
     readBodyType,
     readBodyDecls,
+    readRepeated,
     isBound,
     boundSort,
 
@@ -40,12 +41,13 @@ module Macrame.Internal.Reader
 where
 
 import Data.Data (Data, gmapM, gmapQ)
-import Data.Foldable (toList)
+import Data.Foldable (toList, traverse_)
 import Data.Functor.Compose (Compose (..))
+import Data.List (sortBy)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (listToMaybe)
+import Data.Maybe (isJust, listToMaybe)
 import Data.Proxy (Proxy (..))
 import Data.Type.Equality ((:~:) (..))
 import Data.Typeable (TyCon, cast, eqT, typeOf, typeRep, typeRepTyCon)
@@ -54,17 +56,24 @@ import GHC.Core.DataCon (dataConName)
 import GHC.Data.FastString (FastString, LexicalFastString (..), fsLit, unpackFS)
 import GHC.Hs
   ( ArithSeqInfo,
+    ClsInstDecl (..),
     ConDecl (..),
     DataDefnCons (..),
     DerivClauseTys (..),
     DotFieldOcc (..),
+    ExprLStmt,
+    GRHS (..),
+    GRHSs (..),
     GhcPs,
     HsArg (..),
+    HsBindLR (..),
     HsConDeclGADTDetails,
     HsConDeclH98Details,
     HsDecl (..),
     HsExpr (..),
     HsFieldBind,
+    HsLocalBindsLR (..),
+    HsMatchContext (..),
     HsOuterTyVarBndrs (..),
     HsOverLit (..),
     HsSigType (..),
@@ -73,28 +82,40 @@ import GHC.Hs
     HsTyLit (..),
     HsType (..),
     HsUntypedSplice (..),
+    HsValBindsLR (..),
     HsWildCardBndrs (..),
     LConDecl,
+    LGRHS,
+    LHsBind,
+    LHsBinds,
     LHsContext,
     LHsDecl,
     LHsExpr,
     LHsType,
     LHsTypeArg,
+    LMatch,
     LPat,
+    Match (..),
+    MatchGroup (..),
     OverLitVal (..),
     Pat (..),
     PromotionFlag (..),
+    Sig (..),
     SpliceDecl (..),
     SpliceDecoration (..),
     StmtLR (..),
+    TyClDecl (..),
   )
 import GHC.Hs qualified as Hs
 import GHC.Parser.Annotation (LocatedN, SrcSpanAnnA, getLocA, locA, noAnn, noAnnSrcSpan)
 import GHC.Types.Basic (Boxity (..))
+import GHC.Types.Fixity (LexicalFixity (..))
 import GHC.Types.Name (Name)
 import GHC.Types.Name.Occurrence
   ( NameSpace,
     dataName,
+    isSymOcc,
+    isVarOcc,
     mkDataOccFS,
     mkVarOccFS,
     occNameFS,
@@ -110,22 +131,45 @@ import GHC.Types.SourceText
     SourceText (..),
     rationalFromFractionalLit,
   )
-import GHC.Types.SrcLoc (GenLocated (..), SrcSpan, unLoc)
+import GHC.Types.SrcLoc (GenLocated (..), SrcSpan, leftmost_smallest, unLoc)
 import GHC.Unit.Module (Module)
 import GHC.Utils.Lexeme (isLexCon)
 import GHC.Utils.Monad.State.Strict (State, runState, state)
 import Language.Haskell.Syntax.Basic (FieldLabelString (..))
 import Language.Haskell.Syntax.Extension (noExtField)
-import Macrame.Internal.Clause (keywordOf, loopWordOf)
-import Macrame.Internal.Compat (ConArgs (..), conPatArgs, stringLiteral)
+import Macrame.Internal.Clause
+  ( Comprehension (..),
+    eachAlternative,
+    eachApplied,
+    eachEquation,
+    eachSignature,
+    exprEach,
+    keywordOf,
+    loopWordOf,
+  )
+import Macrame.Internal.Compat
+  ( ConArgs (..),
+    bindsFromList,
+    bindsList,
+    conPatArgs,
+    matchPats,
+    mkStubBind,
+    rhsList,
+    simpleMatch,
+    stringLiteral,
+    withConPat,
+    withMatchPats,
+  )
 import Macrame.Internal.Compat qualified as Compat
 import Macrame.Internal.Diagnostic
   ( Alternatives (..),
     AmbiguousTag (..),
     Diagnostic (..),
+    EachProblem (..),
     Keyword (..),
-    LoopWord,
+    LoopWord (..),
     LoopWordUse (..),
+    MalformedEach (..),
     MalformedMetadata (..),
     MalformedSpread (..),
     MetadataProblem (..),
@@ -137,6 +181,7 @@ import Macrame.Internal.Diagnostic
     UnknownTag (..),
     location,
   )
+import Macrame.Internal.Regroup (markApart)
 import Macrame.Internal.Scope (Entity, toGlobal)
 import Macrame.Internal.Sort (Sort)
 import Macrame.Internal.Term
@@ -147,8 +192,11 @@ import Macrame.Internal.Term
     Identifier (..),
     Literal (..),
     LiteralValue (..),
+    LoopForm (..),
+    LoopSyntax (..),
     Node (..),
     Piece (..),
+    RepeatedSyntax (..),
     Sign (..),
     SiteKind (..),
     Syntax (..),
@@ -262,6 +310,43 @@ it is the label.
 
 A loop word used in any other way is ReservedName: LoopAsTag after
 ':@', LoopNamedMacro after expand, LoopAsName elsewhere.
+-}
+
+{- Note [Loops]
+
+Loops count only in clauses (InClause). There are four forms:
+
+- a comprehension, each [ e | quals ]: the bare word each applied to a
+  list or monad comprehension. Where a part goes it reads as Unchecked;
+  in code it is an expression site whose term is the loop. At the head
+  of an application, each [..] y is an App of the loop. As the last
+  operand of a ':' chain it makes a ConsChain;
+- an equation, each f p1 .. pn | quals = e, in declarations or in
+  bindings (a class or instance body, a let, a where). Each equation of
+  the binding of each is one loop. f must be a lowercase variable;
+- an alternative, Each p | quals -> e, in a case or a \case. Each Con a
+  b is the alternative Con a b;
+- a signature, each [ f :: ty | quals ], as a line of declarations.
+
+The last three are sites of kind LoopSite. The placeholder is a line, a
+binding or an alternative, by where the loop is.
+
+Reading is in two steps. Here, only the form is checked: each, the
+qualifiers (generators and lets), one right side, the element of a
+comprehension (no spread) and the patterns of the qualifiers (no
+reserved word, no Each). The first problem of the form wins; then all
+problems of the patterns. What passes is kept as written, the loop
+words and the qualifiers taken off what repeats. The checker reads the
+rest once it knows the sorts of the generators: see Note [Checking
+sorts] in "Macrame.Internal.Check".
+
+An Each that is not the whole pattern of a case alternative is
+EachNotOutermost, wherever it is: Each a : as, f (Each x), a \cases
+alternative, a generator pattern.
+
+Loop forms are looked at before spreads and reserved words. An each
+that is not in front of a comprehension, or a binding of each that is
+not a loop, is EachNotInFront.
 -}
 
 -- | What a tag turned out to be.
@@ -379,6 +464,19 @@ readBodyDecls ::
 readBodyDecls tags here variables at ds =
   getCompose (opaque (clauseEnv tags here variables) (DeclsSyntax ds) at)
 
+-- | Read the code a loop repeats, with the variables in scope. See
+-- Note [Loops].
+readRepeated ::
+  (Applicative m) => Tags m -> Module -> Variables -> RepeatedSyntax -> m (Got Term)
+readRepeated tags here variables s = getCompose $ case s of
+  ElementSyntax e -> expr env e
+  EquationSyntax (L l b) -> opaque env (DeclsSyntax [L l (ValD noExtField b)]) (locA l)
+  AlternativeSyntax m -> opaque env (AltSyntax m) (getLocA m)
+  SignatureSyntax (L l sig) ->
+    opaque env (DeclsSyntax [L l (SigD noExtField sig)]) (locA l)
+  where
+    env = clauseEnv tags here variables
+
 -- | The sort of a head variable, if the name is one.
 boundSort :: Variables -> RdrName -> Maybe Sort
 boundSort vs r = case r of
@@ -473,6 +571,12 @@ expr env le@(L l e)
   | InClause <- env.mode,
     Just s <- exprSpread le =
       reject (spreadError at (Misplaced s.form))
+  | InClause <- env.mode,
+    Just c <- exprEach le =
+      either (Compose . pure . Rejected) (plain . Unchecked) (comprehensionLoop c)
+  | InClause <- env.mode,
+    Just w <- eachApplied le =
+      reject (eachError w EachNotInFront)
   | otherwise = case e of
       HsPar _ inner -> expr env inner
       HsVar _ n@(L _ r)
@@ -500,7 +604,7 @@ expr env le@(L l e)
             (\a b -> term (Annotated a b)) <$> expr env x <*> ty env t
       HsEmbTy _ HsWC {hswc_body = t} -> term . TypeForm <$> ty env t
       HsApp {}
-        | sp <- exprSpine le [],
+        | sp <- exprSpine env.mode le [],
           not (isExpandHead sp.applied) ->
             case exprHead le of
               Just f | InClause <- env.mode -> reject (misplacedHead f)
@@ -621,11 +725,16 @@ spreadError at problem = MalformedSpread MkMalformedSpread {at, problem}
 reservedLoop :: SrcSpan -> LoopWord -> LoopWordUse -> Diagnostic
 reservedLoop at w u = ReservedName MkReservedName {at, use = LoopWordMisused w u}
 
--- | The spine of an application. Parentheses end it.
-exprSpine :: LHsExpr GhcPs -> [LHsExpr GhcPs] -> Spine (LHsExpr GhcPs)
-exprSpine le args = case unLoc le of
-  HsApp _ f a -> exprSpine f (a : args)
+-- | The spine of an application. Parentheses end it, and in a clause
+-- so does @each@ applied to something: see Note [Loops].
+exprSpine :: Mode -> LHsExpr GhcPs -> [LHsExpr GhcPs] -> Spine (LHsExpr GhcPs)
+exprSpine mode le args = case unLoc le of
+  HsApp _ f a | not (eachHead mode) -> exprSpine mode f (a : args)
   _ -> Spine {applied = le, args}
+  where
+    eachHead m = case m of
+      InClause -> isJust (eachApplied le)
+      OutsideClause -> False
 
 -- | The chain under an operator application, if it has a name as its
 -- operator. See Note [Reading terms].
@@ -650,7 +759,7 @@ exprLang env =
       spreadAt = \le -> (\f -> (f.spread.form, getLocA f.node)) <$> exprForm le,
       spanOf = getLocA,
       listTail = exprTail,
-      sortedTail = exprSortedTail env.variables,
+      sortedTail = exprSortedTail env,
       consChainOf = exprConsChain,
       tagOf = exprTag . stripPar,
       opaqueAt = \le -> opaque env (ExprSyntax le),
@@ -669,16 +778,18 @@ exprTail le = case unLoc (stripPar le) of
   _ -> Nothing
 
 -- | Whether an operand could have a list sort: a use, a head
--- variable, or one of them with metadata. See Note [Reading terms].
-exprSortedTail :: Variables -> LHsExpr GhcPs -> Bool
-exprSortedTail vs le = case exprUse x of
+-- variable, or one of them with metadata. In a clause, a comprehension
+-- loop too. See Note [Reading terms].
+exprSortedTail :: Env m -> LHsExpr GhcPs -> Bool
+exprSortedTail env le = case exprUse x of
   Just _ -> True
   Nothing -> case unLoc x of
-    HsVar _ (L _ r) -> isBound vs r
+    HsVar _ (L _ r) -> isBound env.variables r
     OpApp {}
       | Just c <- exprChain x,
         all (isMetadata . (.operator)) c.rest ->
-          exprSortedTail vs c.first
+          exprSortedTail env c.first
+    _ | InClause <- env.mode, Just _ <- exprEach x -> True
     _ -> False
   where
     x = stripPar le
@@ -695,7 +806,7 @@ exprTag le = case unLoc sp.applied of
   HsVar _ n | isTagName (unLoc n) -> Just TagUse {name = n, fields = sp.args}
   _ -> Nothing
   where
-    sp = exprSpine le []
+    sp = exprSpine OutsideClause le []
 
 -- | A string or a character literal. Nothing for other literals.
 literal :: Hs.HsLit GhcPs -> Maybe Literal
@@ -1050,6 +1161,8 @@ data Found
     AName (LocatedN RdrName) Sort
   | -- | A naked line that is a use.
     ALine ExprUse
+  | -- | A loop that repeats equations, alternatives or signatures.
+    ALoop LoopSyntax
 
 -- | What the sweep finds: a site, or a spread or a loop word where it
 -- can't be. See Note [Spreads].
@@ -1082,6 +1195,7 @@ opaque env s at =
           AType t -> ty env t
           AName n srt -> pure (boundTerm n srt)
           ALine u -> exprUseTerm env u
+          ALoop l -> pure Term {at = l.at, metadata = [], node = Unchecked l}
 
 -- | What the sweep carries: the head variables, and whether it is in
 -- clause mode.
@@ -1102,12 +1216,15 @@ sweepSyntax :: SweepEnv -> Syntax -> Sweep Syntax
 sweepSyntax cx s = case s of
   ExprSyntax e -> ExprSyntax <$> sweepExprChildren cx e
   TySyntax t -> TySyntax <$> sweepTypeChildren cx t
-  DeclsSyntax ds -> DeclsSyntax <$> traverse (sweep cx) ds
+  DeclsSyntax ds -> DeclsSyntax <$> sweep cx ds
+  AltSyntax m -> AltSyntax <$> sweep cx m
 
 -- | Replace each site by a placeholder. See Note [Reading terms] and
 -- Note [Spreads].
 sweep :: forall a. (Data a) => SweepEnv -> a -> Sweep a
 sweep cx x
+  | Just y <- markedGroup x = gmapM (sweep cx) y
+  | InClause <- cx.mode, Just r <- sweepLoops cx x = r
   | Just Refl <- eqT @a @(LHsExpr GhcPs) = sweepExpr cx x
   | Just Refl <- eqT @a @(LHsType GhcPs) = sweepType cx x
   | Just Refl <- eqT @a @(LHsDecl GhcPs) = sweepDecl cx x
@@ -1340,6 +1457,12 @@ sweepExpr cx le
   | InClause <- cx.mode,
     Just s <- exprSpread le =
       le <$ refuse (getLocA le) (Misplaced s.form)
+  | InClause <- cx.mode,
+    Just _ <- exprEach (stripPar le) =
+      exprPlaceholder le <$> addSite ExprSite (AnExpr le)
+  | InClause <- cx.mode,
+    Just w <- eachApplied le =
+      le <$ noted (Refused (eachError w EachNotInFront))
   | isExprSite cx.variables (stripPar le) =
       exprPlaceholder le <$> addSite ExprSite (AnExpr le)
   | otherwise = sweepExprChildren cx le
@@ -1466,7 +1589,315 @@ sweepPat cx lp = case lp of
       occNameString o == "Spread",
       PrefixArgs [_] <- conPatArgs args ->
         lp <$ refuse (locA l) (Misplaced UpperSpread)
+    | InClause <- cx.mode,
+      occNameString o == "Each",
+      PrefixArgs (_ : _) <- conPatArgs args ->
+        lp <$ noted (Refused (eachError (locA l) EachNotOutermost))
   _ -> gmapM (sweep cx) lp
+
+-- | A group of bindings with its signatures and pragmas (a let, a
+-- where, a class or instance body), with markers where a signature, a
+-- pragma or an associated type or data instance stands between two
+-- bindings. Nothing for anything else, or
+-- a group marked already. See Note [Regrouping equations] in
+-- "Macrame.Internal.Regroup".
+markedGroup :: forall a. (Data a) => a -> Maybe a
+markedGroup x
+  | Just Refl <- eqT @a @(HsValBindsLR GhcPs GhcPs) = case x of
+      ValBinds e bs sigs -> ValBinds e <$> marked bs (spans sigs) <*> pure sigs
+      _ -> Nothing
+  | Just Refl <- eqT @a @(ClsInstDecl GhcPs) = case x of
+      ClsInstDecl
+        { cid_binds = bs,
+          cid_sigs = sigs,
+          cid_tyfam_insts = ts,
+          cid_datafam_insts = ds
+        } ->
+          (\bs' -> x {cid_binds = bs'}) <$> marked bs (spans sigs ++ spans ts ++ spans ds)
+  | Just Refl <- eqT @a @(TyClDecl GhcPs) = case x of
+      ClassDecl {tcdMeths = bs, tcdSigs = sigs, tcdATs = ts, tcdATDefs = ds} ->
+        (\bs' -> x {tcdMeths = bs'}) <$> marked bs (spans sigs ++ spans ts ++ spans ds)
+      _ -> Nothing
+  | otherwise = Nothing
+  where
+    -- Only once, and only where it changes something: the sweep walks
+    -- the result's children, never the result.
+    -- Doc comments don't keep bindings apart: GHC joins across them.
+    spans :: [GenLocated SrcSpanAnnA b] -> [SrcSpan]
+    spans = map getLocA
+    marked bs others = case markApart (bindsList bs) others of
+      bs' | length bs' == length (bindsList bs) -> Nothing
+      bs' -> Just (bindsFromList bs')
+
+-- Loops
+
+-- | The lists that hold loops of equations, alternatives or signatures.
+-- Nothing for anything else. See Note [Loops].
+sweepLoops :: forall a. (Data a) => SweepEnv -> a -> Maybe (Sweep a)
+sweepLoops cx x
+  | Just Refl <- eqT @a @[LHsDecl GhcPs] = Just (concat <$> traverse (loopDecl cx) x)
+  | Just Refl <- eqT @a @(LHsBinds GhcPs) =
+      Just (bindsFromList . concat <$> traverse (loopBind cx) (bindsList x))
+  | Just Refl <- eqT @a @[LMatch GhcPs (LHsExpr GhcPs)] = Just (traverse (loopAlt cx) x)
+  | otherwise = Nothing
+
+-- | A declaration: the equations of each, each one a loop, or a
+-- signature loop. The placeholder of each loop is a line.
+loopDecl :: SweepEnv -> LHsDecl GhcPs -> Sweep [LHsDecl GhcPs]
+loopDecl cx ld@(L l d) = case d of
+  ValD _ b | Just ms <- eachEquation b -> concat <$> traverse (equation b) ms
+  SpliceD _ (SpliceDecl _ (L _ (HsUntypedSpliceExpr _ e)) BareSplice)
+    | Just c <- exprEach (stripPar e) ->
+        maybe [] (pure . line (getLocA ld))
+          <$> loopSite SignatureForm (signatureLoop c)
+  _ -> pure <$> sweep cx ld
+  where
+    equation b lm =
+      maybe [] (pure . line (getLocA lm))
+        <$> loopSite EquationForm (equationLoop (L l b) lm)
+    line at n =
+      L
+        (noAnnSrcSpan at)
+        ( SpliceD
+            noExtField
+            ( SpliceDecl
+                noExtField
+                (L (noAnnSrcSpan at) (HsUntypedSpliceExpr noAnn (placeholderExpr at n)))
+                BareSplice
+            )
+        )
+
+-- | A binding: the equations of each, each one a loop. The placeholder
+-- of each loop is a binding of no arguments.
+loopBind :: SweepEnv -> LHsBind GhcPs -> Sweep [LHsBind GhcPs]
+loopBind cx lb@(L _ b) = case eachEquation b of
+  Just ms -> concat <$> traverse equation ms
+  Nothing -> pure <$> sweep cx lb
+  where
+    equation lm =
+      maybe [] (pure . stub (getLocA lm))
+        <$> loopSite EquationForm (equationLoop lb lm)
+    stub at n =
+      L (noAnnSrcSpan at) (mkStubBind (hole at n varName) (placeholderExpr at n))
+
+-- | An alternative: one with Each is a loop. The placeholder is an
+-- alternative whose pattern is a variable.
+loopAlt ::
+  SweepEnv -> LMatch GhcPs (LHsExpr GhcPs) -> Sweep (LMatch GhcPs (LHsExpr GhcPs))
+loopAlt cx lm@(L _ m) = case eachAlternative m of
+  Just p ->
+    maybe lm (alternative (getLocA p))
+      <$> loopSite AlternativeForm (alternativeLoop lm p)
+  Nothing -> sweep cx lm
+  where
+    alternative at n =
+      simpleMatch
+        lm
+        (L (noAnnSrcSpan at) (VarPat noExtField (hole at n varName)))
+        (placeholderExpr at n)
+
+-- | A loop site, or its problems. Nothing if there are problems.
+loopSite :: LoopForm -> Either (NonEmpty Diagnostic) LoopSyntax -> Sweep (Maybe Int)
+loopSite f r = case r of
+  Left ds -> Nothing <$ traverse_ (noted . Refused) ds
+  Right s -> Just <$> addSite (LoopSite f) (ALoop s)
+
+-- | A placeholder expression.
+placeholderExpr :: SrcSpan -> Int -> LHsExpr GhcPs
+placeholderExpr at n = L (noAnnSrcSpan at) (HsVar noExtField (hole at n dataName))
+
+-- | The first problem of a loop's form, then the problems of the
+-- patterns of its qualifiers. See Note [Loops].
+loopChecked :: [Maybe Diagnostic] -> LoopSyntax -> Either (NonEmpty Diagnostic) LoopSyntax
+loopChecked problems s = case [d | Just d <- problems] of
+  d : _ -> Left (d :| [])
+  [] -> case qualifierRefusals s.qualifiers of
+    d : ds -> Left (d :| ds)
+    [] -> Right s
+
+-- | A comprehension loop.
+comprehensionLoop :: Comprehension -> Either (NonEmpty Diagnostic) LoopSyntax
+comprehensionLoop c =
+  loopChecked
+    [badQualifier c.qualifiers, spreadElement]
+    MkLoopSyntax
+      { word = c.word,
+        at = c.at,
+        qualifiers = c.qualifiers,
+        repeated = ElementSyntax c.element
+      }
+  where
+    spreadElement =
+      (\f -> spreadError (getLocA f.node) (otherForm f.spread.form))
+        <$> exprForm c.element
+
+-- | A signature loop, a line of declarations.
+signatureLoop :: Comprehension -> Either (NonEmpty Diagnostic) LoopSyntax
+signatureLoop c = case eachSignature c of
+  Nothing ->
+    loopChecked
+      [ badQualifier c.qualifiers,
+        Just (eachError (getLocA c.element) LoopLineNotSignature)
+      ]
+      (loop (ElementSyntax c.element))
+  Just (f, sigTy) ->
+    loopChecked
+      [badQualifier c.qualifiers]
+      (loop (SignatureSyntax (L (noAnnSrcSpan at) (TypeSig noAnn [f] sigTy))))
+  where
+    at = getLocA c.element
+    loop x =
+      MkLoopSyntax {word = c.word, at = c.at, qualifiers = c.qualifiers, repeated = x}
+
+-- | One equation of a binding of each. The function is the first
+-- pattern.
+equationLoop ::
+  LHsBind GhcPs ->
+  LMatch GhcPs (LHsExpr GhcPs) ->
+  Either (NonEmpty Diagnostic) LoopSyntax
+equationLoop (L bl b) (L ml m) = case (m.m_ctxt, matchPats m) of
+  (FunRhs {mc_fixity = Prefix}, L _ (VarPat _ f@(L _ (Unqual o))) : ps)
+    | isVarOcc o,
+      not (isSymOcc o) ->
+        loopChecked
+          (reserved f : oneRhs word m ++ qualifiersOf word m)
+          MkLoopSyntax
+            { word,
+              at = locA ml,
+              qualifiers = guardsOf m,
+              repeated = EquationSyntax (L bl (template f ps))
+            }
+  _ -> Left (eachError word EachNotInFront :| [])
+  where
+    word = case m.m_ctxt of
+      FunRhs {mc_fun = L l _} -> locA l
+      _ -> locA ml
+    -- The function can't be a loop word, as in a signature loop.
+    reserved f = (\w -> reservedLoop (getLocA f) w LoopAsName) <$> loopWordOf (unLoc f)
+    template f ps = case b of
+      FunBind {fun_matches = mg@MG {mg_alts = L al _}} ->
+        b
+          { fun_id = f,
+            fun_matches = mg {mg_alts = L al [L ml (equation f ps)]}
+          }
+      _ -> b
+    equation f ps =
+      withMatchPats
+        ps
+        m
+          { m_ctxt = case m.m_ctxt of
+              c@FunRhs {} -> c {mc_fun = f}
+              c -> c,
+            m_grhss = withoutGuards m.m_grhss
+          }
+
+-- | An alternative with Each. @Each p@ repeats @p@; @Each C a b@
+-- repeats @C a b@.
+alternativeLoop ::
+  LMatch GhcPs (LHsExpr GhcPs) -> LPat GhcPs -> Either (NonEmpty Diagnostic) LoopSyntax
+alternativeLoop (L ml m) each = case unLoc each of
+  ConPat _ _ args | PrefixArgs (p : ps) <- conPatArgs args -> case (ps, unLoc p) of
+    ([], _) -> loop p []
+    (_, ConPat _ c args')
+      | PrefixArgs [] <- conPatArgs args' ->
+          loop (L (noAnnSrcSpan at) (withConPat c ps (unLoc each))) []
+    _ -> loop p [Just (eachError at EachPatternNotOne)]
+  _ -> Left (eachError at EachNotOutermost :| [])
+  where
+    at = getLocA each
+    loop p shape =
+      loopChecked
+        (oneRhs at m ++ shape ++ qualifiersOf at m)
+        MkLoopSyntax
+          { word = at,
+            at = locA ml,
+            qualifiers = guardsOf m,
+            repeated =
+              AlternativeSyntax
+                (L ml (withMatchPats [p] m {m_grhss = withoutGuards m.m_grhss}))
+          }
+
+-- | One right side.
+oneRhs :: SrcSpan -> Match GhcPs (LHsExpr GhcPs) -> [Maybe Diagnostic]
+oneRhs at m = case rhsList m.m_grhss of
+  [_] -> []
+  _ -> [Just (eachError at GuardedRepetition)]
+
+-- | The qualifiers of an equation or an alternative: generators and
+-- lets, at least one.
+qualifiersOf :: SrcSpan -> Match GhcPs (LHsExpr GhcPs) -> [Maybe Diagnostic]
+qualifiersOf at m = case guardsOf m of
+  [] -> [Just (eachError at NoQualifier)]
+  gs -> [badQualifier gs]
+
+-- | The guards of the first right side.
+guardsOf :: Match GhcPs (LHsExpr GhcPs) -> [ExprLStmt GhcPs]
+guardsOf m = case rhsList m.m_grhss of
+  L _ (GRHS _ gs _) : _ -> gs
+  [] -> []
+
+-- | The right sides with no guards.
+withoutGuards :: GRHSs GhcPs (LHsExpr GhcPs) -> GRHSs GhcPs (LHsExpr GhcPs)
+withoutGuards g = g {grhssGRHSs = fmap noGuards g.grhssGRHSs}
+  where
+    noGuards :: LGRHS GhcPs (LHsExpr GhcPs) -> LGRHS GhcPs (LHsExpr GhcPs)
+    noGuards (L l (GRHS x _ e)) = L l (GRHS x [] e)
+
+-- | The first qualifier that is neither a generator nor a let.
+badQualifier :: [ExprLStmt GhcPs] -> Maybe Diagnostic
+badQualifier qs =
+  listToMaybe [eachError (getLocA q) BadLoopQualifier | q <- qs, not (ok q)]
+  where
+    ok q = case unLoc q of
+      BindStmt {} -> True
+      LetStmt {} -> True
+      _ -> False
+
+-- | The problems of the patterns of the qualifiers, in source order:
+-- reserved words, Each. A generator pattern is a pattern of a macro, as
+-- a head is: a loop word after ':@' is a tag there.
+qualifierRefusals :: [ExprLStmt GhcPs] -> [Diagnostic]
+qualifierRefusals qs =
+  sortBy (\a b -> leftmost_smallest (location a) (location b)) (tags ++ others)
+  where
+    tags = concat [loopTags p | L _ (BindStmt _ p _) <- qs]
+    others =
+      [ d
+      | Refused d <- reverse end.found,
+        location d `notElem` map location tags
+      ]
+    cx = SweepEnv {variables = Map.empty, mode = InClause}
+    ((), end) = runState (traverse_ qualifier qs) SweepState {count = 0, found = []}
+    qualifier q = case unLoc q of
+      BindStmt _ p _ -> () <$ sweepPat cx p
+      LetStmt _ (HsValBinds _ (ValBinds _ bs _)) -> traverse_ lhs (bindsList bs)
+      _ -> pure ()
+    lhs lb = case unLoc lb of
+      FunBind {fun_id = n} -> () <$ sweepName cx NameSite n
+      PatBind {pat_lhs = p} -> () <$ sweepPat cx p
+      _ -> pure ()
+
+-- | The loop words used as tags after ':@' in a pattern.
+loopTags :: (Data a) => a -> [Diagnostic]
+loopTags x = case cast x of
+  Just (L _ (ConPat _ (L _ (Unqual o)) args) :: LPat GhcPs)
+    | occNameString o == ":@",
+      InfixArgs a t <- conPatArgs args ->
+        tagOf t ++ loopTags a ++ loopTags t
+  _
+    | noSyntaxInside x -> []
+    | otherwise -> concat (gmapQ loopTags x)
+  where
+    tagOf t = case unLoc (stripParPat t) of
+      ConPat _ (L l r) _ | Just w <- loopWordOf r -> [reservedLoop (locA l) w LoopAsTag]
+      _ -> []
+    stripParPat p = case unLoc p of
+      ParPat _ inner -> stripParPat inner
+      _ -> p
+
+-- | A loop of the wrong form.
+eachError :: SrcSpan -> EachProblem -> Diagnostic
+eachError at problem = MalformedEach MkMalformedEach {at, problem}
 
 -- | A head variable as a name. The placeholder keeps the name's
 -- namespace. In clause mode, a loop word is refused.

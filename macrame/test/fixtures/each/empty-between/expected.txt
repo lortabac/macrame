@@ -1,0 +1,13 @@
+==================== Macrame: expansion of EmptyBetween ====================
+
+module EmptyBetween where
+import Macrame
+data Color = Red | Green
+score :: Macro (Var -> [Con] -> Decls)
+score = Macro
+points :: Color -> Int
+points c
+  = g c
+  where
+      g Green = 1
+      g _ = 0

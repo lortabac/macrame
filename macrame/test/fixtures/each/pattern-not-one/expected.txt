@@ -1,0 +1,5 @@
+PatternNotOne.hs:11:3: error:
+    [Macrame] 'Each' must be followed by one pattern, as in 'Each (a : as)' or 'Each Con a b'
+
+PatternNotOne.hs:15:3: error:
+    [Macrame] 'Each' must be followed by one pattern, as in 'Each (a : as)' or 'Each Con a b'

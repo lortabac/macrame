@@ -19,6 +19,7 @@ module Macrame.Internal.Signature
     lookupEntity,
     readShape,
     shapesFrom,
+    sortShapes,
 
     -- * Modules
     Macros (..),

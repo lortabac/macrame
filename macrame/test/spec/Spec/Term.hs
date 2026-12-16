@@ -234,6 +234,8 @@ kind t = case t.node of
   ConsChain {} -> "ConsChain"
   Node _ _ -> "Node"
   Spreading _ -> "Spreading"
+  Unchecked _ -> "Unchecked"
+  Loop _ -> "Loop"
   Code _ -> "Code"
 
 termTest :: String -> IO (Either String ()) -> Test

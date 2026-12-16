@@ -1,0 +1,5 @@
+KeywordBinder.hs:8:32: error:
+    [Macrame] 'expand' is reserved and cannot be bound
+
+KeywordBinder.hs:11:48: error:
+    [Macrame] 'expand' is reserved and cannot be bound

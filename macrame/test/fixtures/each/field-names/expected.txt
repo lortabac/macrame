@@ -1,0 +1,21 @@
+==================== Macrame: expansion of FieldNames ====================
+
+module FieldNames where
+import Macrame
+data RecordDesc = Record Con [Field]
+fieldNames :: Macro (RecordDesc -> Expr)
+fieldNames = Macro
+count :: Macro ([Expr] -> Expr)
+count = Macro
+fieldCount :: Macro (RecordDesc -> Expr)
+fieldCount = Macro
+labelled :: Macro (RecordDesc -> Expr)
+labelled = Macro
+user :: Macro RecordDesc
+user = Macro
+columns :: [String]
+columns = ["userName", "userAge"]
+size :: Int
+size = (1 + (1 + (0 :: Int)))
+tagged :: Int -> (Int, [String])
+tagged = (\ x -> (x :: Int, ["userName", "userAge"]))

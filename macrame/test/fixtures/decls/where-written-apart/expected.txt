@@ -1,0 +1,14 @@
+WhereWrittenApart.hs:37:1: error: [GHC-10498]
+    Conflicting definitions for ‘g’
+    Bound at: WhereWrittenApart.hs:37:1-24
+              WhereWrittenApart.hs:37:1-24
+
+WhereWrittenApart.hs:39:1: error: [GHC-10498]
+    Conflicting definitions for ‘g’
+    Bound at: WhereWrittenApart.hs:39:1-21
+              WhereWrittenApart.hs:39:1-21
+
+WhereWrittenApart.hs:42:5: error: [GHC-10498]
+    Conflicting definitions for ‘f’
+    Bound at: WhereWrittenApart.hs:42:5-16
+              WhereWrittenApart.hs:42:5-16

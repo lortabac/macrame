@@ -1,0 +1,8 @@
+==================== Macrame: expansion of MonadComprehensions ====================
+
+module MonadComprehensions where
+import Macrame
+doubled :: Macro ([Expr] -> Expr)
+doubled = Macro
+a :: [Int]
+a = [1 * 2, 2 * 2]

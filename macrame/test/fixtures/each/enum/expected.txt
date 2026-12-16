@@ -1,0 +1,17 @@
+==================== Macrame: expansion of Enum ====================
+
+module Enum where
+import Macrame
+enum :: Macro (Con -> [Con] -> Decls)
+enum = Macro
+nullary :: Macro ([Con] -> [Constr])
+nullary = Macro
+data Color
+  = Red | Green | Blue
+  deriving (Show, Eq, Enum, Bounded)
+describe :: Color -> String
+describe Red = "Red"
+describe Green = "Green"
+describe Blue = "Blue"
+green :: String
+green = describe Green

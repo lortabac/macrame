@@ -13,6 +13,7 @@ import Data.List (isInfixOf)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isNothing)
+import Data.Set qualified as Set
 import GHC.Builtin.Types (tupleDataCon)
 import GHC.Core.DataCon (dataConName)
 import GHC.Data.FastString (LexicalFastString (..), fsLit, unpackFS)
@@ -35,6 +36,7 @@ import Macrame.Internal.Clause
     Equation (..),
     Group (..),
     Status (..),
+    bodySpellingsOutsideLoopLets,
     collect,
   )
 import Macrame.Internal.Diagnostic
@@ -50,10 +52,10 @@ import Macrame.Internal.Diagnostic
 import Macrame.Internal.Match (Bindings)
 import Macrame.Internal.Names
   ( ClauseNames (..),
-    Form (..),
     NameBinding (..),
     NameExpr (..),
     NameFailure (..),
+    NameForm (..),
     PlaceholderKind (..),
     PlaceholderUse (..),
     buildNames,
@@ -78,7 +80,17 @@ import Macrame.Internal.Term
     Term (..),
   )
 import Spec.Parse (parseModuleText)
-import Spec.Pattern (conS, expr, lookups, macroSort, sortVariable, strS, tagRef, varS)
+import Spec.Pattern
+  ( conS,
+    expr,
+    listOf,
+    lookups,
+    macroSort,
+    sortVariable,
+    strS,
+    tagRef,
+    varS,
+  )
 import Spec.Session (Toolchain)
 import Spec.Term (baseExtensions, testModule)
 import Spec.Test (Test (..), Verdict (..))
@@ -287,6 +299,32 @@ namesTests tc =
     ++ textTests
     ++ problemTests
     ++ unusedTests tc
+    ++ loopTests tc
+
+-- | The lets of loops: a placeholder of the where part spelled only
+-- there is used only by other bindings.
+loopTests :: Toolchain -> [Test]
+loopTests tc =
+  [ reads'
+      tc
+      "a placeholder used only in a loop's let"
+      [listOf varS]
+      ["macro m vs = each [n | v <- vs, let n = p ++ v]", "  where", "    p = \"x\""]
+      ["p Var bindings = \"x\""],
+    reads'
+      tc
+      "a placeholder used in a loop's code"
+      [listOf varS]
+      ["macro m vs = each [p | v <- vs, let n = v]", "  where", "    p = \"x\""]
+      ["p Var body = \"x\""],
+    namesTest "spellings outside the lets of loops" $ do
+      r <- readClause tc [listOf varS] ["macro m vs = each [n | v <- vs, let n = p ++ v]"]
+      pure $
+        r >>= \c ->
+          let spelled = bodySpellingsOutsideLoopLets c.equation.body
+              got = [unpackFS fs | LexicalFastString fs <- Set.toList spelled]
+           in if got == ["n", "v", "vs"] then Right () else Left ("got " ++ show got)
+  ]
 
 readingTests :: Toolchain -> [Test]
 readingTests tc =

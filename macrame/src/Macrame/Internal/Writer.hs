@@ -34,6 +34,7 @@ import GHC.Hs
     DerivClauseTys (..),
     GhcPs,
     HsArg (..),
+    HsBindLR (..),
     HsConDeclGADTDetails,
     HsConDeclH98Details,
     HsDecl (..),
@@ -46,12 +47,14 @@ import GHC.Hs
     HsType (..),
     HsUntypedSplice (..),
     LConDecl,
+    LHsBinds,
     LHsContext,
     LHsDecl,
     LHsExpr,
     LHsSigType,
     LHsType,
     LHsTypeArg,
+    LMatch,
     LPat,
     Pat (..),
     PromotionFlag (..),
@@ -87,10 +90,13 @@ import Macrame.Internal.Compat
   ( FieldForm (..),
     PrefixField,
     RecordFieldDecl,
+    bindsFromList,
+    bindsList,
     fieldForm,
     gadtRecordFields,
     h98PrefixFields,
     h98RecordFields,
+    matchPats,
     newRecordField,
     prefixConFrom,
     prefixFields,
@@ -101,7 +107,7 @@ import Macrame.Internal.Compat
     withRecordField,
   )
 import Macrame.Internal.Description (isPosCon, isRecCon)
-import Macrame.Internal.Regroup (Origin (..), Sourced (..), regroupDecls)
+import Macrame.Internal.Regroup (Origin (..), Sourced (..), regroupBinds, regroupDecls)
 import Macrame.Internal.Term
   ( Code,
     Elements (..),
@@ -147,10 +153,13 @@ writeExpr t = case t.node of
       <*> traverse asOneExpr (NonEmpty.toList xs)
   Node _ _ -> Nothing
   Spreading _ -> Nothing
+  Unchecked _ -> Nothing
+  Loop _ -> Nothing
   Code c -> case c.syntax of
     ExprSyntax e -> filled c e
     TySyntax _ -> Nothing
     DeclsSyntax _ -> Nothing
+    AltSyntax _ -> Nothing
   where
     located = L (noAnnSrcSpan t.at)
     cons = Exact consDataConName
@@ -185,10 +194,13 @@ writeType t = case t.node of
       <*> traverse asOneType (NonEmpty.toList xs)
   Node _ _ -> Nothing
   Spreading _ -> Nothing
+  Unchecked _ -> Nothing
+  Loop _ -> Nothing
   Code c -> case c.syntax of
     TySyntax ty -> filled c ty
     ExprSyntax _ -> Nothing
     DeclsSyntax _ -> Nothing
+    AltSyntax _ -> Nothing
   where
     cons = name t.at (Exact consDataConName)
     located :: a -> GenLocated SrcSpanAnnA a
@@ -202,6 +214,13 @@ writeType t = case t.node of
 writeDecls :: Term -> Maybe [LHsDecl GhcPs]
 writeDecls t = case t.node of
   Code c | DeclsSyntax ds <- c.syntax -> filled c ds
+  _ -> Nothing
+
+-- | A term as a case alternative: the code of an alternative loop,
+-- filled.
+writeAlt :: Term -> Maybe (LMatch GhcPs (LHsExpr GhcPs))
+writeAlt t = case t.node of
+  Code c | AltSyntax m <- c.syntax -> filled c m
   _ -> Nothing
 
 -- | 'writeExpr', in parentheses unless it is an atom.
@@ -277,13 +296,16 @@ filled c x = do
 
 -- | Fill each placeholder by where it stands: an expression, a type, or
 -- a name. A spread's placeholder gives the elements, in the containers
--- that take them.
+-- that take them, and a loop's the copies.
 fill :: forall a. (Data a) => [Hole] -> a -> Maybe a
 fill hs x
   -- A whole list, so a line can become several declarations. All of it
   -- is a macro's output, so all of it counts as generated.
   | Just Refl <- eqT @a @[LHsDecl GhcPs] =
       regroupDecls . map (Sourced Generated) . concat <$> traverse decl x
+  | Just Refl <- eqT @a @(LHsBinds GhcPs) =
+      bindsFromList . regroupBinds . concat <$> traverse bind (bindsList x)
+  | Just Refl <- eqT @a @[LMatch GhcPs (LHsExpr GhcPs)] = concat <$> traverse alt x
   | Just Refl <- eqT @a @(LHsExpr GhcPs) = case unLoc x of
       HsVar _ (L _ r) | Just n <- placeholderIndex r -> asOneExpr =<< hole n
       _ | Just r <- spliceExpr hs x -> r
@@ -314,11 +336,13 @@ fill hs x
   | noSyntaxInside x = Just x
   | otherwise = gmapM (fill hs) x
   where
-    -- A spread's placeholder can't stand for one term.
+    -- A spread's or a loop's placeholder can't stand for one term.
     hole n = case listToMaybe (drop n hs) of
       Just h | SpreadSite _ <- h.site -> Nothing
+      Just h | LoopSite _ <- h.site -> Nothing
       h -> (.term) <$> h
     decl d = case lineHole d of
+      Just h | LoopSite _ <- h.site -> concat <$> (traverse writeDecls =<< copies h)
       Just h -> writeDecls h.term
       Nothing -> pure <$> fill hs d
     lineHole d = case unLoc d of
@@ -326,8 +350,36 @@ fill hs x
         | HsVar _ (L _ r) <- unLoc e,
           Just n <- placeholderIndex r,
           h : _ <- drop n hs,
-          LineSite <- h.site ->
+          lineSite h.site ->
             Just h
+      _ -> Nothing
+    lineSite k = case k of
+      LineSite -> True
+      LoopSite _ -> True
+      _ -> False
+    -- The placeholder of a loop in bindings: a binding of its name.
+    bind b = case unLoc b of
+      FunBind {fun_id = L _ r}
+        | Just h <- loopHole r ->
+            traverse valBind . concat =<< traverse writeDecls =<< copies h
+      _ -> pure <$> fill hs b
+    valBind d = case d of
+      L l (ValD _ b) -> Just (L l b)
+      _ -> Nothing
+    -- The placeholder of a loop in alternatives: an alternative whose
+    -- pattern is its name.
+    alt m = case matchPats (unLoc m) of
+      [L _ (VarPat _ (L _ r))] | Just h <- loopHole r -> traverse writeAlt =<< copies h
+      _ -> pure <$> fill hs m
+    loopHole r = do
+      n <- placeholderIndex r
+      h <- listToMaybe (drop n hs)
+      case h.site of
+        LoopSite _ -> Just h
+        _ -> Nothing
+    -- Expansion makes a loop's term the list of its copies.
+    copies h = case h.term.node of
+      List ts -> Just ts
       _ -> Nothing
 
 -- Spreads

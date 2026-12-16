@@ -18,12 +18,12 @@ import Data.Data (Data, gmapQ)
 import Data.Foldable (asum, toList)
 import Data.Functor.Const (Const (..))
 import Data.Functor.Identity (Identity (..))
-import Data.List (intercalate, isPrefixOf, sortOn)
+import Data.List (intercalate, isInfixOf, isPrefixOf, sortOn)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
 import Data.Typeable (Typeable, cast)
 import GHC.Data.FastString (LexicalFastString (..), fsLit)
-import GHC.Hs (ConDecl (..), GRHS (..), GhcPs, HsModule (..), LHsExpr)
+import GHC.Hs (ConDecl (..), GRHS (..), GhcPs, LHsExpr)
 import GHC.Types.Name.Occurrence
   ( OccName,
     isDataOcc,
@@ -38,10 +38,6 @@ import GHC.Types.SrcLoc (noSrcSpan)
 import GHC.Utils.Outputable (Outputable, defaultSDocContext, ppr, showSDocOneLine)
 import Macrame.Internal.Clause
   ( Body (..),
-    Equation,
-    clauseBlock,
-    equationOf,
-    readable,
     wholeBodyQuotation,
   )
 import Macrame.Internal.Compat (fieldForm, h98RecordFields, prefixFields, recordFieldForm)
@@ -49,7 +45,9 @@ import Macrame.Internal.Compat qualified as Compat
 import Macrame.Internal.Description (constrEntity, posConTag, recConTag)
 import Macrame.Internal.Diagnostic
   ( Diagnostic (..),
+    EachProblem (..),
     LoopWordUse (..),
+    MalformedEach (..),
     MalformedSpread (..),
     ReservedName (..),
     ReservedUse (..),
@@ -68,6 +66,7 @@ import Macrame.Internal.Term
   ( Elements (..),
     Hole (..),
     Identifier (..),
+    LoopForm (..),
     Node (..),
     SiteKind (..),
     Syntax (..),
@@ -174,6 +173,7 @@ placeholderSpaces t = case t.node of
     ExprSyntax e -> placeholders e
     TySyntax s -> placeholders s
     DeclsSyntax ds -> placeholders ds
+    AltSyntax m -> placeholders m
   _ -> []
 
 placeholders :: forall a. (Data a) => a -> [(Int, OccName)]
@@ -208,6 +208,8 @@ nodeKind t = case t.node of
   ConsChain {} -> "ConsChain"
   Node _ _ -> "Node"
   Spreading _ -> "Spreading"
+  Unchecked _ -> "Unchecked"
+  Loop _ -> "Loop"
   Code _ -> "Code"
 
 -- | All body tests.
@@ -222,6 +224,7 @@ bodyTests tc =
     ++ noVariableTests tc
     ++ spreadTests tc
     ++ spreadWriterTests tc
+    ++ loopTests tc
     ++ clauseFormTests tc
 
 -- Builders
@@ -528,6 +531,15 @@ problem d = case d of
     InStructure -> "InStructure"
     MarkedField f -> "MarkedField " ++ form f
     InExpand f -> "InExpand " ++ form f
+  MalformedEach p -> case p.problem of
+    EachNotInFront -> "EachNotInFront"
+    LoopLineNotSignature -> "LoopLineNotSignature"
+    EachNotOutermost -> "EachNotOutermost"
+    BadLoopQualifier -> "BadLoopQualifier"
+    FallibleGenerator _ -> "FallibleGenerator"
+    GuardedRepetition -> "GuardedRepetition"
+    EachPatternNotOne -> "EachPatternNotOne"
+    NoQualifier -> "NoQualifier"
   ReservedName p | LoopWordMisused _ u <- p.use -> case u of
     LoopBound -> "LoopBound"
     LoopAsName -> "LoopAsName"
@@ -700,6 +712,111 @@ spreadTests tc =
     fam = with ["TypeFamilies"]
     gadt = with ["GADTs"]
 
+-- Loops
+
+loopTests :: Toolchain -> [Test]
+loopTests tc =
+  [ -- The comprehension, where a part goes.
+    printsAs tc [vGs] (ex "each [x | x <- gs]") "each [x | x <- gs]" "Unchecked",
+    printsAs tc [vGs] (ex "(each [x | x <- gs])") "each [x | x <- gs]" "Unchecked",
+    printsAs
+      tc
+      [vGs]
+      (with ["MonadComprehensions"] (ex "each [x | x <- gs]"))
+      "each [x | x <- gs]"
+      "Unchecked",
+    printsAs tc [vGs, vY] (ex "each [x | x <- gs] y") "each [x | x <- gs] <y>" "App",
+    printsAs tc [vGs] (ex "1 : each [x | x <- gs]") "1 : each [x | x <- gs]" "ConsChain",
+    printsAs
+      tc
+      [vGs]
+      (ex "f (spread (each [x | x <- gs]))")
+      "f (spread each [x | x <- gs])"
+      "App",
+    -- Sites in code.
+    sites tc [vGs] (ex "\\y -> each [x | x <- gs]") [(ExprSite, "each [x | x <- gs]")],
+    sites
+      tc
+      [vCs]
+      (decls ["each f C | C <- cs = 1"])
+      [(LoopSite EquationForm, "each {f C = 1 | C <- cs}")],
+    sites
+      tc
+      [vCs]
+      (decls ["each f C | C <- cs = 1", "each g C | C <- cs = 2"])
+      [ (LoopSite EquationForm, "each {f C = 1 | C <- cs}"),
+        (LoopSite EquationForm, "each {g C = 2 | C <- cs}")
+      ],
+    sites
+      tc
+      [vCs]
+      (ex "let each f C | C <- cs = 1 in f")
+      [(LoopSite EquationForm, "each {f C = 1 | C <- cs}")],
+    sites
+      tc
+      [vCs]
+      (lambdaCase (ex "\\case Each C | C <- cs -> 1"))
+      [(LoopSite AlternativeForm, "each {C -> 1 | C <- cs}")],
+    sites
+      tc
+      [vCs]
+      (lambdaCase (ex "\\case Each C a | C <- cs -> a"))
+      [(LoopSite AlternativeForm, "each {C a -> a | C <- cs}")],
+    sites
+      tc
+      [vFs]
+      (decls ["each [f :: Int | f <- fs]"])
+      [(LoopSite SignatureForm, "each {f :: Int | f <- fs}")],
+    -- The form: the first problem.
+    rejects tc [vGs] (ex "each gs") ["EachNotInFront"],
+    rejects tc [vGs, vY] (ex "each gs y") ["EachNotInFront"],
+    rejects tc [vGs] (ex "\\y -> each gs") ["EachNotInFront"],
+    rejects tc [] (decls ["each = 1"]) ["EachNotInFront"],
+    rejects tc [vCs] (decls ["each _ x | C <- cs = x"]) ["EachNotInFront"],
+    rejects tc [vCs] (decls ["x `each` y | C <- cs = x"]) ["EachNotInFront"],
+    rejects tc [vCs] (decls ["each f C | C <- cs = 1 | True = 2"]) ["GuardedRepetition"],
+    rejects tc [] (lambdaCase (ex "\\case Each x y | x > 0 -> 1")) ["EachPatternNotOne"],
+    rejects tc [] (lambdaCase (ex "\\case Each x y -> 1")) ["EachPatternNotOne"],
+    rejects tc [vGs] (ex "each [x | x <- gs, x > 0, Each y <- gs]") ["BadLoopQualifier"],
+    rejects tc [] (decls ["each f x = x"]) ["NoQualifier"],
+    rejects tc [vFs] (decls ["each [f | f <- fs]"]) ["LoopLineNotSignature"],
+    rejects tc [vGs] (ex "each [spread x | x <- gs]") ["InOtherForm"],
+    -- The patterns of the qualifiers: every problem, in order.
+    rejects
+      tc
+      [vGs]
+      (ex "each [x | Each x <- gs, each <- gs]")
+      ["EachNotOutermost", "LoopAsName"],
+    rejects tc [vGs] (ex "each [x | x <- gs, let Each y = x]") ["EachNotOutermost"],
+    -- Each anywhere else.
+    rejects tc [] (ex "\\(Each x) -> x") ["EachNotOutermost"],
+    rejects
+      tc
+      [vCs]
+      (lambdaCase (ex "\\case Each a : as | C <- cs -> 1"))
+      ["EachNotOutermost"],
+    rejects
+      tc
+      []
+      (lambdaCase (ex "\\cases (Each x) y | x <- y -> 1"))
+      ["EachNotOutermost"],
+    -- A marker between bindings counts no node, and is not in the text.
+    bodyTest "a marker counts no node" $ do
+      apart <- body tc [] (ex "let { f 1 = 1; f :: Int -> Int; f _ = 2 } in f")
+      together <- body tc [] (ex "let { f :: Int -> Int; f 1 = 1; f _ = 2 } in f")
+      pure $ do
+        a <- apart
+        b <- together
+        expect (size a == size b) ("got " ++ show (size a, size b))
+        expect (not ("Apart" `isInfixOf` shown a)) ("got " ++ shown a),
+    -- Not in clause mode: ordinary names.
+    bodyTest "outside a clause, each is a name" $ do
+      r <- term tc (Snippet.ex "each [x | x <- xs]")
+      pure (r >>= \t -> expect (nodeKind t == "App") ("got " ++ nodeKind t))
+  ]
+  where
+    lambdaCase = with ["LambdaCase"]
+
 -- | A body whose spread sites get the elements given, written.
 spreadWrites :: Toolchain -> Vars -> Source -> [Term] -> String -> Test
 spreadWrites tc vs s es want =
@@ -822,21 +939,7 @@ spreadWriterTests tc =
     posT c ts = plainT (Node (posConTag noSrcSpan) [nameT c, plainT (List ts)])
     recT c fs = plainT (Node (recConTag noSrcSpan) [nameT c, plainT (List fs)])
 
--- Which clauses are read, and the forms of fields
-
--- | Whether the clause of a module is read.
-readableAs :: Toolchain -> String -> Bool -> Test
-readableAs tc line want = bodyTest ("readable: " ++ line) $ do
-  parsed <- parseModuleText tc baseExtensions ("module Test where\n" ++ line ++ "\n")
-  pure $ case parsed of
-    Nothing -> Left "does not parse"
-    Just m -> case equations m of
-      eq : _ -> expect (readable eq == want) ("got " ++ show (readable eq))
-      [] -> Left "no clause"
-  where
-    equations :: HsModule GhcPs -> [Equation]
-    equations m =
-      [eq | d <- m.hsmodDecls, Just [lm] <- [clauseBlock d], Just eq <- [equationOf lm]]
+-- The forms of fields
 
 -- | The forms of the fields of the first constructor of a declaration.
 fieldForms :: Toolchain -> [String] -> String -> [String] -> Test
@@ -856,11 +959,7 @@ fieldForms tc flags decl want = bodyTest ("field forms: " ++ decl) $ do
 
 clauseFormTests :: Toolchain -> [Test]
 clauseFormTests tc =
-  [ readableAs tc "macro m xs = [spread xs]" True,
-    readableAs tc "macro m xs = f xs where p = Spread" True,
-    readableAs tc "macro m xs = each [x | x <- xs]" False,
-    readableAs tc "macro m xs = xs where p = Each" False,
-    fieldForms
+  [ fieldForms
       tc
       []
       "data T = T Int !Int ~Int {-# UNPACK #-} !Int {-# NOUNPACK #-} Int"

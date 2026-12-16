@@ -84,7 +84,12 @@ import Macrame.Internal.Expand
     normalise,
   )
 import Macrame.Internal.Heads (MacroHeads (..))
-import Macrame.Internal.Names (ClauseNames (..), readClauseNames)
+import Macrame.Internal.Names
+  ( ClauseNames (..),
+    emptyScope,
+    readClauseNames,
+    scopeVariables,
+  )
 import Macrame.Internal.Options (defaultOptions)
 import Macrame.Internal.Pattern
   ( Head (..),
@@ -220,7 +225,16 @@ sorts =
     ("spreadUse", macroOf [listOf expr] expr),
     ("spreadTy", macroOf [listOf tyS] tyS),
     ("sumD", MacroSort {parameters = [conS, listOf constrS], result = ReturnsDecls}),
-    ("recD", MacroSort {parameters = [conS, listOf field], result = ReturnsDecls})
+    ("recD", MacroSort {parameters = [conS, listOf field], result = ReturnsDecls}),
+    ("copies", macroOf [listOf expr] expr),
+    ("flat", macroOf [listOf (listOf expr)] expr),
+    ("inner", macroOf [listOf (listOf expr)] expr),
+    ("metaL", macroOf [listOf expr] expr),
+    ("perLet", MacroSort {parameters = [listOf varS], result = ReturnsDecls}),
+    ("prefixL", macroOf [listOf varS] expr),
+    ("altL", macroOf [listOf conS] expr),
+    ("letL", macroOf [listOf conS] expr),
+    ("sigL", MacroSort {parameters = [listOf varS], result = ReturnsDecls})
   ]
 
 exprToExpr :: MacroSort
@@ -303,8 +317,10 @@ checkEnv ds cn =
     { lookups,
       macro = macroLookup,
       typeName = localTypes ds,
-      variables = cn.variables,
-      placeholders = cn.placeholders,
+      scope = cn.scope,
+      here = testModule,
+      fallible = \_ -> pure False,
+      unused = \_ -> pure (),
       shown = \_ d -> Shown d
     }
 
@@ -340,7 +356,7 @@ macroBody decls d = do
     body srt eq h = do
       cn <-
         either (Left . ("names: " ++) . messages) Right (readClauseNames h.variables eq)
-      let vars = cn.variables
+      let vars = scopeVariables cn.scope
           tags = lookups.tag
       t <- got $ case eq.body of
         ExprBody e -> readBodyExpr tags testModule vars e
@@ -381,8 +397,10 @@ checked ds e = do
         { lookups,
           macro = macroLookup,
           typeName = localTypes ds,
-          variables = mempty,
-          placeholders = mempty,
+          scope = emptyScope,
+          here = testModule,
+          fallible = \_ -> pure False,
+          unused = \_ -> pure (),
           shown = \_ d -> Shown d
         }
     useLines =
@@ -548,6 +566,59 @@ failureQuoting m q at fs =
 
 -- Tests
 
+-- | The roles the walk gives in loops: the variables of generator
+-- patterns and the placeholders of lets are LoopBinds, the names of a
+-- signature loop and of an equation loop are Defines at the top, and
+-- each, Each and an uppercase loop variable give no event.
+loopRoles :: Toolchain -> Test
+loopRoles tc = expandTest "roles in loops" $ do
+  let text =
+        unlines
+          [ "module Test where",
+            "macro m cs vs = [d|",
+            "    each [ g :: Int | v <- vs, let g = v ]",
+            "    each f C x | C <- cs, let n = show C = x",
+            "  |]",
+            "macro k cs = \\case Each C | C <- cs -> 1"
+          ]
+  let extensions = baseExtensions ++ ["TemplateHaskellQuotes", "LambdaCase"]
+  parsed <- parseModuleText tc extensions text
+  pure $ case parsed of
+    Nothing -> Left "does not parse"
+    Just m ->
+      let roles =
+            [ role r ++ " " ++ occNameString (rdrNameOcc (unLoc n))
+            | Event {what = NameEvent r n} <- walk m
+            ]
+          want =
+            [ "binds cs",
+              "binds vs",
+              "defines g",
+              "type Int",
+              "loop v",
+              "expr vs",
+              "loop g",
+              "expr v",
+              "defines f",
+              "binds x",
+              "expr cs",
+              "loop n",
+              "expr show",
+              "expr C",
+              "expr x",
+              "binds cs",
+              "expr cs"
+            ]
+       in expect (roles == want) ("got " ++ show roles)
+  where
+    role r = case r of
+      Defines -> "defines"
+      Binds -> "binds"
+      LoopBinds -> "loop"
+      ExprOccurrence -> "expr"
+      TypeOccurrence -> "type"
+      _ -> "other"
+
 -- | The walk gives Defines to the names of type-level declarations, but
 -- not to the family of an instance, nor to the names in a pattern
 -- synonym signature or a standalone kind signature.
@@ -599,8 +670,9 @@ expandTests tc =
     ++ limitTests tc
     ++ descOfTests tc
     ++ spreadTests tc
+    ++ loopTests tc
     ++ normaliseTests
-    ++ [typeLevelBinders tc]
+    ++ [typeLevelBinders tc, loopRoles tc]
 
 -- Macros used by several tests.
 swapM, allOfM, doubleM, addTwiceM, applyToM, totalM, nilEM :: [String]
@@ -971,6 +1043,73 @@ spreadTests tc =
     recAt = "Test.recD, used at Test.hs:3:1"
     notAName n =
       "'" ++ n ++ "' is a binder or part of a name expression, so it cannot be qualified"
+
+loopTests :: Toolchain -> [Test]
+loopTests tc =
+  [ gives
+      tc
+      "copies in order"
+      (copiesM ++ ["x = expand copies [1, 2, 3]"])
+      "[1 * 2, 2 * 2, 3 * 2]",
+    gives tc "an empty list" (copiesM ++ ["x = expand copies []"]) "[]",
+    gives tc "a later generator" (flatM ++ ["x = expand flat [[1], [2, 3]]"]) "[1, 2, 3]",
+    gives
+      tc
+      "a loop in each copy"
+      (innerM ++ ["x = expand inner [[1], []]"])
+      "[[1 + 1], []]",
+    givesTerm
+      tc
+      "the metadata of the list is dropped"
+      (metaM ++ ["x = expand metaL [1, 2]"])
+      "[1, 2]",
+    givesDecls
+      tc
+      "a let per element, with a where placeholder and an earlier let"
+      (perLetM ++ ["expand perLet [a, b]"])
+      ["getAOne = 1", "getBOne = 1"],
+    gives
+      tc
+      "an alternative per element"
+      (altM ++ ["x = expand altL [A, B]"])
+      "\\case A -> 1 B -> 1",
+    gives
+      tc
+      "equations in a let, joined with a fixed one"
+      (letM ++ ["x = expand letL [A, B]"])
+      "let f A = 1 f B = 1 f _ = 0 in f",
+    givesDecls
+      tc
+      "signatures and equations"
+      (sigM ++ ["expand sigL [a, b]"])
+      ["a :: Int", "b :: Int", "a = 1", "b = 1"],
+    gives
+      tc
+      "an error of a let, with its chain"
+      (prefixM ++ ["x = expand prefixL [getA, setB]"])
+      ( failureQuoting
+          "The name 'setB' does not start with \"get\""
+          "dropPrefix \"get\" v"
+          "Test.hs:2:53"
+          ["Test.prefixL, used at Test.hs:3:5"]
+      )
+  ]
+  where
+    copiesM = ["macro copies xs = each [x * 2 | x <- xs]"]
+    flatM = ["macro flat xss = each [x | xs <- xss, x <- xs]"]
+    innerM = ["macro inner xss = each [each [x + 1 | x <- xs] | xs <- xss]"]
+    metaM = ["macro metaL xs = each [x | x <- xs :@ Opt]", "data Meta = Opt"]
+    perLetM =
+      [ "macro perLet vs = [d|",
+        "    each n | v <- vs, let m = base ++ capitalize v, let n = m ++ \"One\" = 1",
+        "  |]",
+        "  where base = \"get\""
+      ]
+    altM = ["macro altL cs = \\case Each C | C <- cs -> 1"]
+    letM = ["macro letL cs = let { each f C | C <- cs = 1; f _ = 0 } in f"]
+    sigM = ["macro sigL vs = [d| each [v :: Int | v <- vs]; each v | v <- vs = 1 |]"]
+    prefixM =
+      ["macro prefixL vs = each [n | v <- vs, let n = show (dropPrefix \"get\" v)]"]
 
 lineTests :: Toolchain -> [Test]
 lineTests tc =

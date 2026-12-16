@@ -9,6 +9,7 @@ module Macrame.Internal.Report
     termFound,
     foundLine,
     sortsOr,
+    anyList,
 
     -- * Reporting
     wanted,
@@ -282,9 +283,14 @@ message d = case d of
         (q b.name <+> text "is bound twice")
         (positionLines [(b.first, text firstLine), (b.second, text secondLine)])
       where
-        (firstLine, secondLine) = case b.binders of
-          TwoBindings -> ("first binding", "second binding")
-          HeadVariableAndBinding -> ("head variable", "name binding")
+        (firstLine, secondLine) = case (b.binders.first, b.binders.second) of
+          (Placeholder, Placeholder) -> ("first binding", "second binding")
+          (LoopVariable, LoopVariable) -> ("first binding", "second binding")
+          (x, y) -> (binderLine x, binderLine y)
+        binderLine k = case k of
+          HeadVariable -> "head variable"
+          Placeholder -> "name binding"
+          LoopVariable -> "loop variable"
     UppercaseString u ->
       line (text "The string placeholder" <+> q u.name <+> text "must be lowercase")
     ShowNotAtTop _ -> line (text "'show' can only stand at the top of a name binding")
@@ -307,6 +313,11 @@ message d = case d of
       text
         "A repeated equation or alternative cannot have several guarded \
         \right-hand sides"
+    EachPatternNotOne ->
+      text
+        "'Each' must be followed by one pattern, as in 'Each (a : as)' or \
+        \'Each Con a b'"
+    NoQualifier -> text "A loop must have at least one qualifier"
   MalformedSpread p -> line $ case p.problem of
     Misplaced LowerSpread ->
       text
@@ -762,6 +773,10 @@ foundLine t k = quoted t <> comma <+> k
 -- | Sorts for an @expected:@ line: @Expr, Var, Con or Str@.
 sortsOr :: [Sort] -> Shown
 sortsOr = Shown . listOr . map pprSort
+
+-- | The @expected:@ line for the list of a generator.
+anyList :: Shown
+anyList = Shown (text "a list of any sort")
 
 -- | What a term of the wrong sort is, after its text.
 termKind :: TermKind -> SDoc

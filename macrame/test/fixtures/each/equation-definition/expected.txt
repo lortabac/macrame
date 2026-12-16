@@ -1,0 +1,4 @@
+EquationDefinition.hs:14:1: error:
+    [Macrame] 'Prelude.id' is a binder or part of a name expression, so it cannot be qualified
+        f  (EquationDefinition.hs:11:10)
+      in the expansion of EquationDefinition.zeros, used at EquationDefinition.hs:14:1

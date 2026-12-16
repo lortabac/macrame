@@ -1,0 +1,14 @@
+==================== Macrame: expansion of SpreadOperand ====================
+
+module SpreadOperand where
+import Macrame
+inCode :: Macro ([Expr] -> Expr)
+inCode = Macro
+atSort :: Macro ([Expr] -> [Expr])
+atSort = Macro
+count :: Macro ([Expr] -> Expr)
+count = Macro
+a :: [Int]
+a = [0, 1 * 2, 2 * 2, 9]
+b :: Int
+b = (1 + (1 + (1 + (0 :: Int))))

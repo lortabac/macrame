@@ -39,7 +39,6 @@ module Macrame.Internal.Pattern
   )
 where
 
-import Data.Foldable (toList)
 import Data.Functor.Compose (Compose (..))
 import Data.List (find)
 import Data.List.NonEmpty (NonEmpty (..))
@@ -62,25 +61,10 @@ import GHC.Parser.Annotation (LocatedN, getLocA)
 import GHC.Types.Basic (Boxity (..))
 import GHC.Types.Name (Name)
 import GHC.Types.Name.Occurrence (isTvOcc, occNameFS, occNameString)
-import GHC.Types.Name.Reader (RdrName (..), rdrNameOcc)
+import GHC.Types.Name.Reader (RdrName (..))
 import GHC.Types.SrcLoc (GenLocated (..), SrcSpan, combineSrcSpans, unLoc)
 import GHC.Unit.Module (Module)
 import GHC.Utils.Lexeme (isLexCon, isLexConId)
-import GHC.Utils.Outputable
-  ( SDoc,
-    brackets,
-    char,
-    comma,
-    empty,
-    ftext,
-    hsep,
-    parens,
-    pprPrefixOcc,
-    punctuate,
-    text,
-    (<+>),
-    (<>),
-  )
 import Macrame.Internal.Clause (loopWordOf)
 import Macrame.Internal.Compat (ConArgs (..), conPatArgs)
 import Macrame.Internal.Diagnostic
@@ -114,13 +98,18 @@ import Macrame.Internal.Signature (Verdict (..))
 import Macrame.Internal.Sort (Leaf (..), ShapeDecl (..), Sort, Tag (..), pprSort)
 import Macrame.Internal.Sort qualified as Sort
 import Macrame.Internal.Term
-  ( Identifier (..),
+  ( Annotation (..),
+    Form (..),
+    Identifier (..),
     Literal (..),
     LiteralValue (..),
+    Pattern (..),
+    PiecePattern (..),
     TagRef (..),
-    isNegative,
+    Variable (..),
+    pprPattern,
+    spelling,
   )
-import Prelude hiding ((<>))
 
 {- Note [Reading heads]
 
@@ -159,50 +148,6 @@ sort, and matching tests that both terms are the same.
 -}
 
 -- * Patterns
-
--- | A pattern of a head, read against the sort of its place. 'at' is
--- the span as written, parentheses included.
-data Pattern = Pattern {at :: SrcSpan, sort :: Sort, form :: Form}
-
--- | The forms of a pattern.
-data Form
-  = -- | @_@.
-    Wild
-  | -- | @x@, or an uppercase @T@ at @Con@.
-    Var Variable
-  | -- | @x\@p@.
-    As Variable Pattern
-  | -- | @p :\@ q1 :\@ ... :\@ qn@, pieces in source order.
-    Tagged Pattern (NonEmpty PiecePattern)
-  | -- | @[p1, ..., pn]@ or @[]@.
-    ListOf [Pattern]
-  | -- | @p : ps@; @ps@ has the sort of the list.
-    Cons Pattern Pattern
-  | -- | @(p1, p2, ...)@, two or more parts.
-    TupleOf Pattern Pattern [Pattern]
-  | -- | @()@.
-    UnitOf
-  | -- | @(p :: t)@.
-    AnnotatedBy Pattern Annotation
-  | -- | At a shape: one of its tags, its fields read against their sorts.
-    NodeOf TagRef [Pattern]
-  | -- | A test at @Str@, @Expr@ or @Ty@.
-    LitOf Literal
-  | -- | A test at @Expr@ or @Ty@: @C p1 .. pn@, the name as written.
-    ConOf Identifier [Pattern]
-
--- | The right side of @::@ in a pattern.
-data Annotation = TypeVar Variable | TypeWild
-
--- | A piece of metadata in a pattern: @Key k@.
-data PiecePattern = PiecePattern {tag :: TagRef, fields :: [Pattern]}
-
--- | A variable of a head, with the sort of its place.
-data Variable = Variable {name :: LocatedN RdrName, sort :: Sort}
-
--- | How a variable is written: @T@ and @t@ are two variables.
-spelling :: Variable -> LexicalFastString
-spelling v = LexicalFastString (occNameFS (rdrNameOcc (unLoc v.name)))
 
 -- | A head, read.
 data Head = Head
@@ -281,49 +226,6 @@ variablesOf p = case p.form of
     annotated a = case a of
       TypeVar v -> [v]
       TypeWild -> []
-
--- * Printing
-
--- | A pattern, for tests and debugging.
-pprPattern :: Pattern -> SDoc
-pprPattern p = case p.form of
-  Wild -> char '_'
-  Var v -> pprPrefixOcc (unLoc v.name)
-  As v x -> pprPrefixOcc (unLoc v.name) <> char '@' <> operand x
-  Tagged x qs -> hsep (operand x : concatMap (\q -> [text ":@", piece q]) (toList qs))
-  ListOf xs -> brackets (commas xs)
-  Cons x xs -> operand x <+> char ':' <+> pprPattern xs
-  TupleOf a b cs -> parens (commas (a : b : cs))
-  UnitOf -> text "()"
-  AnnotatedBy x a -> parens (pprPattern x <+> text "::" <+> annotation' a)
-  NodeOf tg xs -> hsep (pprPrefixOcc (unLoc tg.written) : map operand xs)
-  LitOf l -> (if isNegative l then char '-' else empty) <> ftext l.written
-  ConOf c xs -> hsep (pprPrefixOcc c.name : map operand xs)
-  where
-    commas xs = hsep (punctuate comma (map pprPattern xs))
-    piece q = hsep (pprPrefixOcc (unLoc q.tag.written) : map operand q.fields)
-    annotation' a = case a of
-      TypeVar v -> pprPrefixOcc (unLoc v.name)
-      TypeWild -> char '_'
-
--- | A pattern where a part goes: in parentheses unless atomic.
-operand :: Pattern -> SDoc
-operand p
-  | atomic = pprPattern p
-  | otherwise = parens (pprPattern p)
-  where
-    atomic = case p.form of
-      Wild -> True
-      Var _ -> True
-      As _ _ -> True
-      ListOf _ -> True
-      TupleOf {} -> True
-      UnitOf -> True
-      AnnotatedBy _ _ -> True
-      LitOf l -> not (isNegative l)
-      NodeOf _ [] -> True
-      ConOf _ [] -> True
-      _ -> False
 
 -- * Internal
 

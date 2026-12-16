@@ -1551,7 +1551,8 @@ the forms of this section, string bindings included. They can use the
 loop variables and the placeholders in scope, those of the `where`
 part and of earlier `let` qualifiers, take one value per element, and are in scope in the
 qualifiers that follow and in the repeated code. A binding that does
-not depend on a loop belongs in the `where` part of the clause.
+not depend on a loop belongs in the `where` part of the clause. A loop
+whose qualifiers are all `let`s runs once.
 
 A loop variable, or a placeholder bound in a loop, cannot have the name
 of a head variable, of a placeholder of the `where` part, or of a loop
@@ -1591,7 +1592,11 @@ a generator cannot fail (`MalformedEach`).
   written without it: `Each Con a b`, `Each w@(Con a)`,
   `Each (a : as)`. `Each` must be the outermost word of the pattern:
   `Each a : as`, which Haskell reads as `(Each a) : as`, is rejected
-  (`MalformedEach`).
+  (`MalformedEach`). What follows `Each` must be one pattern: a
+  constructor applied to its arguments, or any other pattern in
+  parentheses; `Each a b` is rejected (`MalformedEach`). There is no
+  alternative form for `\cases`; an `Each` pattern there is rejected
+  like any other (`MalformedEach`).
 - *Signature.* `each [ f :: ty | … ]`, written as a line of its own at
   the top level of a declaration body, produces one signature
   `f :: ty` per element. The signatures take the place of the line, in
@@ -1660,10 +1665,10 @@ sort:
   or an `each [ … ]`. Here the position gives the sort that a list
   written out or a comprehension is read against. A comprehension can
   be the operand only where the `spread` stands in an expression: the
-  first three rows of the table and, in an expression macro, the last.
-  The other rows are type syntax, where it does not parse; there a
-  computed list comes from an `expand`. An `expand` is
-  expanded first. A term of another sort is `SortMismatch`. Metadata
+  first three rows of the table and, where the list is written in an
+  expression, the last. The other rows are type syntax, where it does
+  not parse; there a computed list comes from an `expand`. An `expand`
+  is expanded first. A term of another sort is `SortMismatch`. Metadata
   on the list is ignored. Metadata on an element, or inside it, is
   treated as everywhere else (section 6).
 - This is the only way a list reaches code. A variable of sort
@@ -2976,7 +2981,7 @@ Definitions. These are reported when the defining module is compiled:
 | `MissingMacroSignature` | A macro without a signature in its module. |
 | `MalformedSignature` | A type in a signature that is neither a sort nor a `data` or `newtype` declaration: a class, a type family, a `forall`, a context, a function arrow anywhere but at the top of a `Macro (…)` (section 3); or a signature that is not a `Macro …`. A data type that cannot be a shape is `MalformedShape`. |
 | `MalformedNameBinding` | A `where` item, or a `let` qualifier of a loop, that is not `Placeholder = NameExpr`; a cyclic binding; a placeholder or a loop variable with the name of a head variable, or of another placeholder or loop variable in scope; a string placeholder that is uppercase. |
-| `MalformedEach` | An `each` that is not in front of a comprehension or a prefix equation; a comprehension that stands as a line of a declaration body and whose element is not a signature `name :: Type`; an `Each` that is not the outermost word of a case alternative's pattern; a qualifier of a loop that is neither a generator nor a `let` of name bindings; a generator whose pattern can fail on an element of its list (section 7); a repeated equation or alternative with several guarded right-hand sides. |
+| `MalformedEach` | An `each` that is not in front of a comprehension or a prefix equation; a comprehension that stands as a line of a declaration body and whose element is not a signature `name :: Type`; an `Each` that is not the outermost word of a case alternative's pattern; an `Each` followed by several patterns whose first is not a constructor; a qualifier of a loop that is neither a generator nor a `let` of name bindings; an equation or alternative loop with no qualifier; a generator whose pattern can fail on an element of its list (section 7); a repeated equation or alternative with several guarded right-hand sides. |
 | `MalformedSpread` | A `spread` or `Spread` in a position that section 7 does not list, as a direct argument of an `expand`, or with a strictness mark or an `UNPACK` or `NOUNPACK` pragma on its field. |
 
 Definitions and uses. These are reported where the term is written: in

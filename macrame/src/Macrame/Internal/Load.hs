@@ -65,7 +65,6 @@ import Macrame.Internal.Clause
     Equation (..),
     clauseBlock,
     equationOf,
-    readable,
     snippet,
   )
 import Macrame.Internal.Compat
@@ -83,7 +82,12 @@ import Macrame.Internal.Diagnostic
     UnknownReason (NoTable),
   )
 import Macrame.Internal.Expand (Clause (..), Clauses (..), Table, bindingSpans)
-import Macrame.Internal.Names (ClauseNames (..), NameBindings, readClauseNames)
+import Macrame.Internal.Names
+  ( ClauseNames (..),
+    NameBindings,
+    readClauseNames,
+    scopeVariables,
+  )
 import Macrame.Internal.NoCode
   ( Generation,
     Kept (..),
@@ -406,8 +410,7 @@ load cx ref ms = go Set.empty none
 -- | What became of one macro to load or read.
 data ReadResult
   = Usable Loaded
-  | -- | Not expanded yet: unknown to its table, or one with a clause
-    -- that is not read.
+  | -- | Not expanded yet: unknown to its table.
     Skipped
   | Problems [Diagnostic]
 
@@ -474,25 +477,23 @@ readMacro cx ref ms n extensions sm sort =
   case traverse (parseClause dflags) sm.clauses of
     -- It parsed in its own module, with these extensions.
     Left problem -> pure (bug (text problem))
-    Right parsed
-      | not (all (readable . (.equation)) parsed) -> pure Skipped
-      | otherwise -> do
-          steps <- traverse (readClause cx ref e sort) parsed
-          let bad = concat [ds | Bad ds <- toList steps]
-              held = [() | Held _ <- toList steps]
-          pure $ case traverse done (NonEmpty.zip steps parsed) of
-            Just cs ->
-              Usable
-                Loaded
-                  { clauses = Clauses {macro = toGlobal e, clauses = cs},
-                    binders =
-                      bindingSpans (concatMap (clauseEvents . (.match)) parsed)
-                  }
-            Nothing
-              | null held, all missingTable bad -> Problems (map atUse bad)
-              -- It read in its own module, against the same tables.
-              | otherwise ->
-                  bug (vcat (text "a clause does not read again" : map message bad))
+    Right parsed -> do
+      steps <- traverse (readClause cx ref e sort) parsed
+      let bad = concat [ds | Bad ds <- toList steps]
+          held = [() | Held _ <- toList steps]
+      pure $ case traverse done (NonEmpty.zip steps parsed) of
+        Just cs ->
+          Usable
+            Loaded
+              { clauses = Clauses {macro = toGlobal e, clauses = cs},
+                binders =
+                  bindingSpans (concatMap (clauseEvents . (.match)) parsed)
+              }
+        Nothing
+          | null held, all missingTable bad -> Problems (map atUse bad)
+          -- It read in its own module, against the same tables.
+          | otherwise ->
+              bug (vcat (text "a clause does not read again" : map message bad))
   where
     e = n.entity
     dflags = withExtensions extensions ms.ms_hspp_opts
@@ -548,7 +549,7 @@ readClause cx ref e sort p = do
     Readable h -> case readClauseNames h.variables p.equation of
       Left ds -> pure (Bad (toList ds))
       Right cn -> do
-        let vars = cn.variables
+        let vars = scopeVariables cn.scope
         got <- case p.equation.body of
           ExprBody x -> readBodyExpr lookups.tag e.home vars x
           TyBody _ t -> readBodyType lookups.tag e.home vars t
@@ -562,8 +563,12 @@ readClause cx ref e sort p = do
                       macro = storedMacro cx ref res,
                       -- See Note [Loading macros].
                       typeName = \_ -> pure TypeDeferred,
-                      variables = vars,
-                      placeholders = cn.placeholders,
+                      scope = cn.scope,
+                      here = e.home,
+                      -- Checked in its own module.
+                      fallible = \_ -> pure False,
+                      -- Reported in its own module.
+                      unused = \_ -> pure (),
                       shown = shownIn
                     }
             v <- checkBody env (writing p.equation.body) (mkRdrUnqual e.occ) sort.result t

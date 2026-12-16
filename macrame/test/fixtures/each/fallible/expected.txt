@@ -1,0 +1,17 @@
+Fallible.hs:12:32: error:
+    [Macrame] The generator pattern 'x :@ Note' can fail on an element of its list
+
+Fallible.hs:15:28: error:
+    [Macrame] The generator pattern '0' can fail on an element of its list
+
+Fallible.hs:18:32: error:
+    [Macrame] The generator pattern '(x, x)' can fail on an element of its list
+
+Fallible.hs:21:38: error:
+    [Macrame] The generator pattern '[a, b]' can fail on an element of its list
+
+Fallible.hs:24:29: error:
+    [Macrame] The generator pattern 'p : _' can fail on an element of its list
+
+Fallible.hs:27:30: error:
+    [Macrame] The generator pattern 'Round r' can fail on an element of its list

@@ -1,0 +1,5 @@
+NoQualifier.hs:12:5: error:
+    [Macrame] A loop must have at least one qualifier
+
+NoQualifier.hs:17:3: error:
+    [Macrame] A loop must have at least one qualifier

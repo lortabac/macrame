@@ -1,0 +1,44 @@
+==================== Macrame: expansion of LambdaCase ====================
+
+module LambdaCase where
+import Macrame
+data Shape = Dot | Box Int Int | Line Int Int
+names :: Macro ([Con] -> Expr)
+names = Macro
+areas :: Macro ([Con] -> Expr)
+areas = Macro
+rests :: Macro ([Con] -> Expr)
+rests = Macro
+doubled :: Macro ([Con] -> Expr)
+doubled = Macro
+shapeName :: Shape -> String
+shapeName
+  = (\case
+       Dot {} -> "Dot"
+       Box {} -> "Box"
+       _ -> "other")
+area :: Shape -> Int
+area
+  = (\ s
+       -> case s of
+            Box w h -> w * h
+            Line w h -> w * h
+            Dot -> 0)
+afterFirst :: [Shape] -> [Shape]
+afterFirst
+  = (\case
+       (Dot {} : rest) -> rest
+       (Box {} : rest) -> rest
+       _ -> [])
+two :: Shape -> Int
+two
+  = (\case
+       Dot {}
+         -> twice
+         where
+             twice = 2 :: Int
+       Line {}
+         -> twice
+         where
+             twice = 2 :: Int
+       _ -> 0)

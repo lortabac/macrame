@@ -1,0 +1,5 @@
+Unused.hs:8:32: warning: [-Wunused-matches]
+    [Macrame] The loop variable 'x' is not used in its clause
+
+Unused.hs:11:48: warning: [-Wunused-matches]
+    [Macrame] The placeholder 'p' is not used in its clause

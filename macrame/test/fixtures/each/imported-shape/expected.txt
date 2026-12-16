@@ -1,0 +1,18 @@
+==================== Macrame: expansion of Lib ====================
+
+module Lib (
+        Item(..), items
+    ) where
+import Macrame
+data Item = Item Con Expr
+items :: Macro [Item]
+items = Macro
+==================== Macrame: expansion of App ====================
+
+module App where
+import Lib ( Item(..), items )
+import Macrame
+values :: Macro Expr
+values = Macro
+pairs :: [(String, Int)]
+pairs = [("One", 1), ("Two", 2)]
