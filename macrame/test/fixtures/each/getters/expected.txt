@@ -13,5 +13,5 @@ user = Macro
 data User = User {userName :: String, userAge :: Maybe Int}
 getUserName :: User -> String
 getUserAge :: User -> (Maybe Int)
-getUserName r = userName r
-getUserAge r = userAge r
+getUserName _r%1 = userName _r%1
+getUserAge _r%1 = userAge _r%1

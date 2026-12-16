@@ -1,0 +1,12 @@
+==================== Macrame: expansion of DoBinder ====================
+
+module DoBinder where
+import Macrame
+twiceIO :: Macro (Expr -> Expr)
+twiceIO = Macro
+run :: [Int] -> IO [Int]
+run r
+  = (do _r%1 <- (pure r)
+        _r'%2 <- (pure r)
+        let _both%3 = _r%1 ++ _r'%2
+        pure _both%3)

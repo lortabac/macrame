@@ -36,10 +36,16 @@ import GHC.Hs (ExprLStmt, GhcPs, LHsExpr, StmtLR (..))
 import GHC.Parser.Annotation (LocatedN, getLocA, noAnnSrcSpan)
 import GHC.Types.Name.Occurrence (OccName, mkTyVarOccFS, occNameFS, occNameString)
 import GHC.Types.Name.Reader (RdrName, mkRdrUnqual, rdrNameOcc)
-import GHC.Types.SrcLoc (GenLocated (..), SrcSpan, leftmost_smallest, unLoc)
+import GHC.Types.SrcLoc
+  ( GenLocated (..),
+    RealSrcSpan,
+    SrcSpan (..),
+    leftmost_smallest,
+    unLoc,
+  )
 import GHC.Unit.Module (Module, moduleName)
 import GHC.Utils.Lexeme (isLexConId, isLexVarId)
-import GHC.Utils.Outputable (SDoc, ppr, text)
+import GHC.Utils.Outputable (SDoc, ppr, pprPrefixOcc, text)
 import GHC.Utils.Panic (pprPanic)
 import Macrame.Internal.Clause (keywordOf, spellingsInside, spellingsOutsideLoopLets)
 import Macrame.Internal.Description (constrEntity)
@@ -315,6 +321,9 @@ data Env m = Env
     -- | Report a loop variable or a placeholder of a loop that is not
     -- used.
     unused :: UnusedMacroParameter -> m (),
+    -- | Spans of names that refer to a local binder of the body. Such
+    -- a name is accepted only at @Expr@.
+    localNames :: Set RealSrcSpan,
     -- | A term for a message: its source, or else its printed form.
     shown :: SrcSpan -> SDoc -> Shown
   }
@@ -490,6 +499,11 @@ fields env w n tg ts
 -- | A term with no metadata against a sort.
 bare :: (Monad m) => Env m -> Where -> Sort -> Term -> Reading m Term
 bare env w s t = case (s, t.node) of
+  -- A local binder is an Expr, whatever its name could mean.
+  (_, Ident i)
+    | localBinder env i,
+      s /= Leaf ExprSort ->
+        mismatch env w.place expected LocalBinderTerm t
   -- The reader makes a spread only as a part of a list, a tuple or an
   -- application. Code and lists take theirs before they get here: this
   -- one is a part of a structure.
@@ -674,7 +688,8 @@ macroName env w sig t i =
     Just (e, m) -> t {node = Ident i {referent = Just e}} <$ passed env t i sig m
 
 -- | Look up a name at @Macro sig@. It must be a macro with no sort
--- variables. Nothing: a macro taken as it is.
+-- variables, and not a local binder of the body. Nothing: a macro taken
+-- as it is.
 passedName ::
   (Monad m) =>
   Env m ->
@@ -682,7 +697,23 @@ passedName ::
   MacroSort ->
   Identifier ->
   Reading m (Maybe (Entity, MacroSort))
-passedName env w sig i =
+passedName env w sig i
+  | localBinder env i =
+      mismatchAt w.place expected LocalBinderTerm i.at written
+  | otherwise = passedMacro env w sig i
+  where
+    expected = sortShown (Macro sig)
+    written = env.shown i.at (pprPrefixOcc i.name)
+
+-- | 'passedName', for a name that is not a local binder.
+passedMacro ::
+  (Monad m) =>
+  Env m ->
+  Where ->
+  MacroSort ->
+  Identifier ->
+  Reading m (Maybe (Entity, MacroSort))
+passedMacro env w sig i =
   named env place i.at i.name `andThen` \found -> case found of
     Just (_, m)
       | macroHasVariables m ->
@@ -695,6 +726,12 @@ passedName env w sig i =
     _ -> pure found
   where
     place = maybe (AtSort (sortShown (Macro sig))) AtParameter w.argument
+
+-- | Whether a name belongs to a local binder of the body.
+localBinder :: Env m -> Identifier -> Bool
+localBinder env i = case i.at of
+  RealSrcSpan r _ -> Set.member r env.localNames
+  _ -> False
 
 -- | A macro passed by name, of sort @m@, where @Macro sig@ is needed.
 passed ::
@@ -1407,6 +1444,7 @@ scoped s env =
       here = env.here,
       fallible = env.fallible,
       unused = env.unused,
+      localNames = env.localNames,
       shown = env.shown
     }
 

@@ -748,6 +748,15 @@ builders =
                  feature = HasTypeParameters
                }
        ]
+    -- A local binder of a body, where a name goes.
+    ++ [ \h ->
+           termMismatch
+             h
+             (InArgument Argument {macro = var "mkName", position = 2})
+             (sortsOr [Leaf VarSort])
+             LocalBinderTerm
+             "o"
+       ]
   where
     throughWrap h =
       InExpansion

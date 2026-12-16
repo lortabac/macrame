@@ -19,26 +19,26 @@ shapeName
        _ -> "other")
 area :: Shape -> Int
 area
-  = (\ s
-       -> case s of
-            Box w h -> w * h
-            Line w h -> w * h
+  = (\ _s%1
+       -> case _s%1 of
+            Box _w%2 _h%3 -> _w%2 * _h%3
+            Line _w%2 _h%3 -> _w%2 * _h%3
             Dot -> 0)
 afterFirst :: [Shape] -> [Shape]
 afterFirst
   = (\case
-       (Dot {} : rest) -> rest
-       (Box {} : rest) -> rest
+       (Dot {} : _rest%1) -> _rest%1
+       (Box {} : _rest%1) -> _rest%1
        _ -> [])
 two :: Shape -> Int
 two
   = (\case
        Dot {}
-         -> twice
+         -> _twice%1
          where
-             twice = 2 :: Int
+             _twice%1 = 2 :: Int
        Line {}
-         -> twice
+         -> _twice%1
          where
-             twice = 2 :: Int
+             _twice%1 = 2 :: Int
        _ -> 0)

@@ -1,0 +1,51 @@
+CaseAlternatives.hs:29:20: warning: [-Wunused-matches]
+    [Macrame] The local binder 'y' is not used in the body of 'shadow'
+
+==================== Macrame: expansion of CaseAlternatives ====================
+
+module CaseAlternatives where
+import Macrame
+alternatives :: Macro (Expr -> Expr)
+alternatives = Macro
+lambdaCase :: Macro (Expr -> Expr)
+lambdaCase = Macro
+lambdaCases :: Macro (Expr -> Expr)
+lambdaCases = Macro
+multiWay :: Macro (Expr -> Expr)
+multiWay = Macro
+view :: Macro (Expr -> Expr)
+view = Macro
+shadow :: Macro (Expr -> Expr)
+shadow = Macro
+a :: (Int, Int) -> Bool
+a whole
+  = (case whole of
+       _whole%1@(_k%2, _v%3)
+         | Just _w%4 <- lookup _k%2 [(1, _v%3)] -> _whole%1 == (_w%4, _v%3)
+       _ -> False)
+b :: Maybe Int -> Int
+b y
+  = ((\case
+        Just _y%1 -> _y%1
+        Nothing -> 0)
+       y)
+c :: Int -> Int
+c p
+  = ((\cases
+        _p%1 _q%2 | _p%1 > _q%2 -> _p%1
+        _p%3 _ -> _p%3)
+       p p)
+d :: Int -> Int
+d m
+  = ((\ _n%1
+        -> if | _n%1 > 0, let _m%2 = _n%1 -> _m%2
+              | otherwise -> 0)
+       m)
+e :: (Int -> Int, Int) -> Bool
+e f
+  = ((\case
+        (_f%1, _f%1 -> 4) -> True
+        _ -> False)
+       f)
+h :: Int -> Int
+h y = ((\ _y%1 -> \ _y%2 -> _y%2) () y)

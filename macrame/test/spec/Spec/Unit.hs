@@ -167,6 +167,7 @@ import Spec.Diff (DiffLine (..), diff, render)
 import Spec.Expand (expandTests)
 import Spec.Fixture (Fixture (..), loadFixture)
 import Spec.Golden (Outcome (..), judge)
+import Spec.Hygiene (hygieneTests)
 import Spec.Match (matchTests)
 import Spec.Names (namesTests)
 import Spec.NoCode (noCodeTests)
@@ -285,6 +286,7 @@ unitTests tc root buildRoot =
     ++ checkTests tc
     ++ suspendTests tc
     ++ expandTests tc
+    ++ hygieneTests tc
     ++ describeTests tc
     ++ namesTests tc
     ++ regroupTests tc

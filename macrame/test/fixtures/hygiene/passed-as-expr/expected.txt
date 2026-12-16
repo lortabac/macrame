@@ -1,0 +1,28 @@
+==================== Macrame: expansion of PassedAsExpr ====================
+
+module PassedAsExpr where
+import Macrame
+helper :: Macro (Expr -> Expr)
+helper = Macro
+inner :: Macro (Expr -> Expr)
+inner = Macro
+swap :: Macro (Expr -> Expr)
+swap = Macro
+outer :: Macro (Expr -> Expr)
+outer = Macro
+capture :: Macro (Expr -> Expr)
+capture = Macro
+named :: Macro (Expr -> Expr)
+named = Macro
+wrap :: Macro (Expr -> Expr)
+wrap = Macro
+sameSpelling :: Macro (Expr -> Expr)
+sameSpelling = Macro
+a :: Int -> Int
+a o = ((\ _o%1 -> (_o%1 + 1)) o)
+b :: Int -> Int
+b o = ((\ _o%1 -> (let _o%2 = 1 in _o%2 + _o%1)) o)
+c :: (Int, Int)
+c = ((\ _swap%1 -> (_swap%1, _swap%1)) 1)
+d :: Int -> Int -> Int
+d o = ((\ _o%1 -> (\ _o%2 -> _o%1 + _o%2)) o)

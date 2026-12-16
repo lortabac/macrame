@@ -17,6 +17,7 @@ import Data.Foldable (toList)
 import Data.IORef (IORef, readIORef)
 import Data.Map.Strict (Map)
 import Data.Set (Set)
+import Data.Set qualified as Set
 import Data.Typeable (cast)
 import GHC.Data.StringBuffer (len, lexemeToString)
 import GHC.Hs (GhcPs, LHsDecl)
@@ -159,6 +160,8 @@ checkUses cx ref ms macros groups held heldAt decls used = do
                 -- Module code has no loops.
                 fallible = \_ -> pure False,
                 unused = \_ -> pure (),
+                -- Module code has no local binders of a body.
+                localNames = Set.empty,
                 shown = \s d -> Shown (text (snippet source s d))
               }
       checkUse env (placeOf t) t

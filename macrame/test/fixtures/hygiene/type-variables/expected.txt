@@ -1,0 +1,8 @@
+==================== Macrame: expansion of TypeVariables ====================
+
+module TypeVariables where
+import Macrame
+annotated :: Macro (Expr -> Expr)
+annotated = Macro
+a :: [Int] -> [Int]
+a x = ((\ (_x%1 :: [a]) -> (reverse _x%1 :: [a])) x)

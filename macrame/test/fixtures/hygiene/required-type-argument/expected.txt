@@ -1,0 +1,11 @@
+==================== Macrame: expansion of RequiredTypeArgument ====================
+
+module RequiredTypeArgument where
+import Foreign.Storable ( Storable, sizeOf )
+import Macrame
+sized :: Macro (Var -> Decls)
+sized = Macro
+sizeOfT :: forall a -> Storable a => Int
+sizeOfT a = sizeOf (undefined :: a)
+n :: Int
+n = sizeOfT Int

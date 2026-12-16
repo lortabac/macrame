@@ -1090,6 +1090,10 @@ that code like any other ([Holes](#holes)): with `f` of sort `Var`,
 `expand double f` is accepted as `expand double (id f)` is. Anything
 else is an error (`SortMismatch`).
 
+A local binder of the body ([Hygiene](#hygiene-of-local-binders)) is
+accepted only at `Expr`. At any other sort, a `Macro sig` included, it
+is a `SortMismatch`, whatever else its name could mean.
+
 The same syntax is therefore structure or code, depending on the sort,
 which is always known:
 
@@ -1140,8 +1144,8 @@ limit = 2 * 21
   constructors and record fields that a `spread` declares (section 7)
   are in a binding position too.
 - A local binder of the body is not a hole. Where it is passed to
-  another macro, it is an `Expr`: it cannot be given to a `Var`
-  parameter, so a fresh name is never used to define anything.
+  another macro, it is an `Expr` and is accepted at no other sort
+  (above), so a fresh name is never used to define or name anything.
 - A lowercase variable in a type position of a body looks like a type
   variable, and is replaced by the whole term it is bound to. An
   uppercase variable there is replaced by its name.
@@ -1241,10 +1245,12 @@ The following are never local binders:
 
 Each local binder is renamed to a fresh name, which cannot be written
 in source code, together with the occurrences that refer to it. Fresh
-names start with an underscore ([Warnings](#warnings)).
-Renaming follows Haskell's scoping rules, which depend only on the
-syntax of the body. An occurrence of the same spelling outside the
-binder's scope is a different name and is left alone.
+names start with an underscore ([Warnings](#warnings)). A fresh name
+is spelled `_name%n`: the binder as written, then a number that is
+unique within the expansion of one outermost use. Renaming follows
+Haskell's scoping rules, which depend only on the syntax of the body.
+An occurrence of the same spelling outside the binder's scope is a
+different name and is left alone.
 
 ```haskell
 twice :: Macro (Expr -> Expr)
@@ -1265,10 +1271,17 @@ macro mk = [d|
 
 - A record pun (`T { name }`) stands for `T { name = name }` and is
   treated that way.
-- A record wildcard (`T {..}`) binds variables the plugin cannot see.
-  They are not renamed, so a body that uses a wildcard gets no
-  protection for those variables.
+- Some forms bind or use variables the plugin cannot see: a record
+  wildcard (`T {..}`), arrow notation (`proc`), a quasi-quote and a
+  Template Haskell splice. The local binders in scope where such a
+  form is written keep their names, and so do their occurrences, so a
+  body gets no protection for those variables. The other binders of
+  the body are renamed as usual, including those inside an `expand`
+  written under the form. A binder that the body uses as a type, as a
+  required type argument, keeps its name too.
 - Type variables are not renamed in this version.
+- An identifier written in a type position is a type variable, never a
+  local binder.
 
 This rule protects the user's variables from the macro's binders. The
 macro's own names are protected from the user's scope by another rule:
@@ -2846,13 +2859,14 @@ that compiles without warnings, signatures included; a loop can repeat
 signatures at the top level of a declaration body (section 7).
 
 There is one exception to leaving generated code to GHC. The author of
-a macro never sees GHC's warnings
-about a body, because the body is removed from the defining module, and
-the user cannot fix them. So an unused local binder of a body is
-reported by the plugin when the macro is defined
-(`UnusedMacroLocal`), and never at a use: fresh names start with an
-underscore, which GHC does not report **(verified for an ordinary name
-with an underscore)**.
+a macro never sees GHC's warnings about a body, because the body is
+removed from the defining module, and the user cannot fix them. So an
+unused local binder of a body is reported by the plugin when the macro
+is defined (`UnusedMacroLocal`), and never at a use: fresh names start
+with an underscore, which GHC does not report **(verified for an
+ordinary name with an underscore)**. A local binder that keeps its
+name (section 6) is not reported by the plugin; GHC's own warnings
+about it, if any, are reported at the use.
 
 
 ## 12. Termination and diagnostics
@@ -2998,7 +3012,7 @@ the code of a module, at the use:
 | `UnknownMacro` | A name written where the name of a macro is required, after `expand` or at a position of sort `Macro (…)`, is not the name of a macro: it is not in scope, or it is a value without `macro` clauses other than `descOf`, a value of type `Macro …` included (section 3); or it is a macro that reaches the module only through a `{-# SOURCE #-}` import (section 11), or a macro whose module has no macro table because it was compiled without the plugin, or without code generation in an earlier run of the compiler (section 14). Each case has its own message. |
 | `AmbiguousMacro` | A name written where the name of a macro is required, after `expand` or at a position of sort `Macro (…)`, refers to two different values at the top level of its module. |
 | `WrongNumberOfArguments` | A use whose number of arguments is not the macro's arity. |
-| `SortMismatch` | A term that does not have the sort required of it: an argument, a body, a part of a structure, a hole in code, the list of a generator or of a `spread`, an operand of a name expression; a macro passed by name whose signature is not the one required, or has sort variables; a pattern that the sort of its position does not allow; a tag applied to the wrong number of fields; a use whose result sort its place does not accept; a body whose kind does not fit the result sort; the two positions of a repeated variable with different sorts; `Decls` anywhere but as the result of a signature, or as the value of a sort variable. |
+| `SortMismatch` | A term that does not have the sort required of it: an argument, a body, a part of a structure, a hole in code, the list of a generator or of a `spread`, an operand of a name expression; a macro passed by name whose signature is not the one required, or has sort variables; a pattern that the sort of its position does not allow; a tag applied to the wrong number of fields; a use whose result sort its place does not accept; a body whose kind does not fit the result sort; the two positions of a repeated variable with different sorts; `Decls` anywhere but as the result of a signature, or as the value of a sort variable; a local binder of a body at any sort but `Expr`. |
 | `AmbiguousSort` | A use of a polymorphic macro in which no argument determines a sort variable. |
 | `UnknownTag` | A tag, after `:@` or at a shape, that is not a data constructor in scope where it is written. |
 | `AmbiguousTag` | A tag that refers to two different constructors where it is written. |
@@ -3042,7 +3056,7 @@ Warnings:
 |---|---|
 | `IncompleteMacroClauses` | The clauses of a macro do not cover every argument that its signature allows (section 5). |
 | `UnusedMacroParameter` | A head variable, placeholder or loop variable used nowhere in its clause: neither in the body, the qualifiers of its loops included, nor in the `where` part. Not reported if its name starts with `_`. |
-| `UnusedMacroLocal` | A local binder of a body that the body never uses. Reported when the macro is defined. |
+| `UnusedMacroLocal` | A local binder of a body that the body never uses. Reported when the macro is defined. Not reported if its name starts with `_`, nor for a binder that keeps its name (section 6). |
 | `GeneratedNameMismatch` | A name lands as a reference, was resolved to an entity in the module where it was written, and another outermost use of the using module generates a top-level definition with the same spelling in the same name space (section 11). |
 | `MetadataOperatorInScope` | A module compiled with the plugin defines an operator `:@`, or imports a module that exports one without hiding it. |
 
@@ -3060,10 +3074,10 @@ of the plugin otherwise:
 - A warning governed by a GHC flag follows that flag exactly: it is
   given when the flag is on, is an error under `-Werror`, and is
   silent under the flag's `-Wno-…` form **(verified for
-  `-Wincomplete-patterns` and `-Wunused-matches`; the first spike
-  established the mechanism with a test warning attached to
-  `-Wunused-imports`, a flag that governs no warning of the plugin;
-  section 15.2)**.
+  `-Wincomplete-patterns`, `-Wunused-matches` and
+  `-Wunused-local-binds`; the first spike established the mechanism
+  with a test warning attached to `-Wunused-imports`, a flag that
+  governs no warning of the plugin; section 15.2)**.
 - The two warnings governed by an option have no flag of their own, so
   they are errors under `-Werror`, like any such warning of GHC.
 - Flags and options can be given for one module with an `OPTIONS_GHC`
@@ -3134,8 +3148,14 @@ recorded errors:
 - **Arguments converted to patterns.**
 - **Patterns on the right of `::`** (section 5). The right side of
   `(p :: t)` is bound whole, and is taken apart by another macro.
-- **Renaming of type variables** bound in a body, and of variables
-  bound by a record wildcard.
+- **Renaming of type variables** bound in a body, and of the local
+  binders that keep their names: those in scope where a record
+  wildcard, arrow notation, a quasi-quote or a Template Haskell splice
+  is written, and a term variable that the body uses as a type
+  (section 6).
+- **`RebindableSyntax` with a local binder.** A literal or a `do`
+  block that implicitly uses a local `fromInteger` or `>>=` of a body
+  is not seen as a use, and the binder is renamed away from it.
 - **Operator names** built by name bindings; numbers as name parts.
 - **Operators as `Var` or `Con`** (section 3). A macro cannot define
   or declare something under an operator that an argument supplies.
@@ -3214,11 +3234,12 @@ import leads to is rejected on 9.10.3 and 9.12 and was accepted by
    parser's. When the plugin reports an error, it moves every warning,
    the parser's included, next to its errors: GHC drops the warnings of
    a parse that ends in errors. Its warnings can belong to one of GHC's
-   warning flags **(verified for `-Wincomplete-patterns` and
-   `-Wunused-matches`, and for `-Wunused-imports` with a test warning,
-   since no warning of the plugin belongs to that flag: the warning is
-   printed with the flag, is an error under `-Werror`, and disappears
-   with the flag's `-Wno-…` form)**.
+   warning flags **(verified for `-Wincomplete-patterns`,
+   `-Wunused-matches` and `-Wunused-local-binds`, and for
+   `-Wunused-imports` with a test warning, since no warning of the
+   plugin belongs to that flag: the warning is printed with the flag,
+   is an error under `-Werror`, and disappears with the flag's `-Wno-…`
+   form)**.
 3. `renamedResultAction` tells GHC which names were used (section 11).
    It adds each imported macro and each imported tag that the module
    used to the set of used names that GHC consults when it reports
@@ -3544,7 +3565,15 @@ before the result is converted back to GHC syntax.
 **Hygiene** needs the binding structure of a body: which occurrences
 each local binder scopes over. This is determined by syntax alone, but
 it means implementing Haskell's scoping rules for every binding form,
-including `where` blocks that scope over guards, and `do` blocks.
+including `where` blocks that scope over guards, and `do` blocks. One
+engine does this scoping. It runs when a macro is defined, for
+`UnusedMacroLocal` and for the sort check of local binders, and at
+each expansion, on the clause's body before substitution. Fresh names
+differ at each expansion, so two expansions of one body are never
+identical arguments: a cyclic use whose repeated argument holds a
+local binder is stopped by the depth limit, not by `MacroCycle`, and a
+repeated head variable does not match two such expansions
+**(verified)**.
 
 **`descOf`.** Implemented **(verified)**, except the message of
 `UnknownType` that says the type is generated by a macro (section 9).
@@ -3712,10 +3741,6 @@ is left is deliberately left to the implementation:
 
 - **The names `Constr`, `PosCon` and `RecCon`** of the shape that
   `Spread` requires (section 3) are provisional.
-- **The spelling of the fresh names** made by the hygiene rule. Two
-  constraints are fixed (section 6): starting with an underscore, and
-  unwritable in source. The names should also be readable in GHC's
-  messages.
 - **The wording of sort errors.** Section 12 gives one example. A
   message should say what was required and what was found in the terms
   of the user's code, not only as two sorts.
@@ -3733,9 +3758,9 @@ open questions; they are listed in section 13.
 The mechanisms the plugin relies on have been tried in the two spikes
 (section 14), with the exceptions listed here. Twelve items are
 listed. Items 5 and 9 are settled; item 11 is settled except for its
-first and last claims, and items 7 and 12 in part. Of the items that remain,
-the first six and the last one need an implementation; the others can
-be settled with the spikes:
+first and last claims, and items 6, 7 and 12 in part. Of the items
+that remain, the first six and the last one need an implementation;
+the others can be settled with the spikes:
 
 1. **The expansion rules and the sort rules themselves.** Everything
    marked "(verified)" about syntax means that it parses. No macro has
@@ -3766,10 +3791,10 @@ be settled with the spikes:
    syntax of signatures equal those read from the types GHC gives the
    stubs and the shapes, for every form of sort.
 6. **Attaching the plugin's warnings to GHC's flags** (section 12).
-   The mechanism is established for `-Wincomplete-patterns` and
-   `-Wunused-matches`, and for `-Wunused-imports` with a test warning.
-   It has not been tried for `-Wunused-local-binds`, nor has a warning
-   without a flag been checked under `-Werror`.
+   The mechanism is established for `-Wincomplete-patterns`,
+   `-Wunused-matches` and `-Wunused-local-binds`, and for
+   `-Wunused-imports` with a test warning. A warning without a flag
+   has not been checked under `-Werror`.
 7. **Uses, substitution and the keyword `type` in the parsed tree**
    (sections 4 and 6): types inside patterns, view patterns, splices,
    `deriving` and `via`, and the names and types of pragmas. The rule

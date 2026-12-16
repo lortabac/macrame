@@ -1,0 +1,15 @@
+==================== Macrame: expansion of DeclarationBody ====================
+
+module DeclarationBody where
+import Macrame
+decls :: Macro (Con -> Decls)
+decls = Macro
+data Thing = Thing {field :: Int}
+instance Show Thing where
+  show _t%1 = "T " ++ show (field _t%1)
+top :: Thing -> Int
+top _x%2 = field _x%2 + helper
+helper :: Int
+helper = 1
+x :: Int
+x = top (Thing 2)

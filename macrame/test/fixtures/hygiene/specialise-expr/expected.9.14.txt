@@ -1,0 +1,13 @@
+==================== Macrame: expansion of SpecialiseExpr ====================
+
+module SpecialiseExpr where
+import Macrame
+spec :: Macro (Var -> Decls)
+spec = Macro
+next :: Int -> Int
+next _n%1
+  = _go%2 _n%1
+  where
+      _go%2 :: Num a => a -> a
+      {-# SPECIALISE _go%2 @Int #-}
+      _go%2 _m%3 = _m%3 + 1

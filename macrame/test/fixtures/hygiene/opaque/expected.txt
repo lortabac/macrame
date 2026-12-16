@@ -1,0 +1,34 @@
+==================== Macrame: expansion of Quoter ====================
+
+module Quoter (
+        var
+    ) where
+import Language.Haskell.TH ( mkName, varE )
+import Language.Haskell.TH.Quote ( QuasiQuoter(..) )
+var :: QuasiQuoter
+var
+  = QuasiQuoter
+      {quoteExp = varE . mkName . filter (/= ' '), quotePat = undefined,
+       quoteType = undefined, quoteDec = undefined}
+==================== Macrame: expansion of Opaque ====================
+
+module Opaque where
+import Language.Haskell.TH ( mkName, varE, varP )
+import Macrame
+import Quoter ( var )
+arrow :: Macro (Expr -> Expr)
+arrow = Macro
+quoted :: Macro (Expr -> Expr)
+quoted = Macro
+splicedPattern :: Macro (Expr -> Expr)
+splicedPattern = Macro
+spliced :: Macro (Expr -> Expr)
+spliced = Macro
+one :: Int -> Int
+one = ((\ f -> proc y -> f -< y) (+ 1))
+two :: Int
+two = ((\ name -> [var|name|]) 2)
+three :: Int
+three = ((\ x -> (\ $(varP (mkName "x")) -> x) x) 3)
+four :: Int
+four = ((\ x -> $(varE (mkName "x"))) 4)

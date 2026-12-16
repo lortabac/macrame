@@ -1,0 +1,24 @@
+==================== Macrame: expansion of Record ====================
+
+module Record where
+import Data.Monoid qualified as M
+import Macrame
+mk :: Macro Decls
+mk = Macro
+data T = T {name :: String}
+mkT :: String -> T
+mkT _name%1 = T {name = _name%1}
+mkT' :: String -> T
+mkT' _name%2 = T {name = _name%2}
+unT :: T -> String
+unT T {name = _name%3} = _name%3
+rename :: String -> T -> T
+rename _name%4 _r%5 = _r%5 {name = _name%4}
+qualified :: Macro (Expr -> Expr)
+qualified = Macro
+getSum :: Int
+getSum = 2
+three :: Int
+three
+  = ((\ M.Sum {M.getSum = _getSum%1} -> _getSum%1 + getSum)
+       (M.Sum 1))

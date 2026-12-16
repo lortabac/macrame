@@ -22,6 +22,7 @@ import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict qualified as Map
 import Data.Set (Set)
+import Data.Set qualified as Set
 import GHC.Data.StringBuffer (len, lexemeToString)
 import GHC.Types.Name.Occurrence (OccName)
 import GHC.Types.Name.Reader (mkRdrUnqual)
@@ -42,6 +43,7 @@ import Macrame.Internal.Describe (typeLookup)
 import Macrame.Internal.Diagnostic (Diagnostic (..), Shown (..))
 import Macrame.Internal.Expand (Clause (..), Clauses (..), Table)
 import Macrame.Internal.Heads (MacroHeads (..), ReadHeads (..))
+import Macrame.Internal.Hygiene (locallyBound, scopingOf, typeArgumentsOf, unusedLocals)
 import Macrame.Internal.Lookup (localMacroName, macroLookup)
 import Macrame.Internal.Names
   ( ClauseNames (..),
@@ -156,7 +158,11 @@ data MacroResult = MacroResult
 -- A clause's name bindings are read first: an error there stops it.
 -- Then its unused head variables and placeholders are reported, even if
 -- the body check fails, and so are the unused loop variables and
--- placeholders of loops the check reached.
+-- placeholders of loops the check reached. The unused local binders of
+-- a body are reported only if it checks.
+--
+-- A local binder is accepted only at @Expr@: the check gets the places
+-- of the local names, from the body as read.
 --
 -- A macro gets its bodies only when every body was checked.
 readBodies ::
@@ -180,6 +186,8 @@ readBodies cx ref ms macros groups held scanned heads = do
       }
   where
     source = (\b -> lexemeToString b (len b)) <$> ms.ms_hspp_buf
+    -- The flags of the module that defines the macros.
+    typeArguments = typeArgumentsOf ms.ms_hspp_opts
     ownsError h = any (owns h.macro.definition.name) scanned
     owns n o = case o.owner of
       InClausesOf m -> m == n
@@ -212,6 +220,8 @@ readBodies cx ref ms macros groups held scanned heads = do
                   table <- readIORef ref
                   pure (canFail (shapesFrom table.known (sortShapes p.sort)) p),
                 unused = \u -> modifyIORef' warned (UnusedMacroParameter u :),
+                -- Set once the body is read.
+                localNames = Set.empty,
                 shown = \s d -> Shown (text (snippet source s d))
               }
           macro = mkRdrUnqual name
@@ -229,9 +239,12 @@ readBodies cx ref ms macros groups held scanned heads = do
               o <- body eq cn warned
               loops <- readIORef warned
               let unused = unusedParameters hd.occurrences cn.bindings eq.body
+                  locals = case o of
+                    Checked s -> unusedLocals typeArguments macro s.term
+                    _ -> []
               pure
                 EquationRead
-                  { warnings = map owned (unused ++ reverse loops),
+                  { warnings = map owned (unused ++ reverse loops ++ locals),
                     outcome = o,
                     names = cn.bindings
                   }
@@ -264,7 +277,9 @@ readBodies cx ref ms macros groups held scanned heads = do
               (Just bs, _) -> pure (Suspends bs)
               (Nothing, Rejected ds) -> pure (Failed (map owned (toList ds)))
               (Nothing, Got t) -> do
-                v <- checkBody (env tags cn.scope warned) w macro r.sort.result t
+                let locals = locallyBound (scopingOf typeArguments t)
+                    env' = (env tags cn.scope warned) {localNames = locals}
+                v <- checkBody env' w macro r.sort.result t
                 after <- blocked
                 pure $ case nonEmpty after of
                   Just bs -> Suspends bs

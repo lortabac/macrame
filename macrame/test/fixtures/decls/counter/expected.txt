@@ -15,12 +15,12 @@ newtype Clicks
   = Clicks Int
   deriving Show
 incClicks :: Clicks -> Clicks
-incClicks (Clicks n) = Clicks (n + 1)
+incClicks (Clicks _n%1) = Clicks (_n%1 + 1)
 newtype Taps
   = Taps Int
   deriving Show
 incTaps :: Taps -> Taps
-incTaps (Taps n) = Taps (n + 1)
+incTaps (Taps _n%1) = Taps (_n%1 + 1)
 clicks :: Clicks
 clicks = incClicks (Clicks 0)
 taps :: Taps

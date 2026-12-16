@@ -1,0 +1,23 @@
+==================== Macrame: expansion of LetGroup ====================
+
+module LetGroup where
+import Macrame
+group :: Macro (Expr -> Expr)
+group = Macro
+odds :: Int -> Bool
+odds = odd
+f :: Int -> Bool
+f evens
+  = (let
+       _evens%1 :: Int -> Bool
+       {-# INLINE _+++%3 #-}
+       infixl 6 `_+++%3`
+       _evens%1 0 = True
+       _evens%1 _n%6 = _odds%2 (_n%6 - 1)
+       _odds%2 0 = False
+       _odds%2 _n%7 = _evens%1 (_n%7 - 1)
+       _l%8 `_+++%3` _r%9 = _l%8 + _r%9
+       (_p%4, _q%5)
+         = ((if odds evens then 1 else evens), 
+            (if odds evens then 1 else evens))
+     in _evens%1 (_p%4 `_+++%3` _q%5))

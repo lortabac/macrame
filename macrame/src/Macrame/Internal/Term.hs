@@ -145,8 +145,9 @@ Hole%<n>, n its place in the list. The writer fills each placeholder
 by where it stands: an expression, a type or a name.
 
 Hole%<n> can't be written in source (% is not an identifier
-character) and isn't a fresh name (those start with _). If one leaked,
-GHC would reject it as an unbound constructor.
+character) and isn't a fresh name (those start with _: see
+Note [Hygiene] in "Macrame.Internal.Hygiene"). If one leaked, GHC
+would reject it as an unbound constructor.
 
 Identifiers keep the name as written. The writers remake its namespace
 from its spelling and where it goes.

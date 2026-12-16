@@ -4,6 +4,15 @@
 module Spec.Check
   ( -- * Tests
     checkTests,
+
+    -- * Helpers
+    Vars,
+    Source,
+    ex,
+    ds,
+    readText,
+    readTextIn,
+    checkedText,
   )
 where
 
@@ -12,6 +21,7 @@ import Data.Functor.Identity (Identity (..))
 import Data.List (intercalate, sort)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
+import Data.Set qualified as Set
 import GHC.Data.FastString (LexicalFastString (..), fsLit)
 import GHC.Parser.Annotation (LocatedN, noLocA)
 import GHC.Types.Name.Occurrence
@@ -57,6 +67,7 @@ import Macrame.Internal.Diagnostic
     UnsupportedFeature (..),
     location,
   )
+import Macrame.Internal.Hygiene (TypeArguments (..), locallyBound, scopingOf)
 import Macrame.Internal.Names (Placeholder (..), Scope (..), ScopeVariable (..))
 import Macrame.Internal.Pattern (Lookups (..))
 import Macrame.Internal.Pattern qualified as Pattern
@@ -156,7 +167,9 @@ macros =
     ("forEach", decls [sortA, Macro (decls [sortA])]),
     ("withEndo", macroOf [Macro (macroOf [sortA] sortA)] expr),
     ("outline", macroOf [dataDescS] expr),
-    ("conC", macroOf [] conS)
+    ("conC", macroOf [] conS),
+    ("mkVar", macroOf [varS] expr),
+    ("ofTy", macroOf [tyS] expr)
   ]
 
 -- | Look a macro name up by its spelling.
@@ -193,6 +206,17 @@ data Kind = ExprText | TypeText | DeclsText
 
 -- | A body, as text.
 data Source = Source {kind :: Kind, text :: String}
+
+-- | Read a body and check it as the body of a macro, against a result.
+checkedText :: Toolchain -> Vars -> Source -> Result -> IO (Either String Term)
+checkedText tc vs s res = do
+  r <- readText tc vs s
+  pure $
+    r >>= \(env, t) -> case runIdentity (checkBody env (writtenOf s) m res t) of
+      Signature.Readable x -> Right x.term
+      v -> Left (outcome (.term) v)
+  where
+    m = mkRdrUnqual (mkVarOcc "m")
 
 spreadTests :: Toolchain -> [Test]
 spreadTests tc =
@@ -251,6 +275,61 @@ spreadTests tc =
     inStructure =
       "'spread' cannot be part of a tuple or tag that is read as a structure, not as code"
     inExpr = Outermost UseInExpression
+
+-- | A local binder of the body is accepted only at Expr, whatever the
+-- path to the sort.
+localBinderTests :: Toolchain -> [Test]
+localBinderTests tc =
+  [ gives
+      tc
+      []
+      (ex "\\o -> expand f o")
+      (Body (Returns expr))
+      (ok "{e: \\ o -> Hole%0 | Hole%0 = expand f o}"),
+    gives tc [] (ex "\\o -> expand mkVar o") body (local "first" "mkVar" "Var" "o"),
+    gives tc [] (ex "\\o -> expand ofTy o") body (local "first" "ofTy" "Ty" "o"),
+    gives
+      tc
+      []
+      (ex "\\f -> expand callWith f")
+      (Body (Returns expr))
+      (local "first" "callWith" "Macro (Expr -> Expr)" "f"),
+    -- The sort variable is fixed by v first.
+    gives
+      tc
+      [("v", varS)]
+      (ex "\\o -> expand pick v o")
+      (Body (Returns expr))
+      (local "second" "pick" "Var" "o"),
+    -- A macro sort with a variable: pending, then looked up by name.
+    gives
+      tc
+      []
+      (ex "\\f -> expand useMacro 1 f")
+      (Body (Returns expr))
+      (local "second" "useMacro" "Macro (a -> Expr)" "f"),
+    -- In a loop: the raw loop is scoped before the check.
+    gives
+      tc
+      [("cs", listOf conS)]
+      (ex "\\o -> each [ expand mkVar o | C <- cs ]")
+      (Body (Returns expr))
+      (local "first" "mkVar" "Var" "o"),
+    -- The function of an equation loop in a let.
+    gives
+      tc
+      [("cs", listOf conS)]
+      (ex "let each f C | C <- cs = True in expand mkVar f")
+      (Body (Returns expr))
+      (local "first" "mkVar" "Var" "f")
+  ]
+  where
+    body = Body (Returns expr)
+    local n m e x =
+      mismatchIn
+        ("in the " ++ n ++ " argument of '" ++ m ++ "'")
+        e
+        ("'" ++ x ++ "', a local binder of the body")
 
 loopTests :: Toolchain -> [Test]
 loopTests tc =
@@ -442,10 +521,20 @@ readText tc vs = readTextWith tc vs []
 -- | 'readText', with some of the variables placeholders.
 readTextWith ::
   Toolchain -> Vars -> [String] -> Source -> IO (Either String (Env Identity, Term))
-readTextWith tc vs ps s = do
+readTextWith tc = readTextIn tc []
+
+-- | 'readTextWith', with more extensions.
+readTextIn ::
+  Toolchain ->
+  [String] ->
+  Vars ->
+  [String] ->
+  Source ->
+  IO (Either String (Env Identity, Term))
+readTextIn tc more vs ps s = do
   let src = moduleText s
       extensions =
-        baseExtensions ++ ["TemplateHaskell", "LambdaCase", "ScopedTypeVariables"]
+        baseExtensions ++ ["TemplateHaskell", "LambdaCase", "ScopedTypeVariables"] ++ more
       variables = Map.fromList [(LexicalFastString (fsLit v), srt) | (v, srt) <- vs]
       env =
         Env
@@ -457,11 +546,14 @@ readTextWith tc vs ps s = do
             -- No shapes: loop tests use none.
             fallible = \p -> pure (canFail Map.empty p),
             unused = \_ -> pure (),
+            localNames = Set.empty,
             shown = \sp d -> Shown (text (snippet (Just src) sp d))
           }
+      -- As for a macro's body: see "Macrame.Internal.Bodies".
       got r = case runIdentity r of
-        Got t -> Right (env, t)
+        Got t -> Right (env {localNames = bound t}, t)
         Rejected e -> Left ("rejected: " ++ show (map render (toList e)))
+      bound t = locallyBound (scopingOf NoRequiredTypeArguments t)
   parsed <- parseModuleText tc extensions src
   pure $ case parsed >>= firstRhs of
     Nothing -> Left "does not parse"
@@ -575,6 +667,7 @@ checkTests tc =
     ++ descOfTests tc
     ++ spreadTests tc
     ++ loopTests tc
+    ++ localBinderTests tc
     ++ verdictTests
     ++ [respelling]
 
@@ -1436,6 +1529,7 @@ looksUp tc vs src want = Test ("check: names looked up by " ++ src) $ do
                 here = env.here,
                 fallible = \_ -> ([], False),
                 unused = \_ -> ([], ()),
+                localNames = env.localNames,
                 shown = env.shown
               }
           (names, _) = checkUse counting UseInExpression t

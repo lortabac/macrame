@@ -1,0 +1,34 @@
+NotExpr.hs:22:37: error:
+    [Macrame] Wrong sort in the first argument of 'mkVar'
+        expected: Var
+        found:    'o', a local binder of the body
+
+NotExpr.hs:25:35: error:
+    [Macrame] Wrong sort in the first argument of 'mkTy'
+        expected: Ty
+        found:    'o', a local binder of the body
+
+NotExpr.hs:28:40: error:
+    [Macrame] Wrong sort in the first argument of 'applyM'
+        expected: Macro (Expr -> Expr)
+        found:    'f', a local binder of the body
+
+NotExpr.hs:31:47: error:
+    [Macrame] Wrong sort in the second argument of 'both'
+        expected: Var
+        found:    'o', a local binder of the body
+
+NotExpr.hs:34:49: error:
+    [Macrame] Wrong sort in the first argument of 'mapE'
+        expected: Macro (a -> Expr)
+        found:    'f', a local binder of the body
+
+NotExpr.hs:37:49: error:
+    [Macrame] Wrong sort in the first argument of 'mkVar'
+        expected: Var
+        found:    'o', a local binder of the body
+
+NotExpr.hs:40:71: error:
+    [Macrame] Wrong sort in the first argument of 'mkVar'
+        expected: Var
+        found:    'f', a local binder of the body

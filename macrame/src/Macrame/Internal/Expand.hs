@@ -72,6 +72,12 @@ import Macrame.Internal.Diagnostic
     Reported (..),
     SizeLimit (..),
   )
+import Macrame.Internal.Hygiene
+  ( FreshCount (..),
+    Renaming (..),
+    TypeArguments,
+    renameLocals,
+  )
 import Macrame.Internal.Match (Bindings, match, matchHead)
 import Macrame.Internal.Names (NameBindings, NameFailure (..), buildNames)
 import Macrame.Internal.Options (Options (..))
@@ -129,10 +135,13 @@ Each outermost use is expanded on its own, as a root:
    NoMatchingMacroClause, even if coverage said complete: that would
    be a bug of the coverage check.
 3. The name bindings of the clause are built: see Note [Name bindings]
-   in "Macrame.Internal.Names". Then the body is instantiated: each
-   head variable becomes the term it is bound to, as it is, and each
-   placeholder the name built for it; each use in the body is expanded
-   there, with the same rules; the rest of the body is copied.
+   in "Macrame.Internal.Names". The local binders of the body get
+   fresh names, numbered on within the outermost use: see
+   Note [Hygiene] in "Macrame.Internal.Hygiene". Then the body is
+   instantiated: each head variable becomes the term it is bound to,
+   as it is, and each placeholder the name built for it; each use in
+   the body is expanded there, with the same rules; the rest of the
+   body is copied.
 4. The use's own metadata goes after the result's: metadata passes
    from one macro to the next. It is erased only when the whole
    outermost use is done.
@@ -195,7 +204,9 @@ limits are in 'Limits', set by the options max-depth, max-expansions
 and max-nodes:
 
 1. Cycle: a use on the chain with the same macro and identical
-   arguments (positions don't count) would loop: MacroCycle. The size
+   arguments (positions don't count) would loop: MacroCycle. Fresh
+   names differ at each expansion, so an argument that holds a local
+   binder of a body never repeats: the depth limit stops it. The size
    of each argument is compared first, so arguments that change, like
    a growing list or an accumulator, stay cheap. Uses side by side, or
    in two arguments, are not on each other's chain.
@@ -282,7 +293,10 @@ data ExpandEnv = ExpandEnv
     descriptions :: Map OccName Description,
     -- | Resolve the type named after descOf when the name arrives during
     -- expansion, in the segment where it is.
-    typeName :: LocatedN RdrName -> TypeResolution
+    typeName :: LocatedN RdrName -> TypeResolution,
+    -- | Whether the module turns RequiredTypeArguments on: bodies are
+    -- renamed for the module where they are compiled.
+    typeArguments :: TypeArguments
   }
 
 -- | The limits on expansion. See Note [Expansion].
@@ -436,7 +450,7 @@ expandUse env failed t = case t.node of
     -- Checked uses always have one.
     Nothing -> Expanded {outcome = Abandoned, resolved = []}
     Just e ->
-      let fresh = Progress {expansions = 0, resolved = []}
+      let fresh = Progress {expansions = 0, resolved = [], nextFresh = FreshCount 1}
           (r, p) = run (root t) (start (toGlobal e)) fresh
        in Expanded {outcome = outcomeOf r, resolved = reverse p.resolved}
   _ -> pprPanic "Macrame.Internal.Expand.expandUse" (pprTerm t)
@@ -509,8 +523,13 @@ data Active = Active
   }
 
 -- | What one outermost use has done so far: the expansions it caused,
--- and the type names it resolved, last first.
-data Progress = Progress {expansions :: !Int, resolved :: [Resolved]}
+-- the type names it resolved, last first, and the number of the next
+-- fresh name.
+data Progress = Progress
+  { expansions :: !Int,
+    resolved :: [Resolved],
+    nextFresh :: !FreshCount
+  }
 
 -- | Expansion: where it is, what it has done, and a way to stop.
 newtype Expanding a = Expanding (Context -> Progress -> (Either Stop a, Progress))
@@ -609,13 +628,29 @@ countExpansion t = do
   let l = c.env.limits.expansions
   if n > l
     then tooLarge t (TooManyExpansions l)
-    else Expanding (\_ k -> (Right (), Progress {expansions = n, resolved = k.resolved}))
+    else Expanding $ \_ k ->
+      ( Right (),
+        Progress {expansions = n, resolved = k.resolved, nextFresh = k.nextFresh}
+      )
 
 -- | Keep a type name resolved during expansion. Built in full, as in
 -- 'countExpansion'.
 recordType :: Resolved -> Expanding ()
 recordType r = Expanding $ \_ k ->
-  (Right (), Progress {expansions = k.expansions, resolved = r : k.resolved})
+  ( Right (),
+    Progress
+      { expansions = k.expansions,
+        resolved = r : k.resolved,
+        nextFresh = k.nextFresh
+      }
+  )
+
+-- | A body with its local binders renamed, numbered on from the last
+-- fresh name.
+renamed :: Term -> Expanding Term
+renamed t = Expanding $ \c k ->
+  let r = renameLocals c.env.typeArguments k.nextFresh t
+   in (Right r.term, k {nextFresh = r.next})
 
 -- | Stop if a term of this size is too big.
 checkNodes :: Term -> Int -> Expanding ()
@@ -663,7 +698,8 @@ apply enter at t u = do
                 MkNoMatchingMacroClause {expansion = x, macro = cs.macro}
             Just (b, cl) -> inClause cl $ do
               b' <- named c.env.here at b cl.names
-              instantiate at b' cl.body
+              body <- renamed cl.body
+              instantiate at b' body
     _ -> stop Unexpandable
 
 -- | Expand a use of descOf whose argument is done: the description of

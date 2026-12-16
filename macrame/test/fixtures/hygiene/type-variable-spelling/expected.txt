@@ -1,0 +1,15 @@
+==================== Macrame: expansion of TypeVariableSpelling ====================
+
+module TypeVariableSpelling where
+import Macrame
+m :: Macro (Expr -> Expr)
+m = Macro
+a :: Int
+a = 100
+n :: Int
+n = ((\ _a%1
+        -> let
+             _f%2 :: a -> a
+             _f%2 = id
+           in _f%2 _a%1 + a)
+       1)

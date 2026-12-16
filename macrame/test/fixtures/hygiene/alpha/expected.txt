@@ -1,0 +1,15 @@
+Alpha.hs:11:1: warning: [-Wincomplete-patterns]
+    [Macrame] The clauses of 'same' do not cover every argument its signature allows
+        not matched: _ _
+
+Alpha.hs:15:5: error:
+    [Macrame] No clause of 'same' matches its arguments
+      in the expansion of Alpha.same, used at Alpha.hs:15:5
+
+Alpha.hs:22:5: error:
+    [Macrame] Expansions are nested more than 3 deep; the limit is set with -fplugin-opt=Macrame:max-depth=<n>
+        expand spin (\y -> y)  (Alpha.hs:18:17)
+      in the expansion of Alpha.spin, used at Alpha.hs:18:17
+      in the expansion of Alpha.spin, used at Alpha.hs:18:17
+      in the expansion of Alpha.spin, used at Alpha.hs:18:17
+      in the expansion of Alpha.spin, used at Alpha.hs:22:5

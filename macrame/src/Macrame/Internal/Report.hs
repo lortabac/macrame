@@ -790,6 +790,7 @@ termKind k = case k of
   UppercaseName -> text "an uppercase name"
   LowercaseName -> text "a lowercase name"
   OperatorName -> text "an operator"
+  LocalBinderTerm -> text "a local binder of the body"
 
 patternKind :: PatternKind -> SDoc
 patternKind k = text $ case k of

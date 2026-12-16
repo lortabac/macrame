@@ -1,0 +1,16 @@
+==================== Macrame: expansion of Nested ====================
+
+module Nested where
+import Macrame
+twice :: Macro (Expr -> Expr)
+twice = Macro
+quad :: Macro (Expr -> Expr)
+quad = Macro
+a :: Int -> Int
+a y = (let _y%2 = (let _y%1 = y in _y%1 + _y%1) in _y%2 + _y%2)
+b :: Int -> Int
+b y = (let _y%2 = (let _y%1 = y in _y%1 + _y%1) in _y%2 + _y%2)
+c :: Int -> Int
+c y = (let _y%1 = y in _y%1 + _y%1)
+d :: Int -> Int
+d y = (let _y%1 = y in _y%1 + _y%1) + (let _y%1 = y in _y%1 + _y%1)

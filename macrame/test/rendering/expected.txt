@@ -696,3 +696,8 @@ Empty.hs:178:1: error:
         expand descOf T  (Lib.hs:6:32)
       in the expansion of Macrame.descOf, used at Lib.hs:6:32
       in the expansion of Lib.wrap, used at Empty.hs:178:1
+
+Empty.hs:179:1: error:
+    [Macrame] Wrong sort in the second argument of 'mkName'
+        expected: Var
+        found:    'o', a local binder of the body

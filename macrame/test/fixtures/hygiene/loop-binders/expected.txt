@@ -1,0 +1,33 @@
+==================== Macrame: expansion of LoopBinders ====================
+
+module LoopBinders where
+import Macrame
+data Color = Red | Green | Blue
+lambdas :: Macro ([Expr] -> Expr)
+lambdas = Macro
+letLoop :: Macro ([Con] -> Expr)
+letLoop = Macro
+whereLoop :: Macro (Var -> [Con] -> Decls)
+whereLoop = Macro
+alternatives :: Macro ([Con] -> Expr)
+alternatives = Macro
+data Box = Small Int | Large Int | Empty
+a :: Int -> [Int -> Int]
+a y = [\ _y%1 -> _y%1 + y, \ _y%1 -> _y%1 + 2]
+b :: Color -> Bool
+b = (let
+       _f%1 Red = True
+       _f%1 Green = True
+       _f%1 _ = False
+     in _f%1)
+score :: Color -> Int
+score _c%1
+  = _g%2 _c%1
+  where
+      _g%2 Blue = 1
+      _g%2 _ = 0
+c :: Box -> Int
+c = (\case
+       (Small _n%1) -> _n%1
+       (Large _n%1) -> _n%1
+       _ -> 0)

@@ -8,6 +8,6 @@ data User = User {size :: Int}
 getSize :: User -> Int
 getSize = size
 setSize :: Int -> User -> User
-setSize v r = r {size = v}
+setSize _v%1 _r%2 = _r%2 {size = _v%1}
 bump :: User -> User
 bump u = setSize (getSize u + 1) u
