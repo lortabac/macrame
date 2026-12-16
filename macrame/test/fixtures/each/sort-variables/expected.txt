@@ -1,0 +1,14 @@
+==================== Macrame: expansion of SortVariables ====================
+
+module SortVariables where
+import Macrame
+double :: Macro (Expr -> Expr)
+double = Macro
+mapAll :: Macro (Macro (a -> Expr) -> [a] -> Expr)
+mapAll = Macro
+doubled :: Macro ([Expr] -> Expr)
+doubled = Macro
+a :: [Int]
+a = [1 * 2, 2 * 2]
+b :: [Int]
+b = [(3 + 1) * 2]

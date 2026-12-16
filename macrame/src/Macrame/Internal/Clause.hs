@@ -18,8 +18,18 @@ module Macrame.Internal.Clause
     Collection (..),
     collect,
     equationOf,
-    readable,
     spellingsIn,
+    bodySpellingsOutsideLoopLets,
+
+    -- * Loops
+    Comprehension (..),
+    exprEach,
+    eachApplied,
+    eachEquation,
+    eachAlternative,
+    eachSignature,
+    spellingsOutsideLoopLets,
+    spellingsInside,
 
     -- * Heads
     BadHead (..),
@@ -48,15 +58,19 @@ import GHC.Data.FastString (LexicalFastString (..))
 import GHC.Data.Strict qualified as Strict
 import GHC.Hs
   ( DocDecl (..),
+    ExprLStmt,
     GRHS (..),
     GRHSs (..),
     GhcPs,
     HsBindLR (..),
     HsDecl (..),
+    HsDoFlavour (..),
     HsExpr (..),
+    HsLamVariant (..),
     HsLocalBinds,
     HsMatchContext (..),
     HsQuote (..),
+    HsWildCardBndrs (..),
     LHsDecl,
     LHsExpr,
     LHsSigWcType,
@@ -67,6 +81,7 @@ import GHC.Hs
     MatchGroup (..),
     Pat (..),
     Sig (..),
+    StmtLR (..),
   )
 import GHC.Parser.Annotation (LocatedN, getLocA, locA)
 import GHC.Types.Fixity (LexicalFixity (..))
@@ -94,7 +109,7 @@ import GHC.Types.SrcLoc
     unLoc,
   )
 import GHC.Utils.Outputable (SDoc, showPprUnsafe)
-import Macrame.Internal.Compat (matchPats, rhsList)
+import Macrame.Internal.Compat (ConArgs (..), conPatArgs, matchPats, rhsList)
 import Macrame.Internal.Diagnostic
 import Macrame.Internal.Stub (stub)
 import Macrame.Internal.Term (noSyntaxInside)
@@ -409,21 +424,18 @@ equationOf lm = case entry lm of
     Left _ -> Nothing
   Bad _ -> Nothing
 
--- | Whether the plugin reads an equation. One with @each@ or @Each@ in
--- its body or its @where@ part is not read: loops are skipped.
-readable :: Equation -> Bool
-readable eq = not (any isLoop (bodyNames eq.body ++ namesIn eq.binds))
-  where
-    isLoop n = case loopWordOf (unLoc n) of
-      Just Each -> True
-      Just EachCon -> True
-      _ -> False
-
 -- | The unqualified names in a body, by spelling, binders included.
 spellingsIn :: Body -> Set LexicalFastString
 spellingsIn b =
   Set.fromList
     [LexicalFastString (occNameFS o) | L _ (Unqual o) <- bodyNames b]
+
+-- | 'spellingsOutsideLoopLets' of a body.
+bodySpellingsOutsideLoopLets :: Body -> Set LexicalFastString
+bodySpellingsOutsideLoopLets b = case b of
+  ExprBody e -> spellingsOutsideLoopLets e
+  TyBody _ t -> spellingsOutsideLoopLets t
+  DeclsBody _ ds -> spellingsOutsideLoopLets ds
 
 -- | Every name in a body.
 bodyNames :: Body -> [LocatedN RdrName]
@@ -439,6 +451,119 @@ namesIn x = case cast x of
   Nothing
     | noSyntaxInside x -> []
     | otherwise -> concat (gmapQ namesIn x)
+
+-- Loops
+
+-- | @each [ e | quals ]@: the word @each@, bare and unqualified, applied
+-- to a list or monad comprehension with no parentheses.
+data Comprehension = Comprehension
+  { -- | The word @each@.
+    word :: SrcSpan,
+    -- | The whole form.
+    at :: SrcSpan,
+    qualifiers :: [ExprLStmt GhcPs],
+    element :: LHsExpr GhcPs
+  }
+
+-- | A comprehension loop, if the expression is one.
+exprEach :: LHsExpr GhcPs -> Maybe Comprehension
+exprEach le = case unLoc le of
+  HsApp _ _ (L _ (HsDo _ flavour (L _ stmts)))
+    | Just word <- eachApplied le,
+      isComprehension flavour,
+      L _ (LastStmt _ e _ _) : before <- reverse stmts ->
+        Just
+          Comprehension
+            { word,
+              at = getLocA le,
+              qualifiers = reverse before,
+              element = e
+            }
+  _ -> Nothing
+  where
+    isComprehension flavour = case flavour of
+      ListComp -> True
+      MonadComp -> True
+      _ -> False
+
+-- | The word, if the expression is @each@ (bare, unqualified, with no
+-- parentheses) applied to something.
+eachApplied :: LHsExpr GhcPs -> Maybe SrcSpan
+eachApplied le = case unLoc le of
+  HsApp _ (L _ (HsVar _ (L l r))) _ | Just Each <- loopWordOf r -> Just (locA l)
+  _ -> Nothing
+
+-- | The equations of a binding of @each@: each one is a loop.
+eachEquation :: HsBindLR GhcPs GhcPs -> Maybe [LMatch GhcPs (LHsExpr GhcPs)]
+eachEquation b = case b of
+  FunBind {fun_id = L _ r, fun_matches = MG {mg_alts = L _ ms}}
+    | Just Each <- loopWordOf r -> Just ms
+  _ -> Nothing
+
+-- | The pattern @Each p ...@ of a @case@ or @\case@ alternative whose
+-- only pattern, parentheses taken off, is @Each@ applied to some
+-- patterns: the alternative is a loop.
+eachAlternative :: Match GhcPs (LHsExpr GhcPs) -> Maybe (LPat GhcPs)
+eachAlternative m = case (m.m_ctxt, matchPats m) of
+  (CaseAlt, [p]) -> each p
+  (LamAlt LamCase, [p]) -> each p
+  _ -> Nothing
+  where
+    each p = case unLoc p of
+      ParPat _ inner -> each inner
+      ConPat _ (L _ r) args
+        | Just EachCon <- loopWordOf r,
+          PrefixArgs (_ : _) <- conPatArgs args ->
+            Just p
+      _ -> Nothing
+
+-- | The element of a comprehension, if it is a signature @f :: ty@ with
+-- @f@ unqualified and lowercase: the name and the type.
+eachSignature :: Comprehension -> Maybe (LocatedN RdrName, LHsSigWcType GhcPs)
+eachSignature c = case unLoc (stripParens c.element) of
+  ExprWithTySig _ (L _ (HsVar _ f@(L _ (Unqual o)))) ty@HsWC {}
+    | isVarOcc o, not (isSymOcc o) -> Just (f, ty)
+  _ -> Nothing
+  where
+    stripParens le = case unLoc le of
+      HsPar _ inner -> stripParens inner
+      _ -> le
+
+-- | The unqualified names inside, by spelling, binders included.
+spellingsInside :: (Data a) => a -> Set LexicalFastString
+spellingsInside x =
+  Set.fromList [LexicalFastString (occNameFS o) | L _ (Unqual o) <- namesIn x]
+
+-- | The unqualified names inside, by spelling, binders included, with
+-- the @let@ qualifiers of loops left out. A placeholder spelled only
+-- there is used only by other name bindings.
+spellingsOutsideLoopLets :: (Data a) => a -> Set LexicalFastString
+spellingsOutsideLoopLets x =
+  Set.fromList [LexicalFastString (occNameFS o) | Unqual o <- outsideLoopLets x]
+
+-- | The names inside, the @let@ qualifiers of loops left out.
+outsideLoopLets :: (Data a) => a -> [RdrName]
+outsideLoopLets x
+  | Just (L _ r) <- cast x :: Maybe (LocatedN RdrName) = [r]
+  | Just le <- cast x,
+    Just c <- exprEach le =
+      concatMap outsideLoopLets (filter notLet c.qualifiers) ++ outsideLoopLets c.element
+  | Just b <- cast x, Just ms <- eachEquation b = concatMap (match . unLoc) ms
+  | Just m <- cast x, Just _ <- eachAlternative m = match m
+  | noSyntaxInside x = []
+  | otherwise = concat (gmapQ outsideLoopLets x)
+  where
+    match :: Match GhcPs (LHsExpr GhcPs) -> [RdrName]
+    match m =
+      concatMap outsideLoopLets (matchPats m)
+        ++ concat
+          [ concatMap outsideLoopLets (filter notLet gs) ++ outsideLoopLets body
+          | L _ (GRHS _ gs body) <- rhsList m.m_grhss
+          ]
+        ++ outsideLoopLets m.m_grhss.grhssLocalBinds
+    notLet s = case unLoc s of
+      LetStmt {} -> False
+      _ -> True
 
 -- | Where a keyword head is reported: at its first pattern.
 nameSpan :: LMatch GhcPs (LHsExpr GhcPs) -> SrcSpan

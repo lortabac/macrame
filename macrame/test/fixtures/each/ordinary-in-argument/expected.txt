@@ -1,0 +1,30 @@
+==================== Macrame: expansion of OrdinaryInArgument ====================
+
+module OrdinaryInArgument where
+import Macrame
+data Box = Each Int
+each :: [Int] -> [Int]
+each = reverse
+direct :: Macro (Expr -> Expr)
+direct = Macro
+listOf :: Macro (Expr -> Expr)
+listOf = Macro
+a :: [Int]
+a = (each [1, 2])
+b :: [[Int]]
+b = [each ([x | x <- [3]]), each ([x | x <- [3]])]
+c :: Box -> Int
+c = (\ (Each n) -> n)
+==================== Macrame: expansion of Outside ====================
+
+module Outside where
+import Macrame
+data Box = Each Int
+direct :: Macro (Expr -> Expr)
+direct = Macro
+a :: Box -> Int
+a = (\case
+       Each n | n > 0 -> n
+       _ -> 0)
+b :: Int
+b = (let each x = x + 1 in each 1)

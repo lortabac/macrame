@@ -1,0 +1,60 @@
+==================== Macrame: expansion of Equations ====================
+
+module Equations where
+import Macrame
+data Color = Red | Green | Blue
+class Named a where
+  nameOf :: a -> String
+warmth :: Macro ([Con] -> Decls)
+warmth = Macro
+split :: Macro ([Con] -> [Con] -> Decls)
+split = Macro
+named :: Macro (Con -> [Con] -> Decls)
+named = Macro
+inLet :: Macro ([Con] -> Expr)
+inLet = Macro
+inWhere :: Macro ([Con] -> Decls)
+inWhere = Macro
+constants :: Macro ([Var] -> Decls)
+constants = Macro
+predicates :: Macro ([Con] -> Decls)
+predicates = Macro
+warm :: Color -> Bool
+warm Red = True
+warm _ = False
+bright :: Color -> Bool
+bright Red = True
+bright Green = True
+bright Blue = False
+instance Named Color where
+  nameOf Red = "Red"
+  nameOf Green = "Green"
+  nameOf Blue = "Blue"
+score :: Color -> Int
+score c
+  = points c + 1
+  where
+      points :: Color -> Int
+      points Green = 5
+      points Red = 10
+      points _ = 0
+oneValue :: Int
+twoValue :: Int
+oneValue = 0
+twoValue = 0
+isRed :: Color -> Bool
+isBlue :: Color -> Bool
+isRed x
+  = case x of
+      Red -> True
+      _ -> False
+isBlue x
+  = case x of
+      Blue -> True
+      _ -> False
+hot :: Color -> Bool
+hot
+  = (let
+       f Red = True
+       f _ = False
+     in f)

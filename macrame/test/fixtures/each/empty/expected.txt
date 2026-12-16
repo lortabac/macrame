@@ -1,0 +1,19 @@
+==================== Macrame: expansion of Empty ====================
+
+module Empty where
+import Macrame
+data Color = Red | Green
+none :: Macro ([Expr] -> Expr)
+none = Macro
+fallback :: Macro ([Con] -> Decls)
+fallback = Macro
+alternatives :: Macro ([Con] -> Expr)
+alternatives = Macro
+signatures :: Macro ([Var] -> Decls)
+signatures = Macro
+a :: [Int]
+a = []
+pick :: Color -> Int
+pick _ = 0
+b :: Color -> Int
+b = (\case _ -> 0 :: Int)

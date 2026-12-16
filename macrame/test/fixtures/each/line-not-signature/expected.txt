@@ -1,0 +1,8 @@
+LineNotSignature.hs:11:12: error:
+    [Macrame] A loop that stands as a line of a declaration body must produce signatures, 'name :: Type'
+
+LineNotSignature.hs:16:12: error:
+    [Macrame] A loop that stands as a line of a declaration body must produce signatures, 'name :: Type'
+
+LineNotSignature.hs:21:12: error:
+    [Macrame] A loop that stands as a line of a declaration body must produce signatures, 'name :: Type'

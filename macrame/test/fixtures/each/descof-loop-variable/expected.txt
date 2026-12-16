@@ -1,0 +1,14 @@
+==================== Macrame: expansion of DescofLoopVariable ====================
+
+module DescofLoopVariable where
+import Macrame
+outline :: Macro (DataDesc -> Expr)
+outline = Macro
+constrs :: Macro ([Constr] -> Expr)
+constrs = Macro
+outlines :: Macro ([Con] -> Expr)
+outlines = Macro
+data Color = Red | Green
+data Size = Small
+names :: [[String]]
+names = [["Red", "Green"], ["Small"]]

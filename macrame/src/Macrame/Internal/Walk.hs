@@ -42,6 +42,7 @@ import Data.Typeable (TyCon, cast, typeOf, typeRep, typeRepTyCon)
 import GHC.Data.FastString (FastString)
 import GHC.Hs
   ( ConDecl,
+    ExprLStmt,
     FamilyDecl,
     FieldOcc,
     ForeignDecl (..),
@@ -53,11 +54,13 @@ import GHC.Hs
     HsDecl (..),
     HsExpr (..),
     HsFieldBind,
+    HsLocalBindsLR (..),
     HsModule (..),
     HsQuote (..),
     HsTyPat,
     HsType (..),
     HsUntypedSplice (..),
+    HsValBindsLR (..),
     ImportDecl (..),
     ImportDeclQualifiedStyle (..),
     ImportListInterpretation (..),
@@ -68,6 +71,7 @@ import GHC.Hs
     LMatch,
     LPat,
     Match (..),
+    Pat (..),
     PatSynBind (..),
     PromotionFlag (..),
     RecordPatSynField,
@@ -75,6 +79,7 @@ import GHC.Hs
     Sig (..),
     SpliceDecl (..),
     SpliceDecoration (..),
+    StmtLR (..),
     TyClDecl,
   )
 import GHC.Parser.Annotation (LocatedN, getLocA, locA)
@@ -83,12 +88,17 @@ import GHC.Types.Name.Reader (RdrName (..), rdrNameOcc)
 import GHC.Types.SrcLoc (GenLocated (..), SrcSpan, unLoc)
 import Macrame.Internal.Clause
   ( Body (..),
+    Comprehension (..),
     clauseBlock,
     clauseHead,
+    eachAlternative,
+    eachEquation,
+    eachSignature,
+    exprEach,
     keywordOf,
     wholeBodyQuotation,
   )
-import Macrame.Internal.Compat (matchPats, quasiQuoter, rhsList)
+import Macrame.Internal.Compat (bindsList, matchPats, quasiQuoter, rhsList)
 import Macrame.Internal.Diagnostic (Keyword (..), SpreadForm (..))
 
 {- Note [The walk]
@@ -161,6 +171,12 @@ event.
 
 Exports: a name in the export list.
 
+LoopBinds: in a clause body, the variables of a loop's generator
+patterns and the placeholders of its lets. An uppercase loop variable
+is a constructor pattern: no event. The function of an equation loop
+and the name of a signature loop are Defines or Binds, as if written
+without the loop. The words each and Each give no event.
+
 ExprOccurrence, TypeOccurrence, OtherOccurrence: everything else, like
 field names in construction, patterns and updates, fixity declarations,
 pragmas, and the names of a functional dependency.
@@ -186,6 +202,8 @@ data NameRole
     Defines
   | -- | Binds a local name.
     Binds
+  | -- | Binds a loop variable or a placeholder of a loop's @let@.
+    LoopBinds
   | -- | In the import list of an import that is not qualified.
     ImportsByName
   | -- | In the export list.
@@ -402,6 +420,7 @@ go env x
   | Just (_ :: RdrName) <- cast x = []
   | Just e <- cast x = expr env e
   | Just t <- cast x = ty env t
+  | Just (d :: HsDecl GhcPs) <- cast x, inBody env, Just evs <- signatureLoop env d = evs
   | Just p <- cast x = pat env p
   | Just b <- cast x = bind env b
   | Just s <- cast x = sig env s
@@ -456,6 +475,7 @@ expr env0 le@(L l e)
   | Just u <- exprUse le =
       event (ownedBy u.macro u.at env) (ExprUseEvent u)
         : concatMap (go (inUse u.macro u.at env)) u.arguments
+  | inBody env0, Just c <- exprEach le = comprehension env c
   | otherwise = case e of
       HsVar _ n@(L nl r)
         | isExpand r -> [event env (MalformedExpandEvent (locA nl))]
@@ -516,6 +536,7 @@ pat env (L _ p) = concat (gmapQ child p)
 
 bind :: Env -> HsBindLR GhcPs GhcPs -> [Event]
 bind env b = case b of
+  _ | inBody env, Just ms <- eachEquation b -> concatMap (equationLoop env . unLoc) ms
   FunBind {fun_id = n, fun_matches = mg} -> event env (NameEvent here n) : go local mg
   PatBind {pat_lhs = lhs, pat_rhs = rhs} -> go local {binder = here} lhs ++ go local rhs
   PatSynBind _ psb -> patSyn local psb
@@ -559,7 +580,71 @@ sig env s = case s of
 
 -- | The name of the function is in the match context too: skip it.
 match :: Env -> Match GhcPs (LHsExpr GhcPs) -> [Event]
-match env m = concatMap (go env) (matchPats m) ++ go env m.m_grhss
+match env m
+  | inBody env,
+    Just _ <- eachAlternative m =
+      concatMap (go env) (matchPats m) ++ loopRhs env m
+  | otherwise = concatMap (go env) (matchPats m) ++ go env m.m_grhss
+
+-- Loops
+
+-- | Whether the walk is in the body of a clause: only there loops count.
+inBody :: Env -> Bool
+inBody env = case env.current.region of
+  ClauseBody -> True
+  _ -> False
+
+-- | A comprehension loop: its qualifiers and its element.
+comprehension :: Env -> Comprehension -> [Event]
+comprehension env c = concatMap (qualifier env) c.qualifiers ++ go env c.element
+
+-- | One equation of a binding of each: the first pattern is the name of
+-- the function.
+equationLoop :: Env -> Match GhcPs (LHsExpr GhcPs) -> [Event]
+equationLoop env m = case matchPats m of
+  L _ (VarPat _ f) : ps ->
+    event env (NameEvent (defining env) f) : concatMap (go local) ps ++ loopRhs local m
+  ps -> concatMap (go local) ps ++ loopRhs local m
+  where
+    local = env {depth = Local, binder = Binds}
+
+-- | The right sides of an equation or alternative loop: the guards are
+-- its qualifiers.
+loopRhs :: Env -> Match GhcPs (LHsExpr GhcPs) -> [Event]
+loopRhs env m =
+  concat
+    [ concatMap (qualifier env) gs ++ go env body
+    | L _ (GRHS _ gs body) <- rhsList m.m_grhss
+    ]
+    ++ go env m.m_grhss.grhssLocalBinds
+
+-- | A line of declarations that is a signature loop.
+signatureLoop :: Env -> HsDecl GhcPs -> Maybe [Event]
+signatureLoop env d = case d of
+  SpliceD _ (SpliceDecl _ (L _ (HsUntypedSpliceExpr _ e)) BareSplice)
+    | Just c <- exprEach (stripPar e),
+      Just (f, sigTy) <- eachSignature c ->
+        Just
+          ( event env (NameEvent (defining env) f)
+              : go env sigTy
+              ++ concatMap (qualifier env) c.qualifiers
+          )
+  _ -> Nothing
+
+-- | A qualifier of a loop: the variables of a generator pattern and the
+-- placeholders of a let bind in the loop.
+qualifier :: Env -> ExprLStmt GhcPs -> [Event]
+qualifier env q = case unLoc q of
+  BindStmt _ p xs -> go env {binder = LoopBinds} p ++ go env xs
+  LetStmt _ (HsValBinds _ (ValBinds _ bs sigs)) ->
+    concatMap (letBinding . unLoc) (bindsList bs) ++ go env sigs
+  _ -> go env q
+  where
+    letBinding b = case b of
+      FunBind {fun_id = n, fun_matches = mg} ->
+        event env (NameEvent LoopBinds n) : go env mg
+      PatBind {pat_lhs = p, pat_rhs = r} -> go env {binder = LoopBinds} p ++ go env r
+      _ -> go env b
 
 -- | A quasi-quoter is an occurrence. See Note [The walk].
 splice :: Env -> HsUntypedSplice GhcPs -> [Event]

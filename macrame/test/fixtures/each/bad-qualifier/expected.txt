@@ -1,0 +1,8 @@
+BadQualifier.hs:10:38: error:
+    [Macrame] A qualifier of a loop must be a generator or a 'let' of name bindings
+
+BadQualifier.hs:13:40: error:
+    [Macrame] A qualifier of a loop must be a generator or a 'let' of name bindings
+
+BadQualifier.hs:17:25: error:
+    [Macrame] A qualifier of a loop must be a generator or a 'let' of name bindings

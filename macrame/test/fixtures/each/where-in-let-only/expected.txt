@@ -1,0 +1,10 @@
+==================== Macrame: expansion of WhereInLetOnly ====================
+
+module WhereInLetOnly where
+import Macrame
+named :: Macro ([Var] -> Decls)
+named = Macro
+oneType :: Int
+twoType :: Int
+oneType = 1
+twoType = 1

@@ -42,6 +42,7 @@ diagnostic e = case e.what of
   NameEvent role n -> case (keywordOf (unLoc n), role) of
     (Just k, Defines) -> reserved n (KeywordMisused k Defined)
     (Just k, Binds) -> reserved n (KeywordMisused k Bound)
+    (Just k, LoopBinds) -> reserved n (KeywordMisused k Bound)
     (Just k, ImportsByName) -> reserved n (KeywordMisused k Imported)
     (Just MacroWord, _) -> reserved n MacroAsOrdinaryName
     _ -> Nothing

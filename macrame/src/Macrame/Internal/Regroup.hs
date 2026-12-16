@@ -1,3 +1,5 @@
+{-# LANGUAGE MonoLocalBinds #-}
+
 -- | Joining the equations of one function after expansion. Pure.
 --
 -- See Note [Regrouping equations].
@@ -8,20 +10,41 @@ module Macrame.Internal.Regroup
 
     -- * Regrouping
     regroupDecls,
+    regroupBinds,
+
+    -- * Signatures between bindings
+    markApart,
+    isApart,
+    withoutApart,
   )
 where
 
+import Data.Data (Data, gmapT)
+import Data.Type.Equality ((:~:) (..))
+import Data.Typeable (cast, eqT)
+import GHC.Data.FastString (fsLit)
 import GHC.Hs
   ( GhcPs,
     HsBindLR (..),
     HsDecl (..),
+    HsExpr (..),
     LHsBind,
+    LHsBinds,
     LHsDecl,
     MatchGroup (..),
   )
-import GHC.Parser.Annotation (locA, noAnnSrcSpan)
-import GHC.Types.SrcLoc (GenLocated (..), combineSrcSpans, unLoc)
-import Macrame.Internal.Compat (matchPats)
+import GHC.Parser.Annotation (getLocA, locA, noAnnSrcSpan)
+import GHC.Types.Name.Occurrence (mkVarOccFS, occNameString)
+import GHC.Types.Name.Reader (RdrName (..))
+import GHC.Types.SrcLoc
+  ( GenLocated (..),
+    SrcSpan,
+    combineSrcSpans,
+    leftmost_smallest,
+    unLoc,
+  )
+import Language.Haskell.Syntax.Extension (noExtField)
+import Macrame.Internal.Compat (bindsFromList, bindsList, matchPats, mkStubBind)
 
 {- Note [Regrouping equations]
 
@@ -49,6 +72,18 @@ Each equation keeps its own location.
 
 The core works on bindings, through a view of each element, so it can
 serve any list that holds bindings.
+
+Bindings (a let, a where, a class or instance body) keep their
+signatures and pragmas in a list apart, and by the time the writer
+joins them every location in the code is the use's. So when code is
+read, each place where a signature or a pragma stands between two
+bindings gets a marker binding, named Apart% (% can't be written in
+source). An associated type or data instance in a class or instance
+body keeps bindings apart too, as in GHC's parser; a doc comment
+doesn't. A marker stops a join, like a signature in a list of
+declarations, and is dropped after joining. As in declarations, every
+binding counts as generated. A marker counts no node toward the size
+limit, and is left out of the text of code.
 -}
 
 -- | Where a declaration comes from.
@@ -82,6 +117,57 @@ regroupDecls = regroup declView
       ValD x b -> Equation (L l b) (\(L l' b') -> L l' (ValD x b'))
       DocD {} -> Doc
       _ -> Other
+
+-- | Join the equations of bindings: a class or instance body, a let or
+-- a where. All of them are a macro's output. The markers stop a join,
+-- and are dropped. See Note [Regrouping equations].
+regroupBinds :: [LHsBind GhcPs] -> [LHsBind GhcPs]
+regroupBinds =
+  filter (not . isApart) . regroup view . map (Sourced Generated)
+  where
+    view b
+      | isApart b = Other
+      | otherwise = Equation b id
+
+-- | The bindings, with a marker before each one that follows something
+-- that keeps it apart, given by its span: a signature, a pragma, an
+-- associated type or data instance. Bindings and spans are real, from
+-- the source. See Note [Regrouping equations].
+markApart :: [LHsBind GhcPs] -> [SrcSpan] -> [LHsBind GhcPs]
+markApart bs others = case bs of
+  [] -> []
+  first : rest -> first : concat (zipWith marked (first : rest) rest)
+  where
+    marked before b
+      | any (between (getLocA before) (getLocA b)) others = [apart (getLocA b), b]
+      | otherwise = [b]
+    between a b s = after a s && after s b
+    after a b = leftmost_smallest a b == LT
+
+-- | A marker: a binding of no arguments named Apart%.
+apart :: SrcSpan -> LHsBind GhcPs
+apart at = L l (mkStubBind name (L l (HsVar noExtField name)))
+  where
+    l = noAnnSrcSpan at
+    name = L (noAnnSrcSpan at) (Unqual (mkVarOccFS (fsLit apartName)))
+
+-- | The same syntax, with no marker anywhere.
+withoutApart :: forall a. (Data a) => a -> a
+withoutApart x
+  | Just Refl <- eqT @a @(LHsBinds GhcPs) =
+      bindsFromList (map withoutApart (filter (not . isApart) (bindsList x)))
+  | Just (_ :: SrcSpan) <- cast x = x
+  | Just (_ :: RdrName) <- cast x = x
+  | otherwise = gmapT withoutApart x
+
+-- | Whether a binding is a marker.
+isApart :: LHsBind GhcPs -> Bool
+isApart b = case unLoc b of
+  FunBind {fun_id = L _ (Unqual o)} -> occNameString o == apartName
+  _ -> False
+
+apartName :: String
+apartName = "Apart%"
 
 -- | A binding being built: the binding, the origin of its last
 -- equation, the way to put it back, and the docs met since.

@@ -9,6 +9,7 @@ import Examples.Lib
     constructorList,
     constructorNames,
     counter,
+    enum,
     named,
     pair,
     pub,
@@ -30,8 +31,10 @@ main = do
           && pingName Ping == "ping"
           && origin == (0, 0)
           && show (incClicks (Clicks 1)) == "Clicks 2"
-          && colorNames == ["Red", "Green", "Blue"]
+          && fruitNames == ["Apple", "Pear"]
           && start == Red
+          && describe Green == "Green"
+          && [minBound .. maxBound] == [Red, Green, Blue]
           && sizeNames == ["Small", "Large"]
           && smallest == Small
           && show (Rect 1 2) == "Rect {width = 1.0, height = 2.0}"
@@ -45,15 +48,18 @@ expand named Ping pingName "ping"
 -- A counter type and its increment, with names built from 'clicks'.
 expand counter clicks
 
--- | Some colors.
-data Color = Red | Green | Blue deriving (Eq, Show)
+-- Some colors, and describe, which names them.
+expand enum Color [Red, Green, Blue]
 
 -- | Where to start.
 start :: Color
 start = Red
 
--- The names of the colors, from the declaration.
-expand constructorNames colorNames (expand descOf Color)
+-- | Some fruits.
+data Fruit = Apple | Pear deriving (Eq, Show)
+
+-- The names of the fruits, from the declaration.
+expand constructorNames fruitNames (expand descOf Fruit)
 
 -- | Two sizes.
 data Size = Small | Large deriving (Eq, Show)

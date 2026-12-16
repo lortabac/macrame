@@ -1,0 +1,26 @@
+NotInFront.hs:10:23: error:
+    [Macrame] 'each' must stand in front of a list comprehension or a prefix equation
+
+NotInFront.hs:13:16: error:
+    [Macrame] 'each' must stand in front of a list comprehension or a prefix equation
+
+NotInFront.hs:16:26: error:
+    [Macrame] 'each' must stand in front of a list comprehension or a prefix equation
+
+NotInFront.hs:19:25: error:
+    [Macrame] 'each' must stand in front of a list comprehension or a prefix equation
+
+NotInFront.hs:23:5: error:
+    [Macrame] 'each' must stand in front of a list comprehension or a prefix equation
+
+NotInFront.hs:28:5: error:
+    [Macrame] 'each' must stand in front of a list comprehension or a prefix equation
+
+NotInFront.hs:33:5: error:
+    [Macrame] 'each' must stand in front of a list comprehension or a prefix equation
+
+NotInFront.hs:38:5: error:
+    [Macrame] 'each' must stand in front of a list comprehension or a prefix equation
+
+NotInFront.hs:43:7: error:
+    [Macrame] 'each' must stand in front of a list comprehension or a prefix equation

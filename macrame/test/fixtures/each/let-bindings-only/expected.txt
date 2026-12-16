@@ -1,0 +1,12 @@
+==================== Macrame: expansion of LetBindingsOnly ====================
+
+module LetBindingsOnly where
+import Macrame
+laterLet :: Macro ([Var] -> Decls)
+laterLet = Macro
+sameLet :: Macro ([Var] -> Decls)
+sameLet = Macro
+oneType :: Int
+oneType = 1
+twoData :: Int
+twoData = 2

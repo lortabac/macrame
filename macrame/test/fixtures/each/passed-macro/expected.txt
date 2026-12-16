@@ -1,0 +1,12 @@
+==================== Macrame: expansion of PassedMacro ====================
+
+module PassedMacro where
+import Macrame
+double :: Macro (Expr -> Expr)
+double = Macro
+next :: Macro (Expr -> Expr)
+next = Macro
+applyAll :: Macro ([Macro (Expr -> Expr)] -> Expr -> Expr)
+applyAll = Macro
+results :: [Int]
+results = [5 * 2, 5 + 1]

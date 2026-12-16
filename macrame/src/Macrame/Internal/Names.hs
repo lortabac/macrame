@@ -11,14 +11,21 @@ module Macrame.Internal.Names
     PlaceholderKind (..),
     PlaceholderUse (..),
     NameExpr (..),
-    Form (..),
+    NameForm (..),
 
     -- * Reading
     Checked,
     Scope (..),
+    ScopeVariable (..),
+    Placeholder (..),
+    emptyScope,
+    headScope,
+    scopeVariables,
     ClauseNames (..),
     readClauseNames,
+    readLetBindings,
     readNameExpr,
+    namesUsed,
 
     -- * Building
     NameFailure (..),
@@ -46,7 +53,7 @@ import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Set (Set)
 import Data.Set qualified as Set
-import GHC.Data.FastString (FastString, LexicalFastString (..), fsLit, unpackFS)
+import GHC.Data.FastString (LexicalFastString (..), fsLit, unpackFS)
 import GHC.Hs
   ( GRHS (..),
     GRHSs (..),
@@ -84,7 +91,13 @@ import GHC.Utils.Lexeme (startsVarId)
 import GHC.Utils.Outputable (SDoc, ppr, text, (<+>))
 import GHC.Utils.Panic (pprPanic)
 import Language.Haskell.Syntax.Basic (SrcStrictness (..))
-import Macrame.Internal.Clause (Body, Equation (..), loopWordOf, spellingsIn)
+import Macrame.Internal.Clause
+  ( Body,
+    Equation (..),
+    bodySpellingsOutsideLoopLets,
+    loopWordOf,
+    spellingsIn,
+  )
 import Macrame.Internal.Compat
   ( ConArgs (..),
     conPatArgs,
@@ -121,6 +134,16 @@ import Macrame.Internal.Diagnostic
     location,
   )
 import Macrame.Internal.Match (Bindings)
+import Macrame.Internal.NameBinding
+  ( NameBinding (..),
+    NameBindings (..),
+    NameExpr (..),
+    NameForm (..),
+    PlaceholderKind (..),
+    PlaceholderUse (..),
+    nameBindings,
+    noNameBindings,
+  )
 import Macrame.Internal.Pattern (Variable (..))
 import Macrame.Internal.Reader (Variables)
 import Macrame.Internal.Report (sortsOr, termFound)
@@ -183,68 +206,50 @@ used only in other bindings can give any text.
 A name placeholder becomes an unqualified identifier, at the outermost
 use and written in the module being compiled, so it is resolved there.
 A string placeholder becomes a string literal.
+
+A let qualifier of a loop holds name bindings too, read the same way,
+with what the loop has in scope: head variables, loop variables, and
+the placeholders of the where part and of earlier lets. Those are built
+already when the let is: they are not part of its order. A placeholder
+used only in lets of loops, or only by other bindings, can give any
+text.
 -}
 
 -- * Name bindings
 
--- | The name bindings of a clause, each after the ones it uses.
-newtype NameBindings = NameBindings [NameBinding]
-
--- | The bindings, each after the ones it uses.
-nameBindings :: NameBindings -> [NameBinding]
-nameBindings (NameBindings bs) = bs
-
--- | A clause with no @where@ part.
-noNameBindings :: NameBindings
-noNameBindings = NameBindings []
-
--- | One name binding.
-data NameBinding = NameBinding
-  { placeholder :: LocatedN RdrName,
-    kind :: PlaceholderKind,
-    value :: NameExpr,
-    -- | Only a placeholder the body uses has its value checked as a name.
-    use :: PlaceholderUse,
-    -- | The whole binding, for quoted lines.
-    at :: SrcSpan,
-    -- | The whole binding, printed, for when there is no source.
-    written :: SDoc
-  }
-
--- | What a placeholder stands for in the body.
-data PlaceholderKind = NamePlaceholder NameCase | StringPlaceholder
-
--- | Whether the body uses a placeholder.
-data PlaceholderUse = UsedInBody | OnlyInBindings
-
--- | A name expression.
-data NameExpr = NameExpr {at :: SrcSpan, form :: Form, written :: LHsExpr GhcPs}
-
--- | The forms of a name expression.
-data Form
-  = Text FastString
-  | -- | A head variable.
-    FromVariable (LocatedN RdrName)
-  | FromPlaceholder (LocatedN RdrName)
-  | Append NameExpr NameExpr
-  | Capitalize NameExpr
-  | Uncapitalize NameExpr
-  | -- | The prefix, then the name.
-    DropPrefix NameExpr NameExpr
-
--- | What a name expression can refer to.
+-- | What is in scope in a clause, by spelling: head variables, loop
+-- variables and placeholders.
 data Scope = Scope
-  { variables :: Map LexicalFastString Variable,
-    placeholders :: Set LexicalFastString
+  { variables :: Map LexicalFastString ScopeVariable,
+    placeholders :: Map LexicalFastString Placeholder
   }
 
--- | What the @where@ part of a clause gives.
-data ClauseNames = ClauseNames
-  { bindings :: NameBindings,
-    -- | The head variables and the placeholders, with their sorts.
-    variables :: Variables,
-    placeholders :: Set LexicalFastString
-  }
+-- | A head variable or a loop variable.
+data ScopeVariable = MkScopeVariable {kind :: ParameterKind, variable :: Variable}
+
+-- | A placeholder, of the @where@ part or of a loop's @let@, with its
+-- sort: @Var@, @Con@ or @Str@.
+data Placeholder = MkPlaceholder {name :: LocatedN RdrName, sort :: Sort}
+
+-- | Nothing in scope.
+emptyScope :: Scope
+emptyScope = Scope {variables = Map.empty, placeholders = Map.empty}
+
+-- | The head variables of a clause, alone in scope.
+headScope :: Map LexicalFastString Variable -> Scope
+headScope vars =
+  Scope
+    { variables = fmap (\v -> MkScopeVariable {kind = HeadVariable, variable = v}) vars,
+      placeholders = Map.empty
+    }
+
+-- | The sort of everything in scope, for the readers.
+scopeVariables :: Scope -> Variables
+scopeVariables s =
+  Map.union (fmap (\v -> v.variable.sort) s.variables) (fmap (.sort) s.placeholders)
+
+-- | Name bindings, and the scope with their placeholders added.
+data ClauseNames = ClauseNames {bindings :: NameBindings, scope :: Scope}
 
 -- * Reading
 
@@ -276,22 +281,36 @@ data Item = Item
 -- | Read the @where@ part of a clause, with the clause's head
 -- variables. See Note [Name bindings].
 readClauseNames :: Map LexicalFastString Variable -> Equation -> Checked ClauseNames
-readClauseNames vars eq = either (Left . bySpan) Right $ do
-  let written = whereItems eq.binds
+readClauseNames vars eq =
+  readLetBindings (headScope vars) (bodySpellingsOutsideLoopLets eq.body) eq.binds
+
+-- | Read name bindings, in a scope: those of a @where@ part, or of a
+-- loop's @let@. The set has what the code spells, the @let@s of loops
+-- left out: a placeholder spelled only there is used only by other
+-- bindings. See Note [Name bindings].
+readLetBindings ::
+  Scope -> Set LexicalFastString -> HsLocalBinds GhcPs -> Checked ClauseNames
+readLetBindings outer used binds = either (Left . bySpan) Right $ do
+  let written = whereItems binds
       shaped = map item written
       -- The items with the form of a binding: the others are errors, but
       -- these are still read, so every error shows.
       items = [i | Right i <- shaped]
       -- A malformed binding's name is in scope too: no second error where
-      -- another binding uses it.
-      placeholders = Set.fromList [spellingOf n | Right b <- written, Just n <- [bound b]]
-      scope = Scope {variables = vars, placeholders}
-      used = spellingsIn eq.body
+      -- another binding uses it. It reads as a name until its sort is
+      -- known.
+      named =
+        Map.fromList
+          [ (spellingOf n, MkPlaceholder {name = n, sort = Leaf VarSort})
+          | Right b <- written,
+            Just n <- [bound b]
+          ]
+      scope = outer {placeholders = Map.union outer.placeholders named}
       others =
         [d | Left ds <- shaped, d <- toList ds]
           ++ loopPlaceholders items
           ++ uppercaseStrings items
-          ++ clashes vars items
+          ++ clashes outer items
   (bs, ()) <-
     both
       (allOf [binding scope used i | i <- items])
@@ -300,11 +319,19 @@ readClauseNames vars eq = either (Left . bySpan) Right $ do
   pure
     ClauseNames
       { bindings = NameBindings ordered,
-        variables =
-          Map.union
-            (fmap (.sort) vars)
-            (Map.fromList [(spellingOf b.placeholder, sortOf b.kind) | b <- bs]),
-        placeholders
+        scope =
+          outer
+            { placeholders =
+                Map.union
+                  outer.placeholders
+                  ( Map.fromList
+                      [ ( spellingOf b.placeholder,
+                          MkPlaceholder {name = b.placeholder, sort = sortOf b.kind}
+                        )
+                      | b <- bs
+                      ]
+                  )
+            }
       }
 
 -- | The items of a @where@ part, in source order.
@@ -418,10 +445,10 @@ readNameExpr scope le = case unLoc le of
     | Just w <- loopWordOf r ->
         Left (pure (ReservedName MkReservedName {at, use = LoopWordMisused w LoopAsName}))
     | Just v <- Map.lookup s scope.variables ->
-        if v.sort `elem` map Leaf [VarSort, ConSort, StrSort]
+        if v.variable.sort `elem` map Leaf [VarSort, ConSort, StrSort]
           then made (FromVariable n)
-          else Left (pure (operandSort n v.sort))
-    | Set.member s scope.placeholders -> made (FromPlaceholder n)
+          else Left (pure (operandSort n v.variable.sort))
+    | Map.member s scope.placeholders -> made (FromPlaceholder n)
     where
       s = LexicalFastString (occNameFS o)
   OpApp _ a (L _ (HsVar _ (L _ op))) b
@@ -463,17 +490,19 @@ operandSort n s =
               }
       }
 
--- | Placeholders that take the name of a head variable or of an
+-- | Placeholders that take the name of something in scope or of an
 -- earlier placeholder.
-clashes :: Map LexicalFastString Variable -> [Item] -> [Diagnostic]
-clashes vars items = go Map.empty items
+clashes :: Scope -> [Item] -> [Diagnostic]
+clashes scope items = go Map.empty items
   where
     go seen is = case is of
       [] -> []
       i : rest
-        | Just v <- Map.lookup s vars ->
-            twice v.name HeadVariableAndBinding : go seen rest
-        | Just first <- Map.lookup s seen -> twice first TwoBindings : go seen rest
+        | Just v <- Map.lookup s scope.variables ->
+            twice v.variable.name v.kind : go seen rest
+        | Just p <- Map.lookup s scope.placeholders ->
+            twice p.name Placeholder : go seen rest
+        | Just first <- Map.lookup s seen -> twice first Placeholder : go seen rest
         | otherwise -> go (Map.insert s i.placeholder seen) rest
         where
           s = spellingOf i.placeholder
@@ -484,7 +513,7 @@ clashes vars items = go Map.empty items
                     { name = unLoc i.placeholder,
                       first = getLocA first,
                       second = getLocA i.placeholder,
-                      binders = k
+                      binders = MkBinders {first = k, second = Placeholder}
                     }
               )
 
@@ -494,12 +523,16 @@ inOrder bs = case nonEmpty [cyclic c | CyclicSCC c <- sccs] of
   Just ds -> Left ds
   Nothing -> Right (stable Set.empty bs)
   where
-    -- Source order, each binding after the ones it uses.
+    -- Source order, each binding after the ones it uses. A placeholder
+    -- of another group (the where part, an earlier let) is built
+    -- already.
     stable done todo = case break (ready done) todo of
       (_, []) -> []
       (before, b : after) ->
         b : stable (Set.insert (spellingOf b.placeholder) done) (before ++ after)
-    ready done b = all (`Set.member` done) (placeholdersIn b.value)
+    own = Set.fromList [spellingOf b.placeholder | b <- bs]
+    ready done b =
+      all (\p -> Set.member p done || not (Set.member p own)) (placeholdersIn b.value)
     sccs =
       stronglyConnComp
         [(b, spellingOf b.placeholder, placeholdersIn b.value) | b <- bs]
@@ -529,7 +562,7 @@ namesUsed e = concatMap named (formsIn e)
       _ -> []
 
 -- | The forms of a name expression and of its parts.
-formsIn :: NameExpr -> [Form]
+formsIn :: NameExpr -> [NameForm]
 formsIn e =
   e.form : case e.form of
     Append a b -> formsIn a ++ formsIn b
@@ -625,7 +658,12 @@ evaluate b texts e = case e.form of
     Nothing -> panic (text "unbound:" <+> ppr (unLoc n))
   FromPlaceholder n -> case Map.lookup (spellingOf n) texts of
     Just v -> Right v
-    Nothing -> panic (text "not built:" <+> ppr (unLoc n))
+    -- A placeholder built before these bindings: of the where part, or
+    -- of an earlier let of a loop. Its term is in the bindings.
+    Nothing -> case (.node) <$> Map.lookup (spellingOf n) b of
+      Just (Ident i) -> Right (occNameString (rdrNameOcc i.name))
+      Just (Lit l) | StringLit s <- l.value -> Right (unpackFS s)
+      _ -> panic (text "not built:" <+> ppr (unLoc n))
   Append x y -> (++) <$> evaluate b texts x <*> evaluate b texts y
   Capitalize x -> capitalize <$> evaluate b texts x
   Uncapitalize x -> uncapitalize <$> evaluate b texts x

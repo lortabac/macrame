@@ -1,0 +1,10 @@
+==================== Macrame: expansion of LetPerElement ====================
+
+module LetPerElement where
+import Macrame
+accessors :: Macro (Var -> [Var] -> Decls)
+accessors = Macro
+getName :: Int
+getAge :: Int
+getName = 0
+getAge = 0

@@ -20,9 +20,10 @@ module Macrame.Internal.Check
   )
 where
 
+import Data.Data (Data)
 import Data.Foldable (traverse_)
 import Data.Functor.Compose (Compose (..))
-import Data.List (find)
+import Data.List (find, sortBy)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
@@ -31,14 +32,16 @@ import Data.Maybe (listToMaybe)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import GHC.Data.FastString (LexicalFastString (..))
+import GHC.Hs (ExprLStmt, GhcPs, LHsExpr, StmtLR (..))
 import GHC.Parser.Annotation (LocatedN, getLocA, noAnnSrcSpan)
-import GHC.Types.Name.Occurrence (OccName, mkTyVarOccFS, occNameFS)
+import GHC.Types.Name.Occurrence (OccName, mkTyVarOccFS, occNameFS, occNameString)
 import GHC.Types.Name.Reader (RdrName, mkRdrUnqual, rdrNameOcc)
-import GHC.Types.SrcLoc (GenLocated (..), SrcSpan, unLoc)
+import GHC.Types.SrcLoc (GenLocated (..), SrcSpan, leftmost_smallest, unLoc)
 import GHC.Unit.Module (Module, moduleName)
 import GHC.Utils.Lexeme (isLexConId, isLexVarId)
 import GHC.Utils.Outputable (SDoc, ppr, text)
-import Macrame.Internal.Clause (keywordOf)
+import GHC.Utils.Panic (pprPanic)
+import Macrame.Internal.Clause (keywordOf, spellingsInside, spellingsOutsideLoopLets)
 import Macrame.Internal.Description (constrEntity)
 import Macrame.Internal.Diagnostic
   ( Alternatives (..),
@@ -46,12 +49,19 @@ import Macrame.Internal.Diagnostic
     AmbiguousSort (..),
     AmbiguousType (..),
     Argument (..),
+    Binders (..),
+    BindingProblem (..),
+    BoundTwice (..),
     DeclsVariable (..),
     Diagnostic (..),
+    EachProblem (..),
+    MalformedEach (..),
+    MalformedNameBinding (..),
     MalformedSpread (..),
     Mismatch (..),
     NotLocalReason (..),
     NotLocalType (..),
+    ParameterKind (..),
     PassedMacroHasSortVariables (..),
     Place (..),
     Reported (..),
@@ -67,8 +77,19 @@ import Macrame.Internal.Diagnostic
     UnknownTypeReason,
     UnsupportedDeclaration (..),
     UnsupportedFeature,
+    UnusedMacroParameter (..),
     WrongFieldCount (..),
     WrongNumberOfArguments (..),
+  )
+import Macrame.Internal.NameBinding (NameBinding (..), nameBindings)
+import Macrame.Internal.Names
+  ( ClauseNames (..),
+    Placeholder (..),
+    Scope (..),
+    ScopeVariable (..),
+    namesUsed,
+    readLetBindings,
+    scopeVariables,
   )
 import Macrame.Internal.Pattern
   ( Lookups (..),
@@ -76,10 +97,22 @@ import Macrame.Internal.Pattern
     andThen,
     badTag,
     lookupThen,
+    readPattern,
     reject,
+    variablesOf,
   )
-import Macrame.Internal.Reader (TagLookup (..), Variables, boundSort, isTagName, toData)
-import Macrame.Internal.Report (sortsOr, termFound)
+import Macrame.Internal.Pattern qualified as Pattern
+import Macrame.Internal.Reader
+  ( Got (..),
+    TagLookup (..),
+    Variables,
+    boundSort,
+    isTagName,
+    readBodyExpr,
+    readRepeated,
+    toData,
+  )
+import Macrame.Internal.Report (anyList, sortsOr, termFound)
 import Macrame.Internal.Resolve (Resolved)
 import Macrame.Internal.Scope (Entity, toGlobal)
 import Macrame.Internal.Signature (BlockReason (..), Blocker (..), Verdict (..))
@@ -112,8 +145,13 @@ import Macrame.Internal.Term
     Identifier (..),
     Literal (..),
     LiteralValue (..),
+    Loop (..),
+    LoopSyntax (..),
     Node (..),
+    Pattern (..),
     Piece (..),
+    Qualifier (..),
+    RepeatedSyntax (..),
     SiteKind (..),
     Sorted (..),
     Syntax (..),
@@ -122,10 +160,12 @@ import Macrame.Internal.Term
     Use (..),
     WrittenAs (..),
     pprTerm,
+    spelling,
     useWithArguments,
     useWithMacro,
     withHoles,
   )
+import Macrame.Internal.Term qualified as Term
 
 {- Note [Checking sorts]
 
@@ -192,6 +232,22 @@ Bound, not a name: it is not looked up. Neither is a name in a clause
 of another module. Those are resolved during expansion: see
 Note [Expansion] in "Macrame.Internal.Expand".
 
+Loops: the qualifiers are checked left to right, each in the scope the
+ones before it make. Then the repeated code is read and checked.
+
+- A generator's list gives the sort of the elements: a head variable or
+  a use by its sort, a ':' chain by its tail, anything else (a list
+  written out, a comprehension) is read against [Expr].
+- The pattern is read against that sort. It must not fail, and its
+  variables can't be spelled like anything in scope.
+- A let reads name bindings.
+- A loop variable or placeholder that nothing after it spells is
+  unused.
+- The element of a comprehension is checked against the sort of the
+  elements (Expr in code). The other forms are code.
+- A use taken as it is, as a generator's list, leaves the loop as it
+  is, with no message.
+
 A name that refers to a suspended macro blocks the check: nothing is
 reported. Mismatches are reported where the term is, with the place it
 inherits (an argument, a body). One binder can give two holes (a
@@ -243,17 +299,22 @@ data TypeResolution = TypeResolution {verdict :: TypeVerdict, resolved :: Resolv
 
 -- | What checking needs from outside.
 data Env m = Env
-  { -- | Constructor and shape lookups. The tag lookup is not used
-    -- here.
+  { -- | Tag, constructor and shape lookups. The tag lookup serves the
+    -- code of loops, read here, and their generator patterns.
     lookups :: Lookups m,
     -- | Look a macro name up.
     macro :: LocatedN RdrName -> m MacroLookup,
     -- | Look up the type named after descOf.
     typeName :: LocatedN RdrName -> m TypeLookup,
-    -- | The variables of the clause's head, and its placeholders.
-    variables :: Variables,
-    -- | Which of 'variables' are placeholders, for messages.
-    placeholders :: Set LexicalFastString,
+    -- | What is in scope: head variables, loop variables, placeholders.
+    scope :: Scope,
+    -- | The module the clause is written in.
+    here :: Module,
+    -- | Whether a generator pattern can fail on an element of its list.
+    fallible :: Pattern -> m Bool,
+    -- | Report a loop variable or a placeholder of a loop that is not
+    -- used.
+    unused :: UnusedMacroParameter -> m (),
     -- | A term for a message: its source, or else its printed form.
     shown :: SrcSpan -> SDoc -> Shown
   }
@@ -353,7 +414,7 @@ sortShown = Shown . pprSort
 -- | What a head variable or a placeholder is, with its sort.
 boundTerm :: Env m -> RdrName -> Sort -> TermKind
 boundTerm env n s
-  | Set.member (LexicalFastString (occNameFS (rdrNameOcc n))) env.placeholders =
+  | Map.member (LexicalFastString (occNameFS (rdrNameOcc n))) env.scope.placeholders =
       PlaceholderTerm (sortShown s)
   | otherwise = VariableTerm (sortShown s)
 
@@ -493,7 +554,7 @@ holeResult env k t u m
 structure :: (Monad m) => Env m -> Where -> Sort -> Term -> Reading m Term
 structure env w s t = case (s, t.node) of
   _ | Just x <- tupleSpread s t -> inStructure x
-  _ | Just r <- walkParts (sorted env) w s t -> r
+  _ | Just r <- walkParts env andThen sorted w s t -> r
   (Sort.Unit, Unit) -> pure t
   (Shape e, _) | Just g <- tagged t -> shapeTag env w' e t g.tag g.fields
   (Leaf VarSort, Ident i) -> case nameForm i.name of
@@ -511,43 +572,49 @@ structure env w s t = case (s, t.node) of
     w' = part w
     wrong k = mismatch env w.place (sortShown s) k t
 
--- | The parts of a list, a ':' chain, a tuple or an annotated term, each
--- at its sort. Nothing for other terms, or a tuple of the wrong size.
+-- | The parts of a list, a ':' chain, a loop, a tuple or an annotated
+-- term, each at its sort. Nothing for other terms, or a tuple of the
+-- wrong size.
 --
--- Shared by 'structure' and 'pending', so both read the same parts.
+-- Shared by 'structure' and 'pending', so both read the same parts. A
+-- loop's qualifiers are checked with 'Reading', then its element with
+-- the check given: @after@ runs one, then the other.
 walkParts ::
-  (Applicative f) =>
-  (Where -> Sort -> Term -> f Term) ->
+  (Monad m, Applicative f) =>
+  Env m ->
+  (Reading m (Maybe (Opened m)) -> (Maybe (Opened m) -> f Term) -> f Term) ->
+  (Env m -> Where -> Sort -> Term -> f Term) ->
   Where ->
   Sort ->
   Term ->
   Maybe (f Term)
-walkParts go w s t = case (s, t.node) of
+walkParts env after go w s t = case (s, t.node) of
   (Sort.List e, List ts) -> Just ((\ys -> t {node = List ys}) <$> traverse (element e) ts)
   (Sort.List e, ConsChain xs tl) ->
     Just $
       (\ys u -> t {node = ConsChain ys u})
-        <$> traverse (go w' e) xs
-        <*> go w' s tl
+        <$> traverse (go env w' e) xs
+        <*> go env w' s tl
+  (Sort.List e, Unchecked l) -> Just (loopTerm env after t l (\env' -> go env' w' e))
   (Sort.Tuple a b cs, Tuple x y zs)
     | length cs == length zs ->
         Just $
           (\x' y' zs' -> t {node = Tuple x' y' zs'})
-            <$> go w' a x
-            <*> go w' b y
-            <*> sequenceA (zipWith (go w') cs zs)
+            <$> go env w' a x
+            <*> go env w' b y
+            <*> sequenceA (zipWith (go env w') cs zs)
   (Sort.Annotated s1 s2, Annotated e ty) ->
     Just $
       (\e' ty' -> t {node = Annotated e' ty'})
-        <$> go w' s1 e
-        <*> go w' {writtenAs = AsType} s2 ty
+        <$> go env w' s1 e
+        <*> go env w' {writtenAs = AsType} s2 ty
   _ -> Nothing
   where
     w' = part w
     -- The list of a spread has the sort of the whole list.
     element e x = case x.node of
-      Spreading y -> (\y' -> x {node = Spreading y'}) <$> go (inSpreadList w') s y
-      _ -> go w' e x
+      Spreading y -> (\y' -> x {node = Spreading y'}) <$> go env (inSpreadList w') s y
+      _ -> go env w' e x
 
 -- | A tag and its fields, as written.
 data Tagged = Tagged {tag :: Identifier, fields :: [Term]}
@@ -684,7 +751,7 @@ use ::
   Reading m Used
 use env t u result
   | Just _ <- keywordOf name = taken
-  | Just s <- boundSort env.variables name = case s of
+  | Just s <- boundSort (inScope env) name = case s of
       -- Its variables are the clause's: none to fix.
       Macro m -> applied Nothing [] m
       _ ->
@@ -838,6 +905,11 @@ type Later m = Compose (Reading m) (Pending m)
 now :: (Applicative m) => Reading m a -> Later m a
 now x = Compose (pure <$> x)
 
+-- | Like 'andThen', for the pending path: the first part runs in the
+-- first pass.
+later :: (Monad m) => Reading m a -> (a -> Later m b) -> Later m b
+later x k = Compose (x `andThen` (getCompose . k))
+
 -- | The first pass on a term at a parameter. See Note [Sort variables].
 pending :: (Monad m) => Env m -> Where -> Sort -> Term -> Later m Term
 pending env w s t
@@ -877,7 +949,7 @@ pendingBare env w s t = case t.node of
   Spreading _ -> now (inStructure t)
   _
     | Just x <- tupleSpread s t -> now (inStructure x)
-    | Just r <- walkParts (pending env) w s t -> r
+    | Just r <- walkParts env later pending w s t -> r
     | Variable _ <- s ->
         Compose $
           pure
@@ -985,6 +1057,8 @@ codeAt env w c t = case (c, w.writtenAs) of
     Code k | TySyntax _ <- k.syntax -> wrong TypeTerm
     TypeForm x ->
       (\x' -> t {node = TypeForm x'}) <$> sorted env w' {writtenAs = AsType} ty x
+    -- A list expression.
+    Unchecked l -> loopTerm env andThen t l (\env' -> sorted env' w' sortOf)
     _ -> neutral ExprHole ExpressionTerm
   (ExprCode, AsType) -> case t.node of
     Ident _ -> pure t
@@ -1052,6 +1126,12 @@ holes env w c t = (\hs -> t {node = Code (withHoles hs c)}) <$> traverse one c.h
       LineSite -> hole env w LineHole x
       SpreadSite e ->
         sorted env (spreadAt e) (Sort.List (elementSort e)) x
+      LoopSite _ -> case x.node of
+        Unchecked l -> loopTerm env andThen x l (\env' r -> code env' r)
+        _ -> pprPanic "Macrame.Internal.Check.holes" (pprTerm x)
+    code env' r = case r.node of
+      Code k -> holes env' w k r
+      _ -> pprPanic "Macrame.Internal.Check.holes" (pprTerm r)
     spreadAt e =
       Where
         { place = InSpreadList,
@@ -1087,3 +1167,259 @@ hole env w k t =
       _ -> case k of
         TypeHole -> codeAt env w {writtenAs = AsType} TyCode x
         _ -> codeAt env w {writtenAs = AsExpression} ExprCode x
+
+-- * Loops
+
+-- | A loop whose qualifiers are checked: the scope they make, and the
+-- repeated code, read but not checked.
+data Opened m = Opened {env :: Env m, qualifiers :: [Qualifier], repeated :: Term}
+
+-- | A loop: its qualifiers, then its repeated code with the check
+-- given, in the loop's scope. A loop over a use taken as it is stays
+-- unchecked. See Note [Checking sorts].
+loopTerm ::
+  (Monad m, Applicative f) =>
+  Env m ->
+  (Reading m (Maybe (Opened m)) -> (Maybe (Opened m) -> f Term) -> f Term) ->
+  Term ->
+  LoopSyntax ->
+  (Env m -> Term -> f Term) ->
+  f Term
+loopTerm env after t l check =
+  after (openLoop env l) $ \o -> case o of
+    Nothing -> pure t
+    Just x ->
+      (\r -> t {node = Loop MkLoop {at = l.at, qualifiers = x.qualifiers, repeated = r}})
+        <$> check x.env x.repeated
+
+-- | Check the qualifiers of a loop, and read its repeated code. Nothing
+-- if a generator's list is a use taken as it is.
+openLoop :: (Monad m) => Env m -> LoopSyntax -> Reading m (Maybe (Opened m))
+openLoop env0 l = go env0 [] l.qualifiers
+  where
+    go env done qs = case qs of
+      [] ->
+        Compose (Readable <$> traverse_ env.unused (unusedInLoop l (reverse done)))
+          *> (opened env (map (.qualifier) (reverse done)) <$> fromGot (readRepeated' env))
+      q : rest ->
+        qualifier env (usedAfter rest) q `andThen` \r -> case r of
+          Nothing -> pure Nothing
+          Just (env', q') -> go env' (CheckedQualifier {syntax = q, qualifier = q'} : done) rest
+    opened env qs r = Just Opened {env, qualifiers = qs, repeated = r}
+    readRepeated' env = readRepeated env.lookups.tag env.here (inScope env) l.repeated
+    -- What the code after a qualifier spells, the lets of loops left out.
+    usedAfter rest =
+      Set.unions (map spellingsOutsideLoopLets (generatorLists rest))
+        <> repeatedSpellings spellingsOutsideLoopLets l.repeated
+
+-- | One qualifier, with what the code after it spells: the scope it
+-- makes, and the qualifier checked. Nothing for a generator over a use
+-- taken as it is.
+qualifier ::
+  (Monad m) =>
+  Env m ->
+  Set LexicalFastString ->
+  ExprLStmt GhcPs ->
+  Reading m (Maybe (Env m, Qualifier))
+qualifier env used (L _ s) = case s of
+  BindStmt _ pat xs ->
+    fromGot (readBodyExpr env.lookups.tag env.here (inScope env) xs) `andThen` \t ->
+      generatorList env t `andThen` \g -> case g of
+        Nothing -> pure Nothing
+        Just (srt, list) ->
+          Compose (readPattern patternEnv srt pat) `andThen` \p ->
+            Compose (Readable <$> env.fallible p) `andThen` \bad ->
+              if bad
+                then reject (fallible pat)
+                else case loopClashes env.scope p of
+                  d : ds -> Compose (pure (Unreadable (d :| ds)))
+                  [] ->
+                    let env' = scoped (withLoopVariables p env.scope) env
+                     in pure (Just (env', Generator p list))
+  LetStmt _ binds -> case readLetBindings env.scope used binds of
+    Left ds -> Compose (pure (Unreadable ds))
+    Right cn -> pure (Just (scoped cn.scope env, LetBindings cn.bindings))
+  -- The reader lets only generators and lets through.
+  _ -> pprPanic "Macrame.Internal.Check.qualifier" (ppr s)
+  where
+    patternEnv =
+      Pattern.Env
+        { lookups = env.lookups,
+          here = env.here,
+          shown = \q -> env.shown (getLocA q) (ppr q)
+        }
+    fallible pat =
+      MalformedEach
+        MkMalformedEach
+          { at = getLocA pat,
+            problem = FallibleGenerator (env.shown (getLocA pat) (ppr pat))
+          }
+
+-- | The list of a generator, checked, and the sort of its elements.
+-- Nothing for a use taken as it is. See Note [Checking sorts].
+generatorList :: (Monad m) => Env m -> Term -> Reading m (Maybe (Sort, Term))
+generatorList env t =
+  (\ps g -> (\(srt, x) -> (srt, x {metadata = x.metadata ++ ps})) <$> g)
+    <$> traverse (piece env w) t.metadata
+    <*> bareList t {metadata = []}
+  where
+    w = Where {place = InGeneratorList, writtenAs = AsExpression, argument = Nothing}
+    bareList x = case x.node of
+      Bound b
+        | Sort.List srt <- b.sort -> pure (Just (srt, x))
+        | otherwise ->
+            mismatch env w.place anyList (boundTerm env (unLoc b.name) b.sort) x
+      Use u -> listOf <$> use env x u (listResult x)
+      ConsChain xs tl ->
+        generatorList env tl `andThen` \g -> case g of
+          Nothing -> pure Nothing
+          Just (srt, tl') ->
+            (\ys -> Just (srt, x {node = ConsChain ys tl'}))
+              <$> traverse (sorted env (part w) srt) xs
+      List _ -> exprs x
+      Unchecked _ -> exprs x
+      _ -> mismatch env w.place anyList ExpressionTerm x
+    exprs x = (\y -> Just (Leaf ExprSort, y)) <$> sorted env w (Sort.List code) x
+    code = Leaf ExprSort
+    listResult x m = case m.result of
+      Returns (Sort.List _) -> pure ()
+      r -> mismatch env w.place anyList (useTerm r) x
+    listOf used = case used.sort of
+      Just MacroSort {result = Returns (Sort.List srt)} -> Just (srt, used.term)
+      _ -> Nothing
+
+-- | The loop variables of a pattern spelled like something in scope.
+loopClashes :: Scope -> Pattern -> [Diagnostic]
+loopClashes scope p =
+  [ MalformedNameBinding
+      MkMalformedNameBinding
+        { problem =
+            BoundTwice
+              MkBoundTwice
+                { name = unLoc v.name,
+                  first,
+                  second = getLocA v.name,
+                  binders = MkBinders {first = k, second = LoopVariable}
+                }
+        }
+  | v <- firstPlaces (variablesOf p),
+    Just InScope {at = first, kind = k} <- [clash v]
+  ]
+  where
+    clash v = case Map.lookup (spelling v) scope.variables of
+      Just x -> Just InScope {at = getLocA x.variable.name, kind = x.kind}
+      Nothing ->
+        (\x -> InScope {at = getLocA x.name, kind = Placeholder})
+          <$> Map.lookup (spelling v) scope.placeholders
+
+-- | Where something in scope is bound, and what it is.
+data InScope = InScope {at :: SrcSpan, kind :: ParameterKind}
+
+-- | The scope with the loop variables of a pattern.
+withLoopVariables :: Pattern -> Scope -> Scope
+withLoopVariables p scope =
+  scope
+    { variables =
+        Map.union
+          ( Map.fromList
+              [ (spelling v, MkScopeVariable {kind = LoopVariable, variable = v})
+              | v <- firstPlaces (variablesOf p)
+              ]
+          )
+          scope.variables
+    }
+
+-- | Each variable at its first place.
+firstPlaces :: [Term.Variable] -> [Term.Variable]
+firstPlaces = go Set.empty
+  where
+    go seen vs = case vs of
+      [] -> []
+      v : rest
+        | Set.member (spelling v) seen -> go seen rest
+        | otherwise -> v : go (Set.insert (spelling v) seen) rest
+
+-- | The loop variables and placeholders of a loop that nothing after
+-- them spells: no later generator list, no name expression of the
+-- loop's lets, not the repeated code. Names that start with @_@ are
+-- left out.
+unusedInLoop :: LoopSyntax -> [CheckedQualifier] -> [UnusedMacroParameter]
+unusedInLoop l qs =
+  concat (zipWith one (drop 1 (tailsOf (map (.syntax) qs))) (map (.qualifier) qs))
+  where
+    tailsOf xs = case xs of
+      [] -> [[]]
+      _ : rest -> xs : tailsOf rest
+    lets =
+      Set.fromList
+        [ s
+        | CheckedQualifier {qualifier = LetBindings ns} <- qs,
+          b <- nameBindings ns,
+          s <- namesUsed b.value
+        ]
+    repeated = repeatedSpellings spellingsInside l.repeated
+    one rest q = [u | u <- introduced q, idle rest u]
+    introduced q = case q of
+      Generator p _ ->
+        [unused ((.name) v) LoopVariable | v <- firstPlaces (variablesOf p)]
+      LetBindings ns ->
+        [ unused b.placeholder Placeholder
+        | b <- sortBy (\x y -> leftmost_smallest x.at y.at) (nameBindings ns)
+        ]
+    idle rest u =
+      not (Set.member s (listsIn rest <> lets <> repeated))
+        && take 1 (occNameString (rdrNameOcc u.name)) /= "_"
+      where
+        s = LexicalFastString (occNameFS (rdrNameOcc u.name))
+    listsIn rest = Set.unions (map spellingsInside (generatorLists rest))
+    unused n k = MkUnusedMacroParameter {at = getLocA n, name = unLoc n, kind = k}
+
+-- | A qualifier as written, and checked.
+data CheckedQualifier = CheckedQualifier
+  { syntax :: ExprLStmt GhcPs,
+    qualifier :: Qualifier
+  }
+
+-- | The lists of the generators among some qualifiers.
+generatorLists :: [ExprLStmt GhcPs] -> [LHsExpr GhcPs]
+generatorLists qs = [xs | L _ (BindStmt _ _ xs) <- qs]
+
+-- | What some repeated code spells, by a function on syntax.
+repeatedSpellings ::
+  (forall a. (Data a) => a -> Set LexicalFastString) ->
+  RepeatedSyntax ->
+  Set LexicalFastString
+repeatedSpellings f r = case r of
+  ElementSyntax e -> f e
+  EquationSyntax b -> f b
+  AlternativeSyntax m -> f m
+  SignatureSyntax sig -> f sig
+
+-- | The same environment, with another scope. Built in full: @scope@ is
+-- also a field of t'ClauseNames', so a record update would be ambiguous.
+scoped :: Scope -> Env m -> Env m
+scoped s env =
+  Env
+    { lookups = env.lookups,
+      macro = env.macro,
+      typeName = env.typeName,
+      scope = s,
+      here = env.here,
+      fallible = env.fallible,
+      unused = env.unused,
+      shown = env.shown
+    }
+
+-- | The sorts of what is in scope, for the readers.
+inScope :: Env m -> Variables
+inScope env = scopeVariables env.scope
+
+-- | A result of the readers, as a verdict.
+fromGot :: (Functor m) => m (Got a) -> Reading m a
+fromGot =
+  Compose
+    . fmap
+      ( \g -> case g of
+          Got a -> Readable a
+          Rejected ds -> Unreadable ds
+      )

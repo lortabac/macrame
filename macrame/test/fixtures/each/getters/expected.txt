@@ -1,0 +1,17 @@
+==================== Macrame: expansion of Getters ====================
+
+module Getters where
+import Macrame
+data RecordDesc = Record Con [Field]
+data FieldMeta = Optional
+fieldType :: Macro (Field -> Ty)
+fieldType = Macro
+getters :: Macro (RecordDesc -> Decls)
+getters = Macro
+user :: Macro RecordDesc
+user = Macro
+data User = User {userName :: String, userAge :: Maybe Int}
+getUserName :: User -> String
+getUserAge :: User -> (Maybe Int)
+getUserName r = userName r
+getUserAge r = userAge r

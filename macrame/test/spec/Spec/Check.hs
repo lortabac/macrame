@@ -12,9 +12,8 @@ import Data.Functor.Identity (Identity (..))
 import Data.List (intercalate, sort)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
-import Data.Set qualified as Set
 import GHC.Data.FastString (LexicalFastString (..), fsLit)
-import GHC.Parser.Annotation (LocatedN)
+import GHC.Parser.Annotation (LocatedN, noLocA)
 import GHC.Types.Name.Occurrence
   ( isDataOcc,
     isVarOcc,
@@ -46,9 +45,11 @@ import Macrame.Internal.Check
     typeVerdict,
   )
 import Macrame.Internal.Clause (Body (..), snippet, wholeBodyQuotation)
+import Macrame.Internal.Coverage (canFail)
 import Macrame.Internal.Diagnostic
   ( Argument (..),
     Diagnostic,
+    ParameterKind (..),
     Place (..),
     Reported (..),
     Shown (..),
@@ -56,7 +57,9 @@ import Macrame.Internal.Diagnostic
     UnsupportedFeature (..),
     location,
   )
+import Macrame.Internal.Names (Placeholder (..), Scope (..), ScopeVariable (..))
 import Macrame.Internal.Pattern (Lookups (..))
+import Macrame.Internal.Pattern qualified as Pattern
 import Macrame.Internal.Reader (Got (..), readBodyDecls, readBodyExpr, readBodyType)
 import Macrame.Internal.Report (message)
 import Macrame.Internal.Scope (Entity (..), asValue)
@@ -249,6 +252,150 @@ spreadTests tc =
       "'spread' cannot be part of a tuple or tag that is read as a structure, not as code"
     inExpr = Outermost UseInExpression
 
+loopTests :: Toolchain -> [Test]
+loopTests tc =
+  [ -- The sort of the elements, by the list.
+    gives tc exprs (ex "each [x | x <- xs]") (At exprList) (ok "each [<x> | x <- <xs>]"),
+    gives
+      tc
+      []
+      (ex "each [x | x <- [1, 2]]")
+      (At exprList)
+      (ok "each [<x> | x <- [1, 2]]"),
+    gives tc cons (ex "each [C | C <- cs]") (At conList) (ok "each [<C> | C <- <cs>]"),
+    gives
+      tc
+      cons
+      (ex "each [C | C <- B : cs]")
+      (At conList)
+      (ok "each [<C> | C <- B : <cs>]"),
+    gives
+      tc
+      []
+      (ex "each [y | y <- 1 : each [x | x <- [2]]]")
+      (At exprList)
+      (ok "each [<y> | y <- 1 : each [<x> | x <- [2]]]"),
+    gives
+      tc
+      []
+      (ex "each [x | x <- expand tyOnly]")
+      (At exprList)
+      (inGenerator "'expand tyOnly', a use of sort Ty"),
+    gives
+      tc
+      [("x", expr)]
+      (ex "each [y | y <- x]")
+      (At exprList)
+      (inGenerator "'x', a variable of sort Expr"),
+    gives
+      tc
+      []
+      (ex "each [y | y <- (1, 2)]")
+      (At exprList)
+      (inGenerator "'(1, 2)', an expression"),
+    gives
+      tc
+      cons
+      (ex "each [C | C <- 1 : cs]")
+      (At conList)
+      (mismatchIn "in the list of a generator" "Con" "'1', an expression"),
+    -- A use taken as it is: the loop stays as it is, with no message.
+    gives
+      tc
+      []
+      (ex "each [x | x <- expand skipped]")
+      (At exprList)
+      (ok "each [x | x <- expand skipped]"),
+    -- The element, at the sort of the list's elements, or as code.
+    gives
+      tc
+      cons
+      (ex "each [1 | C <- cs]")
+      (At conList)
+      (inArg "Con" "'1', an expression"),
+    gives
+      tc
+      exprs
+      (ex "each [x + 1 | x <- xs]")
+      (At expr)
+      (ok "each [{e: Hole%0 + 1 | Hole%0 = <x>} | x <- <xs>]"),
+    -- The pattern.
+    gives
+      tc
+      exprs
+      (ex "each [1 | 0 <- xs]")
+      (At exprList)
+      "The generator pattern '0' can fail on an element of its list",
+    gives
+      tc
+      cons
+      (ex "each [1 | [] <- cs]")
+      (At exprList)
+      "Wrong sort in a pattern expected: Con found: '[]', a list pattern",
+    -- Clashes and lets.
+    gives
+      tc
+      (("x", expr) : exprs)
+      (ex "each [x | x <- xs]")
+      (At exprList)
+      (twice "x" "Test.hs:2:16: loop variable <no location info>: head variable"),
+    givesWith
+      tc
+      (("p", varS) : exprs)
+      ["p"]
+      (ex "each [x | x <- xs, let p = \"q\"]")
+      (At exprList)
+      (twice "p" "Test.hs:2:29: second binding <no location info>: first binding"),
+    gives
+      tc
+      exprs
+      (ex "each [x | x <- xs, x <- xs]")
+      (At exprList)
+      (twice "x" "Test.hs:2:16: first binding Test.hs:2:25: second binding"),
+    gives
+      tc
+      cons
+      (ex "each [n | C <- cs, let n = show C]")
+      (At exprList)
+      (ok "each [<n> | C <- <cs>, let ..]"),
+    givesWith
+      tc
+      (("p", varS) : cons)
+      ["p"]
+      (ex "each [n | C <- cs, let n = p ++ C]")
+      (At (listOf varS))
+      (ok "each [<n> | C <- <cs>, let ..]"),
+    -- A let only: one copy.
+    gives
+      tc
+      [("t", conS)]
+      (ex "each [n | let n = show t]")
+      (At exprList)
+      (ok "each [<n> | let ..]"),
+    -- The pending path.
+    gives
+      tc
+      exprs
+      (ex "expand listy (each [x | x <- xs])")
+      (Outermost UseInExpression)
+      (ok "expand listy each [<x> | x <- <xs>]"),
+    -- In code: an equation loop.
+    gives
+      tc
+      cons
+      (ds "each f C | C <- cs = 1")
+      (Body ReturnsDecls)
+      (ok "{d: Hole%0 | Hole%0 = each {{d: f Hole%0 = 1 | Hole%0 = <C>} | C <- <cs>}}")
+  ]
+  where
+    exprs = [("xs", listOf expr)]
+    cons = [("cs", listOf conS)]
+    exprList = listOf expr
+    conList = listOf conS
+    inGenerator = mismatchIn "in the list of a generator" "a list of any sort"
+    -- Positions in source order. A name of the test's scope has none.
+    twice x ls = "'" ++ x ++ "' is bound twice " ++ ls
+
 ex, ty, ds :: String -> Source
 ex = Source ExprText
 ty = Source TypeText
@@ -265,6 +412,28 @@ moduleText s = "module Test where\nx = " ++ rhs ++ "\n"
       ExprText -> "(" ++ s.text ++ ")"
       TypeText -> "[t| " ++ s.text ++ " |]"
       DeclsText -> "[d| " ++ s.text ++ " |]"
+
+-- | What is in scope: the variables, some of them placeholders.
+testScope :: Vars -> [String] -> Scope
+testScope vs ps =
+  Scope
+    { variables =
+        Map.fromList
+          [ (key v, MkScopeVariable {kind = HeadVariable, variable = variableOf v srt})
+          | (v, srt) <- vs,
+            v `notElem` ps
+          ],
+      placeholders =
+        Map.fromList
+          [ (key v, MkPlaceholder {name = named v, sort = srt})
+          | (v, srt) <- vs,
+            v `elem` ps
+          ]
+    }
+  where
+    key v = LexicalFastString (fsLit v)
+    named v = noLocA (mkRdrUnqual (mkVarOcc v))
+    variableOf v srt = Pattern.Variable {name = named v, sort = srt}
 
 -- | Read a body, and give the environment to check it in.
 readText :: Toolchain -> Vars -> Source -> IO (Either String (Env Identity, Term))
@@ -283,8 +452,11 @@ readTextWith tc vs ps s = do
           { lookups,
             macro = macroLookup,
             typeName = typeLookup,
-            variables,
-            placeholders = Set.fromList [LexicalFastString (fsLit p) | p <- ps],
+            scope = testScope vs ps,
+            here = testModule,
+            -- No shapes: loop tests use none.
+            fallible = \p -> pure (canFail Map.empty p),
+            unused = \_ -> pure (),
             shown = \sp d -> Shown (text (snippet (Just src) sp d))
           }
       got r = case runIdentity r of
@@ -402,6 +574,7 @@ checkTests tc =
     ++ placeholderTests tc
     ++ descOfTests tc
     ++ spreadTests tc
+    ++ loopTests tc
     ++ verdictTests
     ++ [respelling]
 
@@ -1259,8 +1432,10 @@ looksUp tc vs src want = Test ("check: names looked up by " ++ src) $ do
                     },
                 macro = \n -> ([spelling n], runIdentity (macroLookup n)),
                 typeName = \n -> (["type " ++ spelling n], runIdentity (typeLookup n)),
-                variables = env.variables,
-                placeholders = env.placeholders,
+                scope = env.scope,
+                here = env.here,
+                fallible = \_ -> ([], False),
+                unused = \_ -> ([], ()),
                 shown = env.shown
               }
           (names, _) = checkUse counting UseInExpression t

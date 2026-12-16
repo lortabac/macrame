@@ -18,6 +18,13 @@ module Macrame.Internal.Compat
     ConArgs (..),
     conPatArgs,
 
+    -- * Loops
+    bindsList,
+    bindsFromList,
+    simpleMatch,
+    withMatchPats,
+    withConPat,
+
     -- * Types
     ConFields (..),
     ConField (..),
@@ -77,11 +84,15 @@ import GHC.Hs
     HsType (..),
     HsUntypedSplice (..),
     LGRHS,
+    LHsBind,
+    LHsBinds,
     LHsExpr,
     LHsTyVarBndr,
     LHsType,
+    LMatch,
     LPat,
     Match (..),
+    Pat (..),
   )
 import GHC.Hs.Utils (mkFunBind, mkPrefixFunRhs, mkSimpleMatch)
 import GHC.Plugins
@@ -110,7 +121,6 @@ import GHC.Hs
     HsConDeclRecField (..),
     HsMultAnnOf (..),
     LHsConDeclRecField,
-    Pat (..),
   )
 import Language.Haskell.Syntax.Basic (SrcStrictness (..), SrcUnpackedness (..))
 #else
@@ -125,6 +135,7 @@ import Language.Haskell.Syntax.Basic
   )
 #endif
 #if !MIN_VERSION_ghc(9,12,0)
+import GHC.Data.Bag (bagToList, listToBag)
 import GHC.Hs (HsArrow (..))
 import Language.Haskell.Syntax.Basic (SrcStrictness (..), SrcUnpackedness (..))
 #endif
@@ -317,6 +328,56 @@ conPatArgs d = case d of
   PrefixCon _ _ -> TypeArgs
   InfixCon a b -> InfixArgs a b
   RecCon _ -> RecordArgs
+#endif
+
+-- | The bindings of a group, in order. A 'GHC.Data.Bag.Bag' before 9.12.
+bindsList :: LHsBinds GhcPs -> [LHsBind GhcPs]
+#if MIN_VERSION_ghc(9,12,0)
+bindsList = id
+#else
+bindsList = bagToList
+#endif
+
+-- | Bindings as a group.
+bindsFromList :: [LHsBind GhcPs] -> LHsBinds GhcPs
+#if MIN_VERSION_ghc(9,12,0)
+bindsFromList = id
+#else
+bindsFromList = listToBag
+#endif
+
+-- | @p -> body@, in the context and at the place of the match given.
+simpleMatch ::
+  LMatch GhcPs (LHsExpr GhcPs) ->
+  LPat GhcPs ->
+  LHsExpr GhcPs ->
+  LMatch GhcPs (LHsExpr GhcPs)
+#if MIN_VERSION_ghc(9,12,0)
+simpleMatch (L l m) p body = L l (unLoc (mkSimpleMatch m.m_ctxt (noLocA [p]) body))
+#else
+simpleMatch (L l m) p body = L l (unLoc (mkSimpleMatch m.m_ctxt [p] body))
+#endif
+
+-- | A match with other patterns.
+withMatchPats :: [LPat GhcPs] -> Match GhcPs body -> Match GhcPs body
+#if MIN_VERSION_ghc(9,12,0)
+withMatchPats ps m = case m.m_pats of
+  L l _ -> m {m_pats = L l ps}
+#else
+withMatchPats ps m = m {m_pats = ps}
+#endif
+
+-- | A constructor pattern with another constructor and other
+-- arguments, all positional. Any other pattern stays.
+withConPat :: LocatedN RdrName -> [LPat GhcPs] -> Pat GhcPs -> Pat GhcPs
+withConPat c ps p = case p of
+  ConPat x _ _ -> ConPat x c prefix
+  _ -> p
+  where
+#if MIN_VERSION_ghc(9,14,0)
+    prefix = PrefixCon ps
+#else
+    prefix = PrefixCon [] ps
 #endif
 
 -- | A module of the home units, if it was compiled in this session.

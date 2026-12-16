@@ -436,12 +436,9 @@ data BoundTwice = MkBoundTwice
     binders :: Binders
   }
 
--- | What binds a name twice.
-data Binders
-  = -- | Two name bindings, or two loop variables.
-    TwoBindings
-  | -- | A head variable, then a name binding.
-    HeadVariableAndBinding
+-- | What binds a name twice: what the first binder is, and the
+-- second.
+data Binders = MkBinders {first :: ParameterKind, second :: ParameterKind}
 
 -- | A string placeholder with an uppercase name.
 data UppercaseString = MkUppercaseString {at :: SrcSpan, name :: RdrName}
@@ -469,6 +466,10 @@ data EachProblem
   | -- | A repeated equation or alternative with several guarded
     -- right-hand sides.
     GuardedRepetition
+  | -- | @Each p1 p2 ...@ with @p1@ not a constructor.
+    EachPatternNotOne
+  | -- | An equation or alternative loop without @|@.
+    NoQualifier
 
 -- | A @spread@ or @Spread@ where it can't be.
 data MalformedSpread = MkMalformedSpread {at :: SrcSpan, problem :: SpreadProblem}

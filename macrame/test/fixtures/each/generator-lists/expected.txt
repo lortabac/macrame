@@ -1,0 +1,39 @@
+==================== Macrame: expansion of GeneratorLists ====================
+
+module GeneratorLists where
+import Macrame
+data Meta = Note
+three :: Macro [Expr]
+three = Macro
+headVariable :: Macro ([Expr] -> Expr)
+headVariable = Macro
+loopVariable :: Macro ([[Expr]] -> Expr)
+loopVariable = Macro
+writtenOut :: Macro Expr
+writtenOut = Macro
+consVariable :: Macro ([Expr] -> Expr)
+consVariable = Macro
+consLoop :: Macro ([Expr] -> Expr)
+consLoop = Macro
+fromUse :: Macro Expr
+fromUse = Macro
+fromLoop :: Macro ([Expr] -> Expr)
+fromLoop = Macro
+withMetadata :: Macro ([Expr] -> Expr)
+withMetadata = Macro
+a :: [Int]
+a = [1 + 1, 2 + 1]
+b :: [Int]
+b = [1, 2, 3]
+c :: [Int]
+c = [1 * 2, 2 * 2, 3 * 2]
+d :: [Int]
+d = [0, 1]
+e :: [Int]
+e = [0, 1 + 1, 2 + 1]
+f :: [Int]
+f = [1, 2, 3]
+g :: [Int]
+g = [2 * 2, 3 * 3]
+h :: [Int]
+h = [4]

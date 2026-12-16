@@ -1,0 +1,34 @@
+ApartFromLoop.hs:52:1: error: [GHC-10498]
+    Conflicting definitions for ‘g’
+    Bound at: ApartFromLoop.hs:52:1-29
+              ApartFromLoop.hs:52:1-29
+
+ApartFromLoop.hs:54:1: error: [GHC-10498]
+    Conflicting definitions for ‘g’
+    Bound at: ApartFromLoop.hs:54:1-26
+              ApartFromLoop.hs:54:1-26
+
+ApartFromLoop.hs:56:1: error: [GHC-10498]
+    Conflicting definitions for ‘nameOf’
+    Bound at: ApartFromLoop.hs:56:1-33
+              ApartFromLoop.hs:56:1-33
+
+ApartFromLoop.hs:60:1: error: [GHC-10498]
+    Conflicting definitions for ‘nameOf’
+    Bound at: ApartFromLoop.hs:60:1-38
+              ApartFromLoop.hs:60:1-38
+
+ApartFromLoop.hs:96:1: error: [GHC-10498]
+    Conflicting definitions for ‘size’
+    Bound at: ApartFromLoop.hs:96:1-23
+              ApartFromLoop.hs:96:1-23
+
+ApartFromLoop.hs:98:1: error: [GHC-10498]
+    Conflicting definitions for ‘size’
+    Bound at: ApartFromLoop.hs:98:1-31
+              ApartFromLoop.hs:98:1-31
+
+ApartFromLoop.hs:100:1: error: [GHC-10498]
+    Conflicting definitions for ‘kindOf’
+    Bound at: ApartFromLoop.hs:100:1-22
+              ApartFromLoop.hs:100:1-22

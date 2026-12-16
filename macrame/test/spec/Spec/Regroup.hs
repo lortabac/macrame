@@ -8,17 +8,34 @@ where
 
 import Data.List (intercalate)
 import GHC.Hs
-  ( GhcPs,
+  ( GRHS (..),
+    GhcPs,
     HsBindLR (..),
     HsDecl (..),
+    HsExpr (..),
+    HsLocalBindsLR (..),
     HsModule (..),
+    HsValBindsLR (..),
+    LHsBinds,
     LHsDecl,
+    LHsExpr,
+    LSig,
+    Match (..),
     MatchGroup (..),
   )
+import GHC.Parser.Annotation (getLocA)
 import GHC.Types.Name.Occurrence (occNameString)
 import GHC.Types.Name.Reader (rdrNameOcc)
 import GHC.Types.SrcLoc (GenLocated (..), unLoc)
-import Macrame.Internal.Regroup (Origin (..), Sourced (..), regroupDecls)
+import Language.Haskell.Syntax.Extension (noExtField)
+import Macrame.Internal.Compat (bindsList, rhsList)
+import Macrame.Internal.Regroup
+  ( Origin (..),
+    Sourced (..),
+    markApart,
+    regroupBinds,
+    regroupDecls,
+  )
 import Spec.Parse (parseModuleFlags)
 import Spec.Session (Toolchain)
 import Spec.Test (Test (..), Verdict (..))
@@ -64,7 +81,27 @@ regroupTests tc =
       tc
       "no generated element: unchanged"
       [w "f C = 1", w "-- | Doc.", w "f _ = 2", w "data T = T"]
-      ["f/1", "doc", "f/1", "other"]
+      ["f/1", "doc", "f/1", "other"],
+    regroupsBinds
+      tc
+      "bindings next to each other are joined"
+      ["f C = 1", "sep_ = ()", "f _ = 2", "h _ = 3"]
+      ["f/2", "h/1"],
+    regroupsBinds
+      tc
+      "a signature between bindings keeps them apart"
+      ["f C = 1", "f :: Int -> Int", "f _ = 2"]
+      ["f/1", "f/1"],
+    regroupsBinds
+      tc
+      "a pragma between bindings keeps them apart"
+      ["f C = 1", "{-# INLINE f #-}", "f _ = 2"]
+      ["f/1", "f/1"],
+    regroupsBinds
+      tc
+      "a signature before both bindings does not"
+      ["f :: Int -> Int", "f C = 1", "sep_ = ()", "f _ = 2"]
+      ["f/2"]
   ]
   where
     g = Sourced Generated
@@ -89,6 +126,36 @@ regroups tc n input want = Test ("regroup: " ++ n) $ do
     text = unlines ("module Test where" : concat [[separator, i.item] | i <- input])
     separator = "sep_ = ()"
     withDecl i d = Sourced i.origin d
+
+-- | Mark and regroup the bindings of a let, its lines given, and
+-- compare the result. The separators are dropped first, so the
+-- bindings around one sit next to each other with nothing between.
+regroupsBinds :: Toolchain -> String -> [String] -> [String] -> Test
+regroupsBinds tc n input want = Test ("regroup bindings: " ++ n) $ do
+  r <- parseModuleFlags tc [] text
+  pure $ case r >>= letGroup of
+    Nothing -> FailedWith "does not parse"
+    Just (bs, sigs) ->
+      let kept = filter (not . isSeparator . valD) (bindsList bs)
+          got = map (shown . valD) (regroupBinds (markApart kept (map getLocA sigs)))
+       in if got == want
+            then Passed
+            else FailedWith ("got " ++ intercalate ", " got)
+  where
+    text =
+      unlines
+        ["module Test where", "x = let", unlines (map ("      " ++) input) ++ "  in ()"]
+    valD (L l b) = L l (ValD noExtField b)
+    letGroup m = case [g | Just g <- map letOf (matches m)] of
+      g : _ -> Just g
+      [] -> Nothing
+    matches :: HsModule GhcPs -> [Match GhcPs (LHsExpr GhcPs)]
+    matches m =
+      [mt | L _ (ValD _ FunBind {fun_matches = MG _ (L _ [L _ mt])}) <- m.hsmodDecls]
+    letOf :: Match GhcPs (LHsExpr GhcPs) -> Maybe (LHsBinds GhcPs, [LSig GhcPs])
+    letOf mt = case [e | L _ (GRHS _ _ e) <- rhsList mt.m_grhss] of
+      [L _ (HsLet _ (HsValBinds _ (ValBinds _ bs sigs)) _)] -> Just (bs, sigs)
+      _ -> Nothing
 
 isSeparator :: LHsDecl GhcPs -> Bool
 isSeparator d = case unLoc d of

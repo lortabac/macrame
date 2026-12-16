@@ -22,11 +22,26 @@ module Macrame.Internal.Term
     Bound (..),
     Sorted (..),
 
+    -- * Loops
+    Loop (..),
+    Qualifier (..),
+    LoopSyntax (..),
+    RepeatedSyntax (..),
+
+    -- * Patterns
+    Pattern (..),
+    Form (..),
+    Annotation (..),
+    PiecePattern (..),
+    Variable (..),
+    spelling,
+
     -- * Opaque code
     Code,
     Syntax (..),
     Hole (..),
     SiteKind (..),
+    LoopForm (..),
     Elements (..),
     code,
     relocateCode,
@@ -43,6 +58,7 @@ module Macrame.Internal.Term
     tagsIn,
     referents,
     pprTerm,
+    pprPattern,
 
     -- * Internal
     noSyntaxInside,
@@ -53,20 +69,25 @@ where
 
 import Data.Char (isDigit)
 import Data.Data (Data, gmapQ, gmapT)
+import Data.Foldable (toList)
 import Data.List (intersperse)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Type.Equality ((:~:) (..))
 import Data.Typeable (cast, eqT)
-import GHC.Data.FastString (FastString, fsLit)
+import GHC.Data.FastString (FastString, LexicalFastString (..), fsLit)
 import GHC.Hs
-  ( GhcPs,
+  ( ExprLStmt,
+    GhcPs,
     HsExpr (..),
     HsOverLit (..),
     HsType (..),
+    LHsBind,
     LHsDecl,
     LHsExpr,
     LHsType,
+    LMatch,
+    LSig,
     OverLitVal (..),
     Pat,
   )
@@ -97,6 +118,9 @@ import GHC.Utils.Outputable
     (<+>),
     (<>),
   )
+import GHC.Utils.Panic (pprPanic)
+import Macrame.Internal.NameBinding (NameBindings)
+import Macrame.Internal.Regroup (isApart, withoutApart)
 import Macrame.Internal.Scope (Entity)
 import Macrame.Internal.Sort (Result, Sort)
 import Prelude hiding ((<>))
@@ -161,6 +185,12 @@ code the spread is a site of kind SpreadSite, and the placeholder takes
 the place of the element. Expansion puts the elements of the list in
 its place: see Note [Spreads] in "Macrame.Internal.Reader".
 
+Loops: see Note [Loops] in "Macrame.Internal.Reader". The clause
+readers keep a loop's syntax as Unchecked; the checker turns it into a
+Loop; expansion turns a Loop into the list of its copies. In code, an
+equation, an alternative or a signature loop is a site of kind
+LoopSite, and the writer puts the copies in the placeholder's place.
+
 Not supported: ListTuplePuns turned off. Then [a] and () mean other
 things, and the reader doesn't notice.
 -}
@@ -198,6 +228,12 @@ data Node
     -- element of a 'List', a part of a 'Tuple' or an argument of an
     -- 'App', read in a clause. Expansion removes it.
     Spreading Term
+  | -- | A loop as written, made by the clause readers. The checker
+    -- replaces it with a t'Loop'.
+    Unchecked LoopSyntax
+  | -- | A checked loop. Expansion replaces it with the list of its
+    -- copies.
+    Loop Loop
   | -- | Anything else, as GHC parsed it, with holes.
     Code Code
 
@@ -276,6 +312,84 @@ data WrittenAs = AsExpression | AsType
 -- | A variable bound by the head, with the sort of its place.
 data Bound = MkBound {name :: LocatedN RdrName, sort :: Sort}
 
+-- Patterns
+
+-- | A pattern of a head, read against the sort of its place. 'at' is
+-- the span as written, parentheses included.
+data Pattern = Pattern {at :: SrcSpan, sort :: Sort, form :: Form}
+
+-- | The forms of a pattern.
+data Form
+  = -- | @_@.
+    Wild
+  | -- | @x@, or an uppercase @T@ at @Con@.
+    Var Variable
+  | -- | @x\@p@.
+    As Variable Pattern
+  | -- | @p :\@ q1 :\@ ... :\@ qn@, pieces in source order.
+    Tagged Pattern (NonEmpty PiecePattern)
+  | -- | @[p1, ..., pn]@ or @[]@.
+    ListOf [Pattern]
+  | -- | @p : ps@; @ps@ has the sort of the list.
+    Cons Pattern Pattern
+  | -- | @(p1, p2, ...)@, two or more parts.
+    TupleOf Pattern Pattern [Pattern]
+  | -- | @()@.
+    UnitOf
+  | -- | @(p :: t)@.
+    AnnotatedBy Pattern Annotation
+  | -- | At a shape: one of its tags, its fields read against their sorts.
+    NodeOf TagRef [Pattern]
+  | -- | A test at @Str@, @Expr@ or @Ty@.
+    LitOf Literal
+  | -- | A test at @Expr@ or @Ty@: @C p1 .. pn@, the name as written.
+    ConOf Identifier [Pattern]
+
+-- | The right side of @::@ in a pattern.
+data Annotation = TypeVar Variable | TypeWild
+
+-- | A piece of metadata in a pattern: @Key k@.
+data PiecePattern = PiecePattern {tag :: TagRef, fields :: [Pattern]}
+
+-- | A variable of a head, with the sort of its place.
+data Variable = Variable {name :: LocatedN RdrName, sort :: Sort}
+
+-- | How a variable is written: @T@ and @t@ are two variables.
+spelling :: Variable -> LexicalFastString
+spelling v = LexicalFastString (occNameFS (rdrNameOcc (unLoc v.name)))
+
+-- | A checked loop: its qualifiers, in order, and the code repeated
+-- once per element.
+data Loop = MkLoop {at :: SrcSpan, qualifiers :: [Qualifier], repeated :: Term}
+
+-- | A qualifier of a checked loop.
+data Qualifier
+  = -- | @p <- xs@: the pattern, read against the sort of the elements.
+    Generator Pattern Term
+  | -- | @let ...@: name bindings, one value per element.
+    LetBindings NameBindings
+
+-- | A loop as written: its qualifiers and the code to repeat, with the
+-- loop words and the qualifiers taken off.
+data LoopSyntax = MkLoopSyntax
+  { -- | The word @each@ or @Each@.
+    word :: SrcSpan,
+    at :: SrcSpan,
+    qualifiers :: [ExprLStmt GhcPs],
+    repeated :: RepeatedSyntax
+  }
+
+-- | The code a loop repeats, by form.
+data RepeatedSyntax
+  = -- | The element of a comprehension.
+    ElementSyntax (LHsExpr GhcPs)
+  | -- | One equation, of the function named by the first pattern.
+    EquationSyntax (LHsBind GhcPs)
+  | -- | A case alternative, without @Each@.
+    AlternativeSyntax (LMatch GhcPs (LHsExpr GhcPs))
+  | -- | One signature.
+    SignatureSyntax (LSig GhcPs)
+
 -- | A term checked against a sort: a body against the result of its
 -- macro, or a use. Made by the checker.
 data Sorted = Sorted {result :: Result, term :: Term}
@@ -307,11 +421,13 @@ instance HasField "holes" Code [Hole] where
 instance HasField "rendered" Code String where
   getField (MkCode _ _ _ r _) = r
 
--- | Expression, type or declaration syntax.
+-- | Expression, type or declaration syntax, or a case alternative.
 data Syntax
   = ExprSyntax (LHsExpr GhcPs)
   | TySyntax (LHsType GhcPs)
   | DeclsSyntax [LHsDecl GhcPs]
+  | -- | The alternative a loop repeats.
+    AltSyntax (LMatch GhcPs (LHsExpr GhcPs))
 
 -- | A term read at a site of opaque code, and the kind of the site.
 data Hole = Hole {site :: SiteKind, term :: Term}
@@ -334,6 +450,13 @@ data SiteKind
   | -- | A @spread@ in code: its term is the list, and it stands for
     -- the elements.
     SpreadSite Elements
+  | -- | A loop in code that repeats equations, alternatives or
+    -- signatures: its term is the loop, and it stands for the copies.
+    LoopSite LoopForm
+  deriving (Eq, Show)
+
+-- | What a loop site repeats.
+data LoopForm = EquationForm | AlternativeForm | SignatureForm
   deriving (Eq, Show)
 
 -- | What the elements of a spread in code are.
@@ -353,10 +476,12 @@ data Elements
 code :: Module -> Syntax -> [Hole] -> Code
 code m s hs = MkCode m s hs (render s) (syntaxNodes s)
   where
+    -- The markers of 'Macrame.Internal.Regroup' are left out.
     render x = showSDocOneLine defaultSDocContext $ case x of
-      ExprSyntax e -> ppr (unparen e)
+      ExprSyntax e -> ppr (unparen (withoutApart e))
       TySyntax t -> ppr (unparen t)
-      DeclsSyntax ds -> hsep (punctuate semi (map (ppr . unparen) ds))
+      DeclsSyntax ds -> hsep (punctuate semi (map (ppr . unparen . withoutApart) ds))
+      AltSyntax a -> ppr (unparen (withoutApart a))
 
 -- | The code with every location of its tree set to one. The text and
 -- the count stay: they don't depend on locations.
@@ -367,6 +492,7 @@ relocateCode at (MkCode m s hs r n) = MkCode m (relocateSyntax s) hs r n
       ExprSyntax e -> ExprSyntax (relocate at e)
       TySyntax t -> TySyntax (relocate at t)
       DeclsSyntax ds -> DeclsSyntax (relocate at ds)
+      AltSyntax a -> AltSyntax (relocate at a)
 
 -- | Every location inside, set to one.
 relocate :: forall a. (Data a) => SrcSpan -> a -> a
@@ -470,11 +596,16 @@ sameNode a b = case (a, b) of
   (TypeForm x, TypeForm y) -> identical x y
   (Use x, Use y) ->
     sameIdentifier x.macro y.macro && all2 identical x.arguments y.arguments
-  (Bound x, Bound y) -> spelling x == spelling y
+  (Bound x, Bound y) -> boundSpelling x == boundSpelling y
   (ConsChain xs s, ConsChain ys t) ->
     all2 identical (NonEmpty.toList xs) (NonEmpty.toList ys) && identical s t
   (Node t xs, Node u ys) -> t.constructor == u.constructor && all2 identical xs ys
   (Spreading x, Spreading y) -> identical x y
+  -- Loops are gone before terms are compared.
+  (Unchecked _, _) -> loopPanic "identical"
+  (Loop _, _) -> loopPanic "identical"
+  (_, Unchecked _) -> loopPanic "identical"
+  (_, Loop _) -> loopPanic "identical"
   (Code x, Code y) ->
     x.writtenIn == y.writtenIn
       && sameSyntax x.syntax y.syntax
@@ -486,8 +617,9 @@ sameNode a b = case (a, b) of
       (ExprSyntax _, ExprSyntax _) -> True
       (TySyntax _, TySyntax _) -> True
       (DeclsSyntax _, DeclsSyntax _) -> True
+      (AltSyntax _, AltSyntax _) -> True
       _ -> False
-    spelling v = occNameFS (rdrNameOcc (unLoc v.name))
+    boundSpelling v = occNameFS (rdrNameOcc (unLoc v.name))
 
 -- | The same literal: the same text as written, the same kind and
 -- sign. So @0x10@ is not @16@.
@@ -543,7 +675,13 @@ nodeSize n = case n of
   ConsChain xs t -> sum (fmap size xs) + size t
   Node _ xs -> sum (map size xs)
   Spreading x -> size x
+  -- Loops are gone before terms are measured.
+  Unchecked _ -> loopPanic "size"
+  Loop _ -> loopPanic "size"
   Code (MkCode _ _ hs _ k) -> k + sum (map (size . (.term)) hs)
+
+loopPanic :: String -> a
+loopPanic f = pprPanic ("Macrame.Internal.Term." ++ f) (text "a loop")
 
 -- | The expression, type and pattern nodes of some syntax.
 syntaxNodes :: Syntax -> Int
@@ -551,11 +689,14 @@ syntaxNodes s = case s of
   ExprSyntax e -> nodes e
   TySyntax ty -> nodes ty
   DeclsSyntax ds -> nodes ds
+  AltSyntax m -> nodes m
 
--- | The expression, type and pattern nodes inside.
+-- | The expression, type and pattern nodes inside. A marker of
+-- 'Macrame.Internal.Regroup' counts none.
 nodes :: (Data a) => a -> Int
 nodes x
   | noSyntaxInside x = 0
+  | Just (b :: LHsBind GhcPs) <- cast x, isApart b = 0
   | otherwise = here + sum (gmapQ nodes x)
   where
     here
@@ -585,6 +726,8 @@ eraseNode n = case n of
   ConsChain xs t -> ConsChain (fmap erase xs) (erase t)
   Node t xs -> Node t (map erase xs)
   Spreading x -> Spreading (erase x)
+  Unchecked _ -> n
+  Loop l -> Loop (onLoop erase l)
   Code c -> Code (withHoles (map eraseHole c.holes) c)
   where
     eraseHole h = Hole {site = h.site, term = erase h.term}
@@ -608,6 +751,8 @@ tagsIn t = concatMap piece t.metadata ++ inNode t.node
       ConsChain xs tl -> concatMap tagsIn xs ++ tagsIn tl
       Node tg xs -> tg : concatMap tagsIn xs
       Spreading x -> tagsIn x
+      Unchecked _ -> []
+      Loop l -> concatMap tagsIn (loopTerms l)
       Code c -> concatMap (tagsIn . (.term)) c.holes
 
 -- | Every macro a term names: the macro of each use and each macro
@@ -632,7 +777,22 @@ referents t = concatMap piece t.metadata ++ inNode t.node
       ConsChain xs tl -> concatMap referents xs ++ referents tl
       Node _ xs -> concatMap referents xs
       Spreading x -> referents x
+      Unchecked _ -> []
+      Loop l -> concatMap referents (loopTerms l)
       Code c -> concatMap (referents . (.term)) c.holes
+
+-- | A loop with each of its terms changed: generator lists and the
+-- repeated term.
+onLoop :: (Term -> Term) -> Loop -> Loop
+onLoop f l = MkLoop {at = l.at, qualifiers = map q l.qualifiers, repeated = f l.repeated}
+  where
+    q x = case x of
+      Generator p xs -> Generator p (f xs)
+      LetBindings _ -> x
+
+-- | The terms of a loop: generator lists and the repeated term.
+loopTerms :: Loop -> [Term]
+loopTerms l = [xs | Generator _ xs <- l.qualifiers] ++ [l.repeated]
 
 -- Printing
 
@@ -662,6 +822,8 @@ atomicNode n = case n of
   Unit -> True
   Annotated _ _ -> True
   Bound _ -> True
+  Unchecked _ -> True
+  Loop _ -> True
   Code _ -> True
   _ -> False
 
@@ -681,6 +843,16 @@ pprNode n = case n of
     hsep (intersperse (char ':') (map operand (NonEmpty.toList xs ++ [tl])))
   Node tg xs -> hsep (pprPrefixOcc (unLoc tg.written) : map operand xs)
   Spreading x -> text "spread" <+> operand x
+  Unchecked l -> case l.repeated of
+    ElementSyntax e -> loopBrackets (ppr e) (map ppr l.qualifiers)
+    EquationSyntax b -> loopBraces (ppr b) (map ppr l.qualifiers)
+    AlternativeSyntax m -> loopBraces (ppr m) (map ppr l.qualifiers)
+    SignatureSyntax s -> loopBraces (ppr s) (map ppr l.qualifiers)
+  Loop l -> case l.repeated.node of
+    Code c | not (isExpr c.syntax) -> loopBraces (pprTerm l.repeated) qualifiers
+    _ -> loopBrackets (pprTerm l.repeated) qualifiers
+    where
+      qualifiers = map qualifier l.qualifiers
   Code c ->
     char '{'
       <> text (kind c.syntax)
@@ -693,6 +865,17 @@ pprNode n = case n of
       ExprSyntax _ -> "e:"
       TySyntax _ -> "t:"
       DeclsSyntax _ -> "d:"
+      AltSyntax _ -> "a:"
+    isExpr s = case s of
+      ExprSyntax _ -> True
+      _ -> False
+    -- each [ e | q1, q2 ], or each { code | q1, q2 } for the code forms.
+    loopBrackets x qs = text "each" <+> brackets (loopInside x qs)
+    loopBraces x qs = text "each" <+> char '{' <> loopInside x qs <> char '}'
+    loopInside x qs = x <+> char '|' <+> hsep (punctuate comma qs)
+    qualifier q = case q of
+      Generator p xs -> pprPattern p <+> text "<-" <+> pprTerm xs
+      LetBindings _ -> text "let .."
     holeList hs = case hs of
       [] -> empty
       _ ->
@@ -704,6 +887,48 @@ pprNode n = case n of
                 | (i, h) <- zip [0 :: Int ..] hs
                 ]
             )
+
+-- | A pattern, for tests and debugging.
+pprPattern :: Pattern -> SDoc
+pprPattern p = case p.form of
+  Wild -> char '_'
+  Var v -> pprPrefixOcc (unLoc v.name)
+  As v x -> pprPrefixOcc (unLoc v.name) <> char '@' <> patternOperand x
+  Tagged x qs ->
+    hsep (patternOperand x : concatMap (\q -> [text ":@", piece q]) (toList qs))
+  ListOf xs -> brackets (commas xs)
+  Cons x xs -> patternOperand x <+> char ':' <+> pprPattern xs
+  TupleOf a b cs -> parens (commas (a : b : cs))
+  UnitOf -> text "()"
+  AnnotatedBy x a -> parens (pprPattern x <+> text "::" <+> annotation' a)
+  NodeOf tg xs -> hsep (pprPrefixOcc (unLoc tg.written) : map patternOperand xs)
+  LitOf l -> (if isNegative l then char '-' else empty) <> ftext l.written
+  ConOf c xs -> hsep (pprPrefixOcc c.name : map patternOperand xs)
+  where
+    commas xs = hsep (punctuate comma (map pprPattern xs))
+    piece q = hsep (pprPrefixOcc (unLoc q.tag.written) : map patternOperand q.fields)
+    annotation' a = case a of
+      TypeVar v -> pprPrefixOcc (unLoc v.name)
+      TypeWild -> char '_'
+
+-- | A pattern where a part goes: in parentheses unless atomic.
+patternOperand :: Pattern -> SDoc
+patternOperand p
+  | atomic = pprPattern p
+  | otherwise = parens (pprPattern p)
+  where
+    atomic = case p.form of
+      Wild -> True
+      Var _ -> True
+      As _ _ -> True
+      ListOf _ -> True
+      TupleOf {} -> True
+      UnitOf -> True
+      AnnotatedBy _ _ -> True
+      LitOf l -> not (isNegative l)
+      NodeOf _ [] -> True
+      ConOf _ [] -> True
+      _ -> False
 
 pprPiece :: Piece -> SDoc
 pprPiece p = hsep (pprPrefixOcc (unLoc p.tag.written) : map operand p.fields)

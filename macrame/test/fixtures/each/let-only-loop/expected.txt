@@ -1,0 +1,12 @@
+==================== Macrame: expansion of LetOnlyLoop ====================
+
+module LetOnlyLoop where
+import Macrame
+labels :: Macro (Con -> Expr)
+labels = Macro
+defined :: Macro (Var -> Decls)
+defined = Macro
+one :: [String]
+one = ["Color"]
+counterOne :: Int
+counterOne = 1

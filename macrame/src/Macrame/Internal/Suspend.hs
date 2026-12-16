@@ -66,7 +66,7 @@ closure seeds edges = go seeds (Set.toList seeds)
 -- Only events in the body or @where@ part of a clause count:
 --
 -- - after @expand@, any name gives an edge, except one spelled like a
---   head or @where@ binder of the clause;
+--   head, @where@ or loop binder of the clause;
 -- - in a macro not in the set, a plain name gives an edge too, except
 --   one spelled like any binder of the clause. This may count too much
 --   (a macro's stub used as a value), but that only hides errors of a
@@ -111,9 +111,13 @@ clauseEdges resolve checked groups events =
               _ -> [(n, AfterExpand) | Just n <- [useName ev]]
           ]
         binders =
-          [(ev.context.region, spelling n) | ev <- mine, NameEvent Binds n <- [ev.what]]
-        allBinders = Set.fromList (map snd binders)
-        useBinders = Set.fromList [s | (r, s) <- binders, headOrWhere r]
+          [ Binder {region = ev.context.region, role, spelling = spelling n}
+          | ev <- mine,
+            NameEvent role n <- [ev.what],
+            binding role
+          ]
+        allBinders = Set.fromList (map (.spelling) binders)
+        useBinders = Set.fromList [x.spelling | x <- binders, afterExpand x]
         bound f = case unLoc f.name of
           Unqual _ -> Set.member (spelling f.name) $ case f.kind of
             AfterExpand -> useBinders
@@ -125,10 +129,20 @@ clauseEdges resolve checked groups events =
       ClauseBody -> True
       ClauseWhere -> True
       _ -> False
-    headOrWhere r = case r of
-      ClauseHead -> True
-      ClauseWhere -> True
+    binding role = case role of
+      Binds -> True
+      LoopBinds -> True
       _ -> False
+    -- Binders a name after expand can stand for: those of the head,
+    -- of the where part and of loops.
+    afterExpand x = case (x.role, x.region) of
+      (LoopBinds, _) -> True
+      (_, ClauseHead) -> True
+      (_, ClauseWhere) -> True
+      _ -> False
+
+-- | A binder met in a clause.
+data Binder = Binder {region :: Region, role :: NameRole, spelling :: LexicalFastString}
 
 -- | A name met in a clause, that may give an edge.
 data Found = Found {region :: Region, name :: LocatedN RdrName, kind :: NameKind}

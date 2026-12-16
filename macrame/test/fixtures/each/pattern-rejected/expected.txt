@@ -1,0 +1,7 @@
+PatternRejected.hs:10:28: error:
+    [Macrame] A macro clause cannot have the pattern '!x'
+
+PatternRejected.hs:13:33: error:
+    [Macrame] Wrong sort in a pattern
+        expected: Con
+        found:    '[]', a list pattern

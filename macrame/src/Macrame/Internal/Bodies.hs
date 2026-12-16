@@ -35,11 +35,11 @@ import Macrame.Internal.Clause
     Equation (..),
     Group,
     Signature (..),
-    readable,
     snippet,
   )
+import Macrame.Internal.Coverage (canFail)
 import Macrame.Internal.Describe (typeLookup)
-import Macrame.Internal.Diagnostic (Shown (..))
+import Macrame.Internal.Diagnostic (Diagnostic (..), Shown (..))
 import Macrame.Internal.Expand (Clause (..), Clauses (..), Table)
 import Macrame.Internal.Heads (MacroHeads (..), ReadHeads (..))
 import Macrame.Internal.Lookup (localMacroName, macroLookup)
@@ -48,9 +48,10 @@ import Macrame.Internal.Names
     NameBindings,
     noNameBindings,
     readClauseNames,
+    scopeVariables,
     unusedParameters,
   )
-import Macrame.Internal.Pattern (Head (..), Lookups (..))
+import Macrame.Internal.Pattern (Head (..), Lookups (..), Pattern (..))
 import Macrame.Internal.Reader
   ( Got (..),
     TagLookup (..),
@@ -68,6 +69,8 @@ import Macrame.Internal.Signature
     SuspendedMacro (..),
     Verdict (..),
     readShape,
+    shapesFrom,
+    sortShapes,
   )
 import Macrame.Internal.Sort (MacroSort (..))
 import Macrame.Internal.Suspend (Edge (..))
@@ -107,8 +110,6 @@ data ReadBodies = ReadBodies
 -- | What became of one equation.
 data Outcome
   = Checked Sorted
-  | -- | Not read: it has @each@ or @Each@.
-    Skipped
   | -- | Its macro is suspended, for these reasons.
     Suspends (NonEmpty Blocker)
   | Failed [Owned]
@@ -147,14 +148,15 @@ data MacroResult = MacroResult
 --
 -- - those of a macro that owns an error the walk found (in the
 --   diagnostics given): that error comes first;
--- - a clause with @each@ or @Each@, in its body or its @where@ part:
---   loops are skipped;
 -- - a body that involves a suspended macro (in the set given), or has a
 --   metadata tag whose type GHC will reject: its macro is suspended.
+--   Tags in loops are read during the check: a blocked one wins over
+--   the check's errors.
 --
 -- A clause's name bindings are read first: an error there stops it.
 -- Then its unused head variables and placeholders are reported, even if
--- the body check fails.
+-- the body check fails, and so are the unused loop variables and
+-- placeholders of loops the check reached.
 --
 -- A macro gets its bodies only when every body was checked.
 readBodies ::
@@ -187,7 +189,7 @@ readBodies cx ref ms macros groups held scanned heads = do
       let r = h.macro
           name = r.definition.name
           seg = segmentOf cx.splices r.definition.signature.at
-          env tags vars placeholders =
+          env tags scope warned =
             Env
               { lookups =
                   Lookups
@@ -202,35 +204,40 @@ readBodies cx ref ms macros groups held scanned heads = do
                   modifyIORef' named (n :)
                   macroLookup cx ref macros groups held seg n,
                 typeName = typeLookup cx ref seg,
-                variables = vars,
-                placeholders,
+                scope,
+                here = cx.here,
+                -- The table is read after the pattern: reading it
+                -- learned its shapes.
+                fallible = \p -> do
+                  table <- readIORef ref
+                  pure (canFail (shapesFrom table.known (sortShapes p.sort)) p),
+                unused = \u -> modifyIORef' warned (UnusedMacroParameter u :),
                 shown = \s d -> Shown (text (snippet source s d))
               }
           macro = mkRdrUnqual name
           owned d = Owned {owner = InClausesOf name, diagnostic = d}
-          equation eq hd
-            | not (readable eq) =
-                pure EquationRead {warnings = [], outcome = Skipped, names = noNameBindings}
-            | otherwise = case readClauseNames hd.variables eq of
-                Left ds ->
-                  pure
-                    EquationRead
-                      { warnings = [],
-                        outcome = Failed (map owned (toList ds)),
-                        names = noNameBindings
-                      }
-                Right cn -> do
-                  o <- body eq cn
-                  let unused = unusedParameters hd.occurrences cn.bindings eq.body
-                  pure
-                    EquationRead
-                      { warnings = map owned unused,
-                        outcome = o,
-                        names = cn.bindings
-                      }
-          body eq cn = do
+          equation eq hd = case readClauseNames hd.variables eq of
+            Left ds ->
+              pure
+                EquationRead
+                  { warnings = [],
+                    outcome = Failed (map owned (toList ds)),
+                    names = noNameBindings
+                  }
+            Right cn -> do
+              warned <- newIORef []
+              o <- body eq cn warned
+              loops <- readIORef warned
+              let unused = unusedParameters hd.occurrences cn.bindings eq.body
+              pure
+                EquationRead
+                  { warnings = map owned (unused ++ reverse loops),
+                    outcome = o,
+                    names = cn.bindings
+                  }
+          body eq cn warned = do
             found <- newIORef []
-            let vars = cn.variables
+            let vars = scopeVariables cn.scope
                 tags n = do
                   l <- tagLookup cx ref seg n
                   case l of
@@ -243,20 +250,25 @@ readBodies cx ref ms macros groups held scanned heads = do
               DeclsBody at ds -> readBodyDecls tags cx.here vars at ds
             -- A tag whose type GHC will reject suspends the macro,
             -- like in the head check.
-            table <- readIORef ref
-            tagged <- readIORef found
-            let blocked =
-                  [ b
-                  | (n, t) <- reverse tagged,
-                    Blocked bs <- [readShape table.known (Just (tagAnchor n)) t],
-                    b <- toList bs
-                  ]
-            case (nonEmpty blocked, got) of
+            let blocked = do
+                  table <- readIORef ref
+                  tagged <- readIORef found
+                  pure
+                    [ b
+                    | (n, t) <- reverse tagged,
+                      Blocked bs <- [readShape table.known (Just (tagAnchor n)) t],
+                      b <- toList bs
+                    ]
+            before <- blocked
+            case (nonEmpty before, got) of
               (Just bs, _) -> pure (Suspends bs)
               (Nothing, Rejected ds) -> pure (Failed (map owned (toList ds)))
-              (Nothing, Got t) ->
-                judge name
-                  <$> checkBody (env tags vars cn.placeholders) w macro r.sort.result t
+              (Nothing, Got t) -> do
+                v <- checkBody (env tags cn.scope warned) w macro r.sort.result t
+                after <- blocked
+                pure $ case nonEmpty after of
+                  Just bs -> Suspends bs
+                  Nothing -> judge name v
                 where
                   w = writing eq.body
       results <-

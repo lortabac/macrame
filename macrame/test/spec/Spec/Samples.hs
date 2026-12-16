@@ -32,7 +32,14 @@ import Macrame.Internal.Options
     UnknownOption (..),
     defaultOptions,
   )
-import Macrame.Internal.Report (addToParsed, bodyFound, patternFound, sortsOr, termFound)
+import Macrame.Internal.Report
+  ( addToParsed,
+    anyList,
+    bodyFound,
+    patternFound,
+    sortsOr,
+    termFound,
+  )
 import Macrame.Internal.Sort (Leaf (..), Sort (..))
 
 -- | A plugin that reports all 'samples' for every module.
@@ -201,7 +208,7 @@ builders =
                   { name = con "Name",
                     first = loc "A.hs" 3 12,
                     second = h,
-                    binders = TwoBindings
+                    binders = MkBinders {first = Placeholder, second = Placeholder}
                   }
           },
     \h ->
@@ -213,9 +220,13 @@ builders =
                   { name = var "field",
                     first = loc "A.hs" 3 16,
                     second = h,
-                    binders = HeadVariableAndBinding
+                    binders = MkBinders {first = HeadVariable, second = Placeholder}
                   }
           },
+    \h -> boundTwice h LoopVariable LoopVariable,
+    \h -> boundTwice h HeadVariable LoopVariable,
+    \h -> boundTwice h Placeholder LoopVariable,
+    \h -> boundTwice h LoopVariable Placeholder,
     \h ->
       MalformedNameBinding
         MkMalformedNameBinding
@@ -230,6 +241,8 @@ builders =
     \h -> malformedEach h BadLoopQualifier,
     \h -> malformedEach h (FallibleGenerator (shown "Just x")),
     \h -> malformedEach h GuardedRepetition,
+    \h -> malformedEach h EachPatternNotOne,
+    \h -> malformedEach h NoQualifier,
     \h -> spread h (Misplaced LowerSpread),
     \h -> spread h (Misplaced UpperSpread),
     \h -> spread h InOtherForm,
@@ -318,6 +331,7 @@ builders =
     \h -> mismatch h InTerm,
     \h -> mismatch h (ForName (var "x")),
     \h -> mismatch h InGeneratorList,
+    \h -> termMismatch h InGeneratorList anyList (VariableTerm (shown "Expr")) "x",
     \h -> mismatch h InSpreadList,
     \h -> mismatch h InNameExpressionOperand,
     \h -> mismatch h InPattern,
@@ -811,6 +825,18 @@ builders =
             placeholder = p,
             value = v,
             problem = problem
+          }
+    boundTwice h k1 k2 =
+      MalformedNameBinding
+        MkMalformedNameBinding
+          { problem =
+              BoundTwice
+                MkBoundTwice
+                  { name = var "x",
+                    first = loc "A.hs" 3 16,
+                    second = h,
+                    binders = MkBinders {first = k1, second = k2}
+                  }
           }
     unusedParameter h k =
       UnusedMacroParameter MkUnusedMacroParameter {at = h, name = var "x", kind = k}

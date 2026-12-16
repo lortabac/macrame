@@ -1,0 +1,50 @@
+Reserved.hs:14:41: error:
+    [Macrame] 'each' is reserved and cannot be used as an ordinary name in a macro clause
+
+Reserved.hs:17:44: error:
+    [Macrame] 'Each' is reserved and cannot be used as an ordinary name in a macro clause
+
+Reserved.hs:20:41: error:
+    [Macrame] 'Each' is reserved and cannot be used as a tag in a macro clause
+
+Reserved.hs:23:51: error:
+    [Macrame] 'each' is reserved and cannot be used as an ordinary name in a macro clause
+
+Reserved.hs:26:16: error:
+    [Macrame] 'each' is reserved and cannot be used as an ordinary name in a macro clause
+
+Reserved.hs:29:19: error:
+    [Macrame] 'each' is reserved and cannot be used as an ordinary name in a macro clause
+
+Reserved.hs:32:24: error:
+    [Macrame] 'each' is reserved and cannot be used as an ordinary name in a macro clause
+
+Reserved.hs:35:26: error:
+    [Macrame] 'each' is reserved and cannot be used as an ordinary name in a macro clause
+
+Reserved.hs:38:21: error:
+    [Macrame] 'each' is reserved and cannot be used as an ordinary name in a macro clause
+
+Reserved.hs:41:26: error:
+    [Macrame] 'Each' is reserved and cannot be used as an ordinary name in a macro clause
+
+Reserved.hs:44:29: error:
+    [Macrame] 'Each' is reserved and cannot be used as an ordinary name in a macro clause
+
+Reserved.hs:47:21: error:
+    [Macrame] 'Each' is reserved and cannot be used as an ordinary name in a macro clause
+
+Reserved.hs:50:24: error:
+    [Macrame] 'Each' is reserved and cannot be used as an ordinary name in a macro clause
+
+Reserved.hs:53:30: error:
+    [Macrame] 'each' is reserved and cannot be the name of a macro in a macro clause
+
+Reserved.hs:58:5: error:
+    [Macrame] 'each' is reserved and cannot be bound in a macro clause
+
+Reserved.hs:60:7: error:
+    [Macrame] 'each' is reserved and cannot be the name of a macro in a macro clause
+
+Reserved.hs:70:10: error:
+    [Macrame] 'each' is reserved and cannot be used as an ordinary name in a macro clause

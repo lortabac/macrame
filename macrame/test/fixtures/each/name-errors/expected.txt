@@ -1,0 +1,9 @@
+NameErrors.hs:14:5: error:
+    [Macrame] The name 'setY' does not start with "get"
+        dropPrefix "get" v  (NameErrors.hs:8:63)
+      in the expansion of NameErrors.prefixed, used at NameErrors.hs:14:5
+
+NameErrors.hs:17:5: error:
+    [Macrame] The placeholder 'name' gives "-x", which is not a valid name
+        name = "-" ++ v  (NameErrors.hs:11:56)
+      in the expansion of NameErrors.badName, used at NameErrors.hs:17:5
