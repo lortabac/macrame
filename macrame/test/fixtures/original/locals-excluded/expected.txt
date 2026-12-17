@@ -1,0 +1,45 @@
+==================== Macrame: expansion of Lib ====================
+
+module Lib (
+        R(..), withLet, underWildcard, punned, ident, getter, bumped, x, y,
+        v, getFoo
+    ) where
+import Macrame
+data R = R {fieldA :: Int}
+x, y, v :: Bool
+x = True
+y = True
+v = True
+getFoo :: Bool
+getFoo = True
+withLet :: Macro (Expr -> Expr)
+withLet = Macro
+underWildcard :: Macro (Expr -> Expr)
+underWildcard = Macro
+punned :: Macro (Expr -> Expr)
+punned = Macro
+ident :: Macro Decls
+ident = Macro
+getter :: Macro (Var -> Decls)
+getter = Macro
+bumped :: Macro ([Expr] -> Expr)
+bumped = Macro
+==================== Macrame: expansion of App ====================
+
+module App (
+        a, b, c, identity, getFoo, d
+    ) where
+import Lib
+    ( R(..), bumped, getter, ident, punned, underWildcard, withLet )
+a :: Int
+a = (let _x%1 = 1 in _x%1 + 1)
+b :: Int
+b = (let y = 2 in case R 1 of R {..} -> y + fieldA)
+c :: R
+c = (let _fieldA%1 = 3 in R {fieldA = _fieldA%1})
+identity :: a -> a
+identity _v%1 = _v%1
+getFoo :: Int
+getFoo = 1
+d :: [Int]
+d = [1 + 1, 2 + 1]

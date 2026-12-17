@@ -30,6 +30,7 @@ module Macrame.Internal.Scope
     staged,
     importScope,
     definitions,
+    definedNames,
 
     -- * Local constructors
     ConstructorOrigin (..),
@@ -349,6 +350,11 @@ staged m segs is = fmap (<> importScope is) (NonEmpty.scanl1 (<>) (fmap (local m
 -- splice defines nothing the plugin can see.
 definitions :: Module -> [LHsDecl GhcPs] -> [Entity]
 definitions m = map (Entity m) . concatMap (defined . unLoc)
+
+-- | The names some declarations define at top level, in their name
+-- spaces.
+definedNames :: [LHsDecl GhcPs] -> [OccName]
+definedNames = concatMap (defined . unLoc)
 
 defined :: HsDecl GhcPs -> [OccName]
 defined d = case d of

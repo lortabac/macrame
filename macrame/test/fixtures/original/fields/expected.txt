@@ -1,0 +1,36 @@
+==================== Macrame: expansion of Lib ====================
+
+module Lib (
+        mkP, both, getLabel, relabel, sizeOf
+    ) where
+import Macrame ( Expr, Macro )
+data P = P {size :: Int, label :: String}
+data Q = Q {size :: Int}
+mkP :: Macro (Expr -> Expr)
+mkP = Macro
+both :: Macro (Expr -> Expr)
+both = Macro
+getLabel :: Macro (Expr -> Expr)
+getLabel = Macro
+relabel :: Macro (Expr -> Expr)
+relabel = Macro
+sizeOf :: Macro (Expr -> Expr)
+sizeOf = Macro
+==================== Macrame: expansion of App ====================
+
+module App (
+        a, b, c, d, e, size, label
+    ) where
+import Lib ( both, getLabel, mkP, relabel, sizeOf )
+size :: Bool
+size = True
+label :: Bool
+label = False
+a = (P {size = 1, label = "p"})
+b = (P {size = 2, label = ""}, Q {size = 2})
+c :: String
+c = (label (P {size = 3, label = "p"}))
+d = ((P {size = 4, label = "p"}) {label = "new"})
+e :: Int
+e = (case (P {size = 5, label = "p"}) of
+       P {size = _size%1} -> _size%1)

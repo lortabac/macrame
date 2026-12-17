@@ -115,6 +115,7 @@ import Macrame.Internal.Term
     Identifier (..),
     Literal (..),
     LiteralValue (..),
+    Meaning (..),
     Node (..),
     Sign (..),
     SiteKind (..),
@@ -129,7 +130,7 @@ import Macrame.Internal.Term
 -- | A term as an expression.
 writeExpr :: Term -> Maybe (LHsExpr GhcPs)
 writeExpr t = case t.node of
-  Ident i -> Just (located (HsVar noExtField (name i.at (exprName i.name))))
+  Ident i -> Just (located (HsVar noExtField (name i.at (exprName (emitted i)))))
   Lit l -> Just (exprLiteral t.at l)
   List xs -> located . ExplicitList noAnn <$> traverse writeExpr xs
   Tuple a b cs ->
@@ -169,7 +170,7 @@ writeExpr t = case t.node of
 -- | A term as a type.
 writeType :: Term -> Maybe (LHsType GhcPs)
 writeType t = case t.node of
-  Ident i -> Just (located (HsTyVar noAnn NotPromoted (name i.at (typeName i.name))))
+  Ident i -> Just (located (HsTyVar noAnn NotPromoted (name i.at (typeName (emitted i)))))
   Lit l -> located . HsTyLit noExtField <$> typeLiteral l
   List xs -> case xs of
     [] -> Just (located (HsTyVar noAnn NotPromoted (name t.at (Exact listTyConName))))
@@ -269,6 +270,13 @@ typeLiteral l = case l.value of
   where
     source = SourceText l.written
 
+-- | The name to write for an identifier: the one decided where it
+-- landed, else the name as written.
+emitted :: Identifier -> RdrName
+emitted i = case i.meaning of
+  Decided r -> r
+  _ -> i.name
+
 -- | A name for an expression: a constructor or a variable, by its
 -- spelling.
 exprName :: RdrName -> RdrName
@@ -330,7 +338,7 @@ fill hs x
       L _ r | Just n <- placeholderIndex r -> do
         t <- hole n
         case t.node of
-          Ident i -> Just (L (noAnnSrcSpan i.at) (inPlaceOf r i.name))
+          Ident i -> Just (L (noAnnSrcSpan i.at) (inPlaceOf r (emitted i)))
           _ -> Nothing
       _ -> Just x
   | noSyntaxInside x = Just x
@@ -545,7 +553,7 @@ spliceElements hs x
     recordField label f term = case term.node of
       Annotated l ty
         | Ident i <- l.node ->
-            (\ty' -> withRecordField (name i.at (inPlaceOf label i.name)) ty' f)
+            (\ty' -> withRecordField (name i.at (inPlaceOf label (emitted i))) ty' f)
               <$> writeType ty
       _ -> Nothing
     familyArg :: LHsTypeArg GhcPs -> Maybe [LHsTypeArg GhcPs]
@@ -589,11 +597,11 @@ constructor (L l c) field t = case t.node of
         (\rs -> L l (recordConFrom (conName i) rs c)) <$> traverse recordField xs
   _ -> Nothing
   where
-    conName i = name i.at (exprName i.name)
+    conName i = name i.at (exprName (emitted i))
     recordField f = case f.node of
       Annotated lb ty
         | Ident i <- lb.node ->
-            newRecordField field (name i.at (exprName i.name)) <$> writeType ty
+            newRecordField field (name i.at (exprName (emitted i))) <$> writeType ty
       _ -> Nothing
 
 -- | A string as a pattern.

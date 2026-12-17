@@ -1,0 +1,7 @@
+App.hs:13:7: error: [GHC-39999]
+    • No instance for ‘HasField "fa" R Int’
+        arising from selecting the field ‘fa’
+      NB: There is no field selector ‘fa :: R
+                                            -> Int’ in scope for record type ‘R’
+    • In the expression: r.fa
+      In an equation for ‘d’: d r = (r.fa)

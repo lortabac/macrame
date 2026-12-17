@@ -174,6 +174,7 @@ import Spec.NoCode (noCodeTests)
 import Spec.Parse (parseModuleText)
 import Spec.Pattern (patternTests)
 import Spec.Plugins (Agree (..), Agreement (..), agreePlugin, noAgree, termsPlugin)
+import Spec.References (referenceTests)
 import Spec.Regroup (regroupTests)
 import Spec.Samples (nameOf, samples, warningPlugin)
 import Spec.Session (Captured (..), Toolchain (..), compileWith, showSessionError)
@@ -286,6 +287,7 @@ unitTests tc root buildRoot =
     ++ checkTests tc
     ++ suspendTests tc
     ++ expandTests tc
+    ++ referenceTests tc
     ++ hygieneTests tc
     ++ describeTests tc
     ++ namesTests tc

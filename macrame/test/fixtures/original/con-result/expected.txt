@@ -1,0 +1,17 @@
+==================== Macrame: expansion of Lib ====================
+
+module Lib (
+        t
+    ) where
+import Macrame ( Con, Macro )
+data User = User
+t :: Macro Con
+t = Macro
+==================== Macrame: expansion of App ====================
+
+module App (
+        u
+    ) where
+import Lib ( t )
+u :: User
+u = User

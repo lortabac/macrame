@@ -100,9 +100,11 @@ import Macrame.Internal.Sort qualified as Sort
 import Macrame.Internal.Term
   ( Annotation (..),
     Form (..),
+    IdentSource (..),
     Identifier (..),
     Literal (..),
     LiteralValue (..),
+    Meaning (..),
     Pattern (..),
     PiecePattern (..),
     TagRef (..),
@@ -464,7 +466,15 @@ prefix env s lp shownP n ps
 
 identifier :: Env m -> LocatedN RdrName -> Identifier
 identifier env n =
-  Identifier {name = unLoc n, at = getLocA n, writtenIn = env.here, referent = Nothing}
+  Identifier
+    { name = unLoc n,
+      at = getLocA n,
+      writtenIn = env.here,
+      referent = Nothing,
+      -- A head is never written out.
+      from = FromClause,
+      meaning = NotLookedUp
+    }
 
 -- | A tag at a shape: one of the shape's constructors.
 shapeTag ::

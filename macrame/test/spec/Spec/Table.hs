@@ -15,8 +15,10 @@ module Spec.Table
 where
 
 import Control.Monad (filterM)
+import Data.Foldable (toList)
 import Data.List (isInfixOf, nub)
 import Data.List.NonEmpty (NonEmpty (..))
+import Data.Map.Strict qualified as Map
 import GHC (getSessionDynFlags, parseDynamicFlags, runGhc)
 import GHC.Data.EnumSet qualified as EnumSet
 import GHC.Data.FastString (fsLit)
@@ -40,12 +42,17 @@ import Macrame.Internal.Clause
 import Macrame.Internal.Resolve (Resolved (..), Segment (..))
 import Macrame.Internal.Scope (Entity (..), Resolution (..))
 import Macrame.Internal.Table
-  ( NameSpaceTag (..),
+  ( EntitySpace (..),
+    NameSpaceTag (..),
     Ready (..),
     Stored (..),
     StoredClause (..),
+    StoredEntity (..),
     StoredMacro (..),
     StoredName (..),
+    StoredReference (..),
+    StoredResolution (..),
+    WrittenSpace (..),
     annotation,
     decode,
     encode,
@@ -54,6 +61,7 @@ import Macrame.Internal.Table
     storedExtensions,
     tableOf,
     withExtensions,
+    withReferences,
   )
 import Spec.Fixture (Fixture (..), loadFixture)
 import Spec.Parse (parseModuleText)
@@ -85,6 +93,14 @@ tableTests tc =
       fromAnnotations (mkAnnEnv [annotation other sample]) lib == Nothing,
     pureTest "table: another format number reads as none" $
       decode ["macrame-table " ++ show (formatNumber + 1), show sample] == Nothing,
+    pureTest "table: an older format number reads as none" $
+      decode ["macrame-table " ++ show (formatNumber - 1), show sample] == Nothing,
+    pureTest "table: references go to their clause" $
+      let x = StoredEntity "main" "Lib" "x" ValueSpace
+          refs = [StoredReference "x" WrittenValue (Refers x)]
+          s = withReferences (Map.fromList [(("pick", 0), refs)]) sample
+          refsOf n t = [map (.references) (toList m.clauses) | m <- t.macros, m.name == n]
+       in refsOf "pick" s == [[refs]] && refsOf "swap" s == refsOf "swap" sample,
     pureTest "table: garbage reads as none" $
       decode ["macrame-table " ++ show formatNumber, "Stored {"] == Nothing
         && decode [] == Nothing,
@@ -149,7 +165,8 @@ tableTests tc =
                   line = 5,
                   col = 1,
                   text = "macro swap (a, b) = (b, a)",
-                  names = []
+                  names = [],
+                  references = []
                 }
                 :| []
           },
@@ -165,14 +182,16 @@ tableTests tc =
                   names =
                     [ StoredName "Opt" DataSpace "main" "Lib" "Opt",
                       StoredName "L.swap" VarSpace "main" "Lib" "swap"
-                    ]
+                    ],
+                  references = []
                 }
                 :| [ StoredClause
                        { file = "Test.hs",
                          line = 11,
                          col = 1,
                          text = "macro pick\ty = y",
-                         names = []
+                         names = [],
+                         references = []
                        }
                    ]
           }
@@ -226,7 +245,18 @@ sample =
                     line = 12,
                     col = 1,
                     text = "macro swap (a, b) =\n\t(b, a) -- ✓ ü",
-                    names = [StoredName "L.swap" VarSpace "main" "Lib" "swap"]
+                    names = [StoredName "L.swap" VarSpace "main" "Lib" "swap"],
+                    references =
+                      [ refers "Map.insert" WrittenValue "insert" ValueSpace,
+                        refers "size" (WrittenField (Just "R")) "size" (FieldSpace "R"),
+                        refers "T" WrittenType "T" TypeSpace,
+                        refers "T" WrittenConstructor "T" ConstructorSpace,
+                        refers "x" (WrittenField Nothing) "x" (FieldSpace "S"),
+                        StoredReference "insert" WrittenValue $
+                          AmbiguousAmong
+                            (entity "insert" ValueSpace)
+                            (setInsert :| [])
+                      ]
                   }
                   :| []
             },
@@ -239,12 +269,17 @@ sample =
                     line = 3,
                     col = 1,
                     text = "macro pick x = x",
-                    names = []
+                    names = [],
+                    references = []
                   }
                   :| []
             }
         ]
     }
+  where
+    entity o = StoredEntity "containers" "Data.Map" o
+    refers w sp o es = StoredReference w sp (Refers (entity o es))
+    setInsert = StoredEntity "containers" "Data.Set" "insert" ValueSpace
 
 empty :: Stored
 empty = Stored {extensions = [], macros = []}

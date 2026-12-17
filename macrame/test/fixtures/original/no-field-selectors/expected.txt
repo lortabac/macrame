@@ -1,0 +1,27 @@
+==================== Macrame: expansion of Lib ====================
+
+module Lib (
+        getTotal, mkC, mkD
+    ) where
+import Macrame ( Expr, Macro )
+data C = C {total :: Int}
+total :: C -> Int
+total (C n) = n
+data D = D {amount :: Int}
+amount :: Int
+amount = 5
+getTotal :: Macro (Expr -> Expr)
+getTotal = Macro
+mkC :: Macro (Expr -> Expr)
+mkC = Macro
+mkD :: Macro Expr
+mkD = Macro
+==================== Macrame: expansion of App ====================
+
+module App (
+        a, d
+    ) where
+import Lib ( getTotal, mkC, mkD )
+a :: Int
+a = (total (C {total = 1}))
+d = (D {amount = amount})

@@ -21,7 +21,14 @@ import Macrame.Internal.Diagnostic (DeclarationKind (..), UnsupportedFeature (..
 import Macrame.Internal.Pattern (Lookups (..))
 import Macrame.Internal.Reader (Got (..))
 import Macrame.Internal.Report (message)
-import Macrame.Internal.Term (Identifier (..), Node (..), Term (..), pprTerm)
+import Macrame.Internal.Term
+  ( IdentSource (..),
+    Identifier (..),
+    Meaning (..),
+    Node (..),
+    Term (..),
+    pprTerm,
+  )
 import Spec.Parse (parseModuleFlags)
 import Spec.Pattern (lookups)
 import Spec.Session (Toolchain)
@@ -157,7 +164,9 @@ readTest tc n ls withMap want = Test ("describe: " ++ n) $ do
                 { name = checkedName,
                   at = noSrcSpan,
                   writtenIn = testModule,
-                  referent = Nothing
+                  referent = Nothing,
+                  from = FromClause,
+                  meaning = NotLookedUp
                 }
         }
     checkedName = mkRdrUnqual (mkDataOcc "Checked")

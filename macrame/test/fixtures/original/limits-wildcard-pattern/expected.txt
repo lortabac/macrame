@@ -1,0 +1,5 @@
+Lib.hs:11:1: warning: [GHC-40910] [-Wunused-top-binds]
+    Defined but not used: ‘helper’
+
+App.hs:11:5: error: [GHC-88464]
+    Variable not in scope: helper :: Int -> Int

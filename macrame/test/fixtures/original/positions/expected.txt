@@ -1,0 +1,39 @@
+==================== Macrame: expansion of Lib ====================
+
+module Lib (
+        everything
+    ) where
+import Language.Haskell.TH.Syntax ( Name )
+import Macrame ( Con, Decls, Macro )
+helper :: Int
+helper = 1
+type family Fam a
+class Assoc a where
+  type AT a
+  assocM :: a -> AT a
+class Marked a where
+  mark :: a -> Int
+  mark _ = 0
+everything :: Macro (Con -> Decls)
+everything = Macro
+==================== Macrame: expansion of App ====================
+
+module App (
+        Thing(..), quoted
+    ) where
+import Lib ( everything )
+import Prelude hiding ( Eq, Ord, Show )
+data Thing
+  = Thing
+  deriving (Eq, Show)
+deriving instance Ord Thing
+type instance Fam Thing = Int
+instance Assoc Thing where
+  type AT Thing = Bool
+  assocM _ = True
+instance Marked Thing where
+  {-# INLINE mark #-}
+  mark :: Thing -> Int
+  mark _ = 1
+quoted :: Name
+quoted = 'helper

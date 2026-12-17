@@ -1,0 +1,23 @@
+==================== Macrame: expansion of Lib ====================
+
+module Lib (
+        named, instanceOf, m
+    ) where
+import Macrame ( Con, Decls, Macro )
+m :: Bool
+m = True
+named :: Macro Decls
+named = Macro
+instanceOf :: Macro (Con -> Decls)
+instanceOf = Macro
+==================== Macrame: expansion of App ====================
+
+module App (
+        Named(..), A(..)
+    ) where
+import Lib ( instanceOf, named )
+data A = A
+class Named a where
+  m :: a -> Int
+instance Named A where
+  m _ = 1

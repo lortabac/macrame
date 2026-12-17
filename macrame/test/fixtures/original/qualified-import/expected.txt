@@ -1,0 +1,18 @@
+==================== Macrame: expansion of Lib ====================
+
+module Lib (
+        add
+    ) where
+import Data.Map qualified as Map
+import Macrame ( Expr, Macro )
+add :: Macro (Expr -> Expr -> Expr)
+add = Macro
+==================== Macrame: expansion of App ====================
+
+module App (
+        m, insert
+    ) where
+import Lib ( add )
+insert :: Int
+insert = 0
+m = (insert (1 :: Int) () mempty)

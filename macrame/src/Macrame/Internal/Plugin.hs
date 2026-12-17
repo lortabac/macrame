@@ -9,6 +9,7 @@ where
 
 import Control.Monad (when)
 import Control.Monad.IO.Class (liftIO)
+import Data.Containers.ListUtils (nubOrdOn)
 import Data.Either (fromRight)
 import Data.Foldable (toList)
 import Data.IORef (readIORef)
@@ -42,7 +43,7 @@ import GHC.Plugins
 import GHC.Tc.Types (TcGblEnv (..), TcM)
 import GHC.Tc.Utils.Monad (getTopEnv, updTcRef)
 import GHC.Types.Error (MessageClass (..), isEmptyMessages)
-import GHC.Types.Name.Occurrence (OccName, isDataOcc)
+import GHC.Types.Name.Occurrence (OccName, isDataOcc, occNameString)
 import GHC.Types.Name.Reader (RdrName)
 import GHC.Types.Name.Set (extendNameSetList)
 import GHC.Types.SrcLoc
@@ -55,6 +56,7 @@ import GHC.Types.SrcLoc
     noSrcSpan,
     srcSpanFile,
     srcSpanFileName_maybe,
+    unLoc,
   )
 import GHC.Unit.Module (Module, ModuleName, moduleName)
 import GHC.Utils.Logger (Logger, logMsg)
@@ -72,6 +74,7 @@ import Macrame.Internal.Clause
   ( Collection (..),
     Definition (..),
     Group (..),
+    Signature (..),
     Status (..),
     collect,
   )
@@ -94,15 +97,27 @@ import Macrame.Internal.Expand
     limitsOf,
   )
 import Macrame.Internal.Heads (MacroHeads (..), ReadHeads (..), readHeads)
-import Macrame.Internal.Hygiene (typeArgumentsOf)
+import Macrame.Internal.Hygiene (TypeArguments, scopingOf, typeArgumentsOf)
 import Macrame.Internal.Load (LoadedMacros (..), dependencyFiles, load, needsOf)
 import Macrame.Internal.Lookup (localMacroName)
 import Macrame.Internal.NoCode (Code (..), SourceHash (..), codeOf, exposeKept, keepTable)
 import Macrame.Internal.Options (Options (..), defaultOptions, parseOptions)
-import Macrame.Internal.Pending (Key (..), Pending (..), forget, recall, remember)
+import Macrame.Internal.Pending
+  ( ClauseRef (..),
+    Key (..),
+    Lookup (..),
+    Pending (..),
+    forget,
+    recall,
+    remember,
+  )
+import Macrame.Internal.References (Candidate (..), candidates, exclusionsOf)
+import Macrame.Internal.Rename (lookUpGroup, markUsed)
 import Macrame.Internal.Report (addToParsed, addToRenamed)
 import Macrame.Internal.Resolve
-  ( Resolved (..),
+  ( Leftover (..),
+    Resolved (..),
+    Segment,
     Split (..),
     comparable,
     compareWith,
@@ -126,7 +141,14 @@ import Macrame.Internal.Signature
   )
 import Macrame.Internal.Stub (descOfEntity)
 import Macrame.Internal.Suspend (Edge (..), clauseEdges, closure, heldUses)
-import Macrame.Internal.Table (Ready (..), Stored, annotation, storedExtensions, tableOf)
+import Macrame.Internal.Table
+  ( Ready (..),
+    Stored,
+    annotation,
+    storedExtensions,
+    tableOf,
+    writtenName,
+  )
 import Macrame.Internal.Tags
   ( TagContext (..),
     TagTable (..),
@@ -338,7 +360,7 @@ macros ms opts result = do
         ExpandEnv
           { table = maybe Map.empty (\p -> Map.union (local p) p.loaded.table) parts,
             here = ms.ms_mod,
-            binders = bindingSpans events <> maybe mempty (.loaded.binders) parts,
+            binders = binders <> maybe mempty (.loaded.binders) parts,
             limits = limitsOf opts,
             descriptions = maybe Map.empty (.descriptions) parts,
             -- Without parts there is no use to expand.
@@ -367,7 +389,15 @@ macros ms opts result = do
               groups = startGroups left,
               table = storedTable ms parts,
               keep = namesToKeep ms.ms_mod parts,
-              dependencies
+              dependencies,
+              lookups =
+                [ lk
+                | Just p <- [parts],
+                  lk <- bodyLookups (typeArgumentsOf ms.ms_hspp_opts) binders split p,
+                  all (lk.segment <) left.written
+                ],
+              ownGroup = Set.empty,
+              references = Map.empty
             }
       when opts.dumpExpansions $
         liftIO (dumpExpansion (hsc_logger env) (moduleName ms.ms_mod) expanded)
@@ -381,12 +411,37 @@ macros ms opts result = do
     events = walk m
     scanned = scan events
     split = segments collection.decls
+    binders = bindingSpans events
     file = srcSpanFileName_maybe (moduleStart ms result)
     signed g = isJust g.signature
     names = Set.fromList . map (.name)
     -- Type modules of this package. Those of other packages don't
     -- change during a build.
     homeTypes hsc = Set.filter (isHomeModule hsc) . typeModules
+
+-- | The names of the module's bodies to look up after renaming, once
+-- per clause, spelling and name space. See Note [Looking names up] in
+-- "Macrame.Internal.Rename".
+bodyLookups :: TypeArguments -> Set RealSrcSpan -> Split -> Parts -> [Lookup]
+bodyLookups ta binders split p =
+  [ l
+  | b <- p.bodies.macros,
+    let d = b.heads.macro.definition
+        segment = segmentOf split.splices d.signature.at,
+    (i, cb) <- zip [0 ..] (toList b.bodies),
+    let clause = ClauseRef (occNameString d.name) i,
+    l <- clauseLookups ta binders segment clause cb.body.term
+  ]
+
+-- | The names of one clause's body to look up.
+clauseLookups ::
+  TypeArguments -> Set RealSrcSpan -> Segment -> ClauseRef -> Term -> [Lookup]
+clauseLookups ta binders segment clause t =
+  [ Lookup {name = unLoc c.written, writtenSpace = c.writtenSpace, segment, clause}
+  | c <- nubOrdOn key (candidates (exclusionsOf (scopingOf ta t) binders) t)
+  ]
+  where
+    key c = (writtenName (unLoc c.written), c.writtenSpace)
 
 -- | Print a module after expansion, as GHC prints its own dumps.
 dumpExpansion :: Logger -> ModuleName -> HsModule GhcPs -> IO ()
@@ -436,6 +491,9 @@ or name are kept.
 A constructor used only as a tag is unused once expansion erased the
 tags, and GHC would warn about it and its type. So the constructors
 this module defines and uses as tags are kept; that covers their types.
+
+The names of this module that bodies refer to are kept too, by the
+renamer hook: see Note [Looking names up] in "Macrame.Internal.Rename".
 
 The renamer hook does it: GHC reports unused names before the
 typechecker hook.
@@ -494,8 +552,10 @@ moduleStart ms result = case getLoc result.parsedResultModule.hpm_module of
   where
     start f = mkSrcSpan (mkSrcLoc f 1 1) (mkSrcLoc f 1 1)
 
--- | Compare the names of this group's segment with GHC. See
--- Note [Checking with GHC] in "Macrame.Internal.Resolve".
+-- | Compare the names of this group's segment with GHC, see
+-- Note [Checking with GHC] in "Macrame.Internal.Resolve", and look the
+-- names of the bodies up, see Note [Looking names up] in
+-- "Macrame.Internal.Rename".
 renamed ::
   [CommandLineOption] -> TcGblEnv -> HsGroup GhcRn -> TcM (TcGblEnv, HsGroup GhcRn)
 renamed opts env group = do
@@ -505,16 +565,18 @@ renamed opts env group = do
     Nothing -> pure ()
     Just p0 -> do
       p <- keepNames env p0
-      -- Remember even with nothing to compare: the entry carries the
-      -- table to the typechecker hook.
-      if null p.resolved
+      -- Remember even with nothing to do: the entry carries the table
+      -- to the typechecker hook.
+      if null p.resolved && null p.lookups
         then liftIO (remember key p)
         else do
           -- An empty group has no segment: see Note [Checking with GHC].
           let found = p.file >>= \f -> groupSegment f p.splices group
               (k, groups) = nextGroup found p.groups
               (now, later) = partition (\r -> r.segment == k) p.resolved
-          liftIO (remember key p {resolved = later, groups})
+              (p', gres) = lookUpGroup env.tcg_rdr_env k p {resolved = later, groups}
+          markUsed env gres
+          liftIO (remember key p')
           check opts env now
   pure (env, group)
 

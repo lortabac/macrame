@@ -1,0 +1,33 @@
+==================== Macrame: expansion of Lib ====================
+
+module Lib (
+        check, wrap, unbox
+    ) where
+import Macrame ( Expr, Macro, Ty )
+helper :: Int -> Int
+helper = (+ 1)
+newtype Box = Box Int
+class Sized a where
+  sizeOf :: a -> Int
+instance Sized Box where
+  sizeOf (Box n) = n
+check :: Macro (Expr -> Expr)
+check = Macro
+wrap :: Macro Ty
+wrap = Macro
+unbox :: Macro (Expr -> Expr)
+unbox = Macro
+==================== Macrame: expansion of App ====================
+
+module App (
+        a, b, c, helper
+    ) where
+import Lib ( check, unbox, wrap )
+helper :: Int -> Int
+helper = negate
+a :: Int
+a = (helper (sizeOf (Box 1)))
+b :: Box -> Int
+b _ = 2
+c :: Int
+c = (case Box 3 of Box _n%1 -> helper _n%1)

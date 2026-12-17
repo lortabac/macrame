@@ -1,0 +1,20 @@
+==================== Macrame: expansion of Lib ====================
+
+module Lib (
+        mk
+    ) where
+import Macrame ( Decls, Macro )
+helper :: Bool
+helper = True
+mk :: Macro Decls
+mk = Macro
+==================== Macrame: expansion of App ====================
+
+module App (
+        helper, check
+    ) where
+import Lib ( mk )
+helper :: Int
+helper = 2
+check :: Bool
+check = helper

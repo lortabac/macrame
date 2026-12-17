@@ -30,6 +30,7 @@ import Data.Data (Data, gmapQ, gmapT)
 import Data.Foldable (toList)
 import Data.Functor.Identity (Identity (..))
 import Data.List.NonEmpty (NonEmpty (..))
+import Data.Maybe (fromMaybe)
 import Data.Type.Equality ((:~:) (..))
 import Data.Typeable (cast, eqT)
 import GHC.Data.FastString (fsLit)
@@ -68,9 +69,11 @@ import Macrame.Internal.Reader (Got (..), TagLookup (..), readExprUse, readTypeU
 import Macrame.Internal.Scope (Entity (..))
 import Macrame.Internal.Term
   ( Hole (..),
+    IdentSource (..),
     Identifier (..),
     Literal (..),
     LiteralValue (..),
+    Meaning (..),
     Node (..),
     SiteKind (..),
     Syntax (..),
@@ -82,8 +85,10 @@ import Macrame.Internal.Term
     isNegative,
     placeholder,
     pprTerm,
+    resolveCode,
     size,
     withHoles,
+    withSyntax,
   )
 import Macrame.Internal.Uses (isOutermostUse)
 import Macrame.Internal.Walk (Event (..), What (..), walk)
@@ -258,6 +263,7 @@ termTests tc =
     ++ holeTests tc
     ++ erasureTests tc
     ++ sizeTests tc
+    ++ resolveTests tc
     ++ writerTests tc
 
 -- Builders
@@ -567,6 +573,52 @@ sizeTests tc =
       r <- term tc s
       pure (r >>= \t -> expect (size t == want) ("got " ++ show (size t)))
 
+-- Resolving names in code
+
+-- | Code changed by 'resolveCode': its text and node count stay as
+-- written, so it is still identical to the code before.
+resolveTests :: Toolchain -> [Test]
+resolveTests tc =
+  [ resolves "a name" (ex "a + negate b") "a + negate b" 7,
+    resolves "a type" (ty "Int -> T") "Int -> T" 4,
+    termTest "resolve: the new names are in the tree" $ do
+      r <- term tc (ex "a + negate b")
+      pure $
+        r >>= \t -> case t.node of
+          Code c ->
+            expect
+              (any isOrig (names (toOrig c)) && not (any isOrig (names c)))
+              "no original name"
+          _ -> Left "not code"
+  ]
+  where
+    resolves n s text count = termTest ("resolve: " ++ n) $ do
+      r <- term tc s
+      pure $
+        r >>= \t -> do
+          let t' = case t.node of
+                Code c -> t {node = Code (toOrig c)}
+                _ -> t
+              kept = identical t t' && size t' == size t && codeText t' == Just text
+          expect (kept && size t == count) ("got " ++ shown t' ++ ", " ++ show (size t'))
+    codeText t = case t.node of
+      Code c -> Just c.rendered
+      _ -> Nothing
+    -- Every unqualified name, made an original name of Lib.
+    toOrig = runIdentity . resolveCode (Identity . orig)
+    orig :: forall a. (Data a) => a -> a
+    orig x = case cast x of
+      Just (Unqual o) -> fromMaybe x (cast (Orig (moduleNamed "Lib") o))
+      _ -> gmapT orig x
+    isOrig r = case r of
+      Orig _ _ -> True
+      _ -> False
+    names c = withSyntax namesIn c.syntax
+    namesIn :: (Data a) => a -> [RdrName]
+    namesIn x = case cast x of
+      Just r -> [r]
+      Nothing -> concat (gmapQ namesIn x)
+
 -- Writers
 
 writerTests :: Toolchain -> [Test]
@@ -665,7 +717,9 @@ writerTests tc =
         { name = mkRdrUnqual (mkVarOcc s),
           at = sp,
           writtenIn = testModule,
-          referent = Nothing
+          referent = Nothing,
+          from = FromClause,
+          meaning = NotLookedUp
         }
     str =
       Term

@@ -30,6 +30,13 @@ module Macrame.Internal.Hygiene
     freshName,
     isFreshName,
 
+    -- * Record fields
+    isFieldBind,
+    fieldLabel,
+    punned,
+    punName,
+    unpun,
+
     -- * Scoping ordinary code (used by later checks)
 
     -- | Code with no holes: nothing is renamed.

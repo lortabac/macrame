@@ -1,0 +1,30 @@
+==================== Macrame: expansion of Lib ====================
+
+module Lib (
+        make, onTy, onCode
+    ) where
+import Data.Proxy ( Proxy(..) )
+import Macrame
+data Wrapper = Wrapper Int
+data Flag = On
+make :: Macro Decls
+make = Macro
+both :: Macro (Con -> Decls)
+both = Macro
+onTy :: Macro Ty
+onTy = Macro
+onCode :: Macro Decls
+onCode = Macro
+==================== Macrame: expansion of App ====================
+
+module App (
+        mkIt, q, p
+    ) where
+import Data.Proxy ( Proxy(..) )
+import Lib ( make, onCode, onTy )
+mkIt :: Int -> Wrapper
+mkIt = Wrapper
+q :: Proxy (On)
+q = Proxy
+p :: Proxy 'On
+p = Proxy

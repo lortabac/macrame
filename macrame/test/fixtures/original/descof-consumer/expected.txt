@@ -1,0 +1,20 @@
+==================== Macrame: expansion of Lib ====================
+
+module Lib (
+        firstField, userName
+    ) where
+import Macrame
+userName :: Int
+userName = 0
+firstField :: Macro (DataDesc -> Expr)
+firstField = Macro
+==================== Macrame: expansion of App ====================
+
+module App (
+        User(..), getName
+    ) where
+import Lib ( firstField )
+import Macrame ( descOf )
+data User = User {userName :: String}
+getName :: User -> String
+getName = userName

@@ -103,6 +103,7 @@ import Macrame.Internal.Pattern
   )
 import Macrame.Internal.Pattern qualified as Pattern
 import Macrame.Internal.Reader (Got (..), readBodyDecls, readBodyExpr, readBodyType)
+import Macrame.Internal.References (referencesOf)
 import Macrame.Internal.Report (message)
 import Macrame.Internal.Scope (Entity (..), Resolution (..), asValue, toGlobal)
 import Macrame.Internal.Signature
@@ -158,7 +159,8 @@ clauses, read as the module's own clauses are:
    module had on. Positions name the defining module's file.
 3. Read its head and body as the defining module did, but look up its
    tags and macro names in what the table stored for that clause: they
-   resolved in the defining module. The checks that need GHC (the type
+   resolved in the defining module. The clause keeps the other names
+   stored for it, for expansion. The checks that need GHC (the type
    of a tag, the sort of a macro) run by identity.
 4. Do the same for every macro its bodies expand or name, whatever its
    module: a body can use a helper the using module does not import.
@@ -508,7 +510,8 @@ readMacro cx ref ms n extensions sm sort =
             { patterns = h.patterns,
               names = ns,
               body = b.term,
-              source = Just p.stored.text
+              source = Just p.stored.text,
+              references = referencesOf p.stored.references
             }
       _ -> Nothing
     missingTable d = case d of

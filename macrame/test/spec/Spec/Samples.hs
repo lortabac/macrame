@@ -501,7 +501,12 @@ builders =
     \h ->
       AmbiguousName
         MkAmbiguousName
-          { expansion = plain h,
+          { expansion =
+              Expansion
+                { line = Just ClauseLine {text = "x", at = loc "Lib.hs" 9 17},
+                  inner = [],
+                  use = Frame {macro = glob "Lib" "swap", at = h}
+                },
             name = var "x",
             inModule = mkModuleName "Lib",
             candidates = Alternatives (glob "A" "x") (glob "B" "x" :| [])

@@ -13,7 +13,8 @@
 -- * constructorList, a wrapper that names descOf on its argument;
 -- * shape and sumType, a sum type from a description;
 -- * enum, an enumeration with a function that names each constructor,
---   with loops.
+--   with loops;
+-- * distinctCount, whose body uses names this module does not export.
 module Examples.Lib
   ( swap,
     allOf,
@@ -27,9 +28,11 @@ module Examples.Lib
     shape,
     sumType,
     enum,
+    distinctCount,
   )
 where
 
+import Data.Map qualified as Map
 import Macrame (Con, Constr (..), DataDesc (..), Decls, Expr, Macro, Str, Ty, Var, descOf)
 
 -- | The two parts, the other way round.
@@ -156,3 +159,19 @@ macro enum T cons =
 nullary :: Macro ([Con] -> [Constr])
 
 macro nullary cons = each [PosCon C [] | C <- cons]
+
+-- | How many distinct elements a list has. The body uses a helper, a
+-- record and its field, and Map, which only this module has: they mean
+-- the same at every use.
+distinctCount :: Macro (Expr -> Expr)
+
+macro distinctCount xs =
+  case Tally {count = Map.size (Map.fromList (pairs xs))} of
+    Tally {count = n} -> n
+
+-- | Not exported: only a body uses it.
+newtype Tally = Tally {count :: Int}
+
+-- | Not exported: only a body uses it.
+pairs :: [a] -> [(a, ())]
+pairs = map (\x -> (x, ()))

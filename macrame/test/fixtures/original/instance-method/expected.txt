@@ -1,0 +1,19 @@
+==================== Macrame: expansion of Lib ====================
+
+module Lib (
+        showing
+    ) where
+import Macrame ( Con, Decls, Macro, Str )
+showing :: Macro (Con -> Str -> Decls)
+showing = Macro
+==================== Macrame: expansion of App ====================
+
+module App (
+        T(..)
+    ) where
+import Lib ( showing )
+import Prelude hiding ( show )
+data T = T
+instance Show T where
+  show :: T -> String
+  show _ = "a T"
