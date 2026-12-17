@@ -71,7 +71,9 @@ import Macrame.Internal.Resolve (Resolved (..), Segment, resolveAt, segmentOf)
 import Macrame.Internal.Scope (Entity (..), Resolution (..), resolve)
 import Macrame.Internal.Tags (TagContext (..), TagTable, recordResolved, tagLookup)
 import Macrame.Internal.Term
-  ( Identifier (..),
+  ( IdentSource (..),
+    Identifier (..),
+    Meaning (..),
     Node (..),
     Term (..),
     Use (..),
@@ -317,7 +319,14 @@ readDeclaration tags here checked a =
         )
     ident n = at (getLocA n) (Ident (identifier n))
     identifier n =
-      Identifier {name = unLoc n, at = getLocA n, writtenIn = here, referent = Nothing}
+      Identifier
+        { name = unLoc n,
+          at = getLocA n,
+          writtenIn = here,
+          referent = Nothing,
+          from = FromDescription,
+          meaning = NotLookedUp
+        }
     at s n = Term {at = s, metadata = [], node = n}
 
 -- | The field types of a constructor.

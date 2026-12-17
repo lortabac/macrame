@@ -468,6 +468,7 @@ Empty.hs:126:1: error:
 
 Empty.hs:127:1: error:
     [Macrame] 'x', written in a body in module 'Lib', is ambiguous there: it could be A.x or B.x
+        x  (Lib.hs:9:17)
       in the expansion of Lib.swap, used at Empty.hs:127:1
 
 Empty.hs:128:1: error:

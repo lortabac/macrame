@@ -6,6 +6,8 @@ module Macrame.Internal.Pending
   ( -- * State
     Key (..),
     Pending (..),
+    Lookup (..),
+    ClauseRef (..),
     remember,
     recall,
     forget,
@@ -15,13 +17,15 @@ where
 import Data.IORef (IORef, atomicModifyIORef', newIORef, readIORef)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
+import Data.Set (Set)
 import GHC.Data.FastString (FastString)
+import GHC.Types.Name.Reader (RdrName)
 import GHC.Types.SourceFile (HscSource)
 import GHC.Types.SrcLoc (RealSrcSpan)
 import GHC.Unit.Module (Module)
-import Macrame.Internal.Resolve (Groups, Resolved)
+import Macrame.Internal.Resolve (Groups, Resolved, Segment)
 import Macrame.Internal.Scope (Entity)
-import Macrame.Internal.Table (Stored)
+import Macrame.Internal.Table (Stored, StoredResolution, WrittenSpace)
 import System.IO.Unsafe (unsafePerformIO)
 
 {- Note [State between hooks]
@@ -69,8 +73,29 @@ data Pending = Pending
     keep :: [Entity],
     -- | Files the expansions depend on. See
     -- Note [Table dependencies] in "Macrame.Internal.Plugin".
-    dependencies :: [FilePath]
+    dependencies :: [FilePath],
+    -- | The names of the bodies to look up. See
+    -- Note [Looking names up] in "Macrame.Internal.Rename".
+    lookups :: [Lookup],
+    -- | The segments that had a group of their own.
+    ownGroup :: Set Segment,
+    -- | The references found so far, by clause, spelling and name
+    -- space.
+    references :: Map ClauseRef (Map (String, WrittenSpace) StoredResolution)
   }
+
+-- | A name of a body, to look up after renaming.
+data Lookup = Lookup
+  { name :: RdrName,
+    writtenSpace :: WrittenSpace,
+    -- | The segment of the macro's signature: the scope the body sees.
+    segment :: Segment,
+    clause :: ClauseRef
+  }
+
+-- | A clause of the module's table: its macro, and its place from 0.
+data ClauseRef = ClauseRef {macro :: String, index :: Int}
+  deriving (Eq, Ord)
 
 store :: IORef (Map Key Pending)
 store = unsafePerformIO (newIORef Map.empty)

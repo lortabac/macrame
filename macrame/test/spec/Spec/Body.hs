@@ -65,8 +65,10 @@ import Macrame.Internal.Sort (Sort (Shape))
 import Macrame.Internal.Term
   ( Elements (..),
     Hole (..),
+    IdentSource (..),
     Identifier (..),
     LoopForm (..),
+    Meaning (..),
     Node (..),
     SiteKind (..),
     Syntax (..),
@@ -354,7 +356,9 @@ consTests tc =
           { name = mkRdrUnqual (mkVarOcc s),
             at = noSrcSpan,
             writtenIn = testModule,
-            referent = Nothing
+            referent = Nothing,
+            from = FromClause,
+            meaning = NotLookedUp
           }
 
 -- Sites in expressions
@@ -849,7 +853,9 @@ nameT s =
       { name = mkRdrUnqual (if any isUpper (take 1 s) then mkDataOcc s else mkVarOcc s),
         at = noSrcSpan,
         writtenIn = testModule,
-        referent = Nothing
+        referent = Nothing,
+        from = FromClause,
+        meaning = NotLookedUp
       }
 
 spreadWriterTests :: Toolchain -> [Test]

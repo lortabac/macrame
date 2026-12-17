@@ -11,6 +11,11 @@ module Macrame.Internal.Table
     StoredClause (..),
     StoredName (..),
     NameSpaceTag (..),
+    StoredReference (..),
+    WrittenSpace (..),
+    StoredResolution (..),
+    StoredEntity (..),
+    EntitySpace (..),
     Extensions,
 
     -- * Building
@@ -21,6 +26,7 @@ module Macrame.Internal.Table
     spaceTag,
     storedExtensions,
     withExtensions,
+    withReferences,
 
     -- * Encoding
     formatNumber,
@@ -41,7 +47,10 @@ where
 
 import Data.Array.Byte (ByteArray)
 import Data.List (nub)
-import Data.List.NonEmpty (NonEmpty)
+import Data.List.NonEmpty (NonEmpty (..))
+import Data.List.NonEmpty qualified as NonEmpty
+import Data.Map.Strict (Map)
+import Data.Map.Strict qualified as Map
 import Data.Maybe (listToMaybe, mapMaybe)
 import Data.Word (Word8)
 import GHC.Data.EnumSet qualified as EnumSet
@@ -75,7 +84,10 @@ module was parsed with, and the tags and macro names each clause
 resolved, by identity (unit, module, name). The using module parses
 the text again with those extensions, and looks those names up in what
 was stored, not in its own scope: names in a macro body mean what they
-mean where the macro is defined.
+mean where the macro is defined. The other names of each clause are
+stored too, with what GHC found for them after renaming (references):
+see Note [Names resolved where they are written] in
+"Macrame.Internal.References".
 
 The table goes to the interface as a module annotation whose value is
 the encoded table, built here: GHC runs no code for it, unlike an ANN
@@ -122,8 +134,53 @@ data StoredClause = StoredClause
     -- | The exact source of the clause (after CPP, if any).
     text :: String,
     -- | The tags and macro names the clause resolved.
-    names :: [StoredName]
+    names :: [StoredName],
+    -- | The other names of its body, looked up where it was written.
+    references :: [StoredReference]
   }
+  deriving (Eq, Show, Read)
+
+-- | A name of a body, looked up where it was written: found or
+-- ambiguous. Names not in scope are not stored.
+data StoredReference = StoredReference
+  { -- | As written: @insert@, @Map.insert@.
+    written :: String,
+    writtenSpace :: WrittenSpace,
+    resolution :: StoredResolution
+  }
+  deriving (Eq, Show, Read)
+
+-- | The name space a name was looked up in. A field label is a value
+-- to the parser; the lookup tells them apart, with the constructor of
+-- the construction or pattern it is in, if any, as written. A binder
+-- of an instance (a method, its signature, an associated type) is
+-- looked up among the members of the instance's class, as written.
+data WrittenSpace
+  = WrittenValue
+  | WrittenField (Maybe String)
+  | WrittenConstructor
+  | WrittenType
+  | WrittenMember (Maybe String)
+  deriving (Eq, Ord, Show, Read)
+
+-- | What a name was where it was written.
+data StoredResolution
+  = Refers StoredEntity
+  | AmbiguousAmong StoredEntity (NonEmpty StoredEntity)
+  deriving (Eq, Show, Read)
+
+-- | An entity with GHC's name space, so an original name can be made.
+data StoredEntity = StoredEntity
+  { unit :: String,
+    home :: String,
+    occ :: String,
+    entitySpace :: EntitySpace
+  }
+  deriving (Eq, Show, Read)
+
+-- | GHC's name space of an entity. A field keeps the first constructor
+-- of its record, as GHC does.
+data EntitySpace = ValueSpace | FieldSpace String | ConstructorSpace | TypeSpace
   deriving (Eq, Show, Read)
 
 -- | A name written in a clause, and what it resolved to.
@@ -144,7 +201,7 @@ data NameSpaceTag = VarSpace | DataSpace
 
 -- | Bump this whenever the encoding changes.
 formatNumber :: Int
-formatNumber = 1
+formatNumber = 3
 
 -- | The extensions a module was parsed with, each as 'show' gives it.
 type Extensions = [String]
@@ -183,9 +240,21 @@ tableOf extensions source ready resolved =
                     -- again: a name written in another module can't be
                     -- a type of the using one.
                     not (isTcOcc (rdrNameOcc r'.name))
-                  ]
+                  ],
+              -- Filled after renaming.
+              references = []
             }
       UnhelpfulSpan _ -> Nothing
+
+-- | The table with the references of some clauses replaced: by macro
+-- name and the clause's place, from 0.
+withReferences :: Map (String, Int) [StoredReference] -> Stored -> Stored
+withReferences refs s = s {macros = map macro s.macros}
+  where
+    macro m = m {clauses = NonEmpty.zipWith (clause m.name) (0 :| [1 ..]) m.clauses}
+    clause n i c = case Map.lookup (n, i) refs of
+      Just rs -> c {references = rs}
+      Nothing -> c
 
 -- | The extensions on, as stored.
 storedExtensions :: DynFlags -> Extensions

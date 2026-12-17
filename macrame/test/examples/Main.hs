@@ -9,6 +9,7 @@ import Examples.Lib
     constructorList,
     constructorNames,
     counter,
+    distinctCount,
     enum,
     named,
     pair,
@@ -40,6 +41,7 @@ main = do
           && show (Rect 1 2) == "Rect {width = 1.0, height = 2.0}"
           && (Circle 2).radius == 2
           && Empty /= Circle 0
+          && expand distinctCount "abca" == 3
   unless ok exitFailure
 
 -- A type and a function, generated.

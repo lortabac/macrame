@@ -42,7 +42,14 @@ import Data.Typeable (eqT)
 import GHC.Data.FastString (LexicalFastString (..))
 import GHC.Hs (GhcPs, LHsDecl, LHsExpr, LHsType)
 import GHC.Parser.Annotation (LocatedN, getLocA, noAnnSrcSpan)
-import GHC.Types.Name.Occurrence (OccName, isTcOcc, occNameFS)
+import GHC.Types.Name.Occurrence
+  ( OccName,
+    isTcClsNameSpace,
+    isTcOcc,
+    isTvNameSpace,
+    occNameFS,
+    occNameSpace,
+  )
 import GHC.Types.Name.Reader (RdrName (..), rdrNameOcc)
 import GHC.Types.SrcLoc (GenLocated (..), RealSrcSpan, SrcSpan (..), unLoc)
 import GHC.Unit.Module (Module, moduleName)
@@ -57,7 +64,9 @@ import Macrame.Internal.Description
     isRecCon,
   )
 import Macrame.Internal.Diagnostic
-  ( ArgumentNotAName (..),
+  ( Alternatives (..),
+    AmbiguousName (..),
+    ArgumentNotAName (..),
     ClauseLine (..),
     Diagnostic (..),
     Expansion (..),
@@ -82,17 +91,40 @@ import Macrame.Internal.Match (Bindings, match, matchHead)
 import Macrame.Internal.Names (NameBindings, NameFailure (..), buildNames)
 import Macrame.Internal.Options (Options (..))
 import Macrame.Internal.Pattern (Pattern)
+import Macrame.Internal.References
+  ( AmbiguousHit (..),
+    Choice (..),
+    DefinedName,
+    Landed (..),
+    LandedAs (..),
+    References,
+    ResolveEnv (..),
+    ResolvedBody (..),
+    Resolving (..),
+    definedBy,
+    exclusionsOf,
+    landingChoice,
+    marker,
+    markersIn,
+    methodBinderSpans,
+    placeholderSpaces,
+    resolveBody,
+  )
 import Macrame.Internal.Regroup (Origin (..), Sourced (..), regroupDecls)
 import Macrame.Internal.Resolve (Resolved)
-import Macrame.Internal.Scope (Entity (..), toGlobal)
+import Macrame.Internal.Scope (Entity (..), definedNames, toGlobal)
 import Macrame.Internal.Sort (Result (..))
 import Macrame.Internal.Stub (descOfEntity)
 import Macrame.Internal.Term
   ( Bound (..),
+    Code,
     Elements (..),
     Hole (..),
     Identifier (..),
+    Landing (..),
     Loop (..),
+    Meaning (..),
+    NameAnswers (..),
     Node (..),
     Piece (..),
     Qualifier (..),
@@ -103,14 +135,17 @@ import Macrame.Internal.Term
     WrittenAs (..),
     erase,
     identical,
+    identifierWith,
     noSyntaxInside,
     pprPattern,
     pprTerm,
     relocateCode,
     size,
+    traverseParts,
     useWithArguments,
     useWithMacro,
     withHoles,
+    withMeaning,
   )
 import Macrame.Internal.Walk
   ( Event (..),
@@ -177,6 +212,26 @@ built as the where part's are. When no qualifier is left, the repeated
 term is instantiated: that is one copy. A loop in code is a hole whose
 term becomes the copies: the writer puts them in place of the
 placeholder. The checker made sure that every pattern matches.
+
+Names of bodies: a body of another module is renamed first, then its
+names are looked up in what its table stored: see
+Note [Names resolved where they are written] in
+"Macrame.Internal.References". An identifier is decided where it
+lands: the root's result lands where the use is written (an
+expression or a type; a line has no single place), a term bound to a
+head variable lands where the variable is, a hole of code by its
+site. An argument of a use lands only once it is bound.
+
+A use whose result is declarations is expanded twice. The first run
+resolves nothing; the names its declarations define at top level are
+collected from its result. The second run resolves, and leaves those
+names as written. Expansion is pure, so both runs agree on the names.
+The second run's result is kept. If the first run fails, its outcome
+is kept: the error is reported once.
+
+An ambiguous name becomes a marker. A marker left in the final result
+is reported as AmbiguousName, with the use chain and the name's source
+line.
 
 Some uses can't be expanded: one of a macro whose clauses were not
 read. Meeting one anywhere abandons the whole outermost use: it is left
@@ -271,7 +326,11 @@ data Clause = Clause
     body :: Term,
     -- | The text the body's buffer offsets point into, for quoted
     -- lines: the module's source, or the clause's stored text.
-    source :: Maybe String
+    source :: Maybe String,
+    -- | What the names of the body were where it was written. See
+    -- Note [Names resolved where they are written] in
+    -- "Macrame.Internal.References".
+    references :: References
   }
 
 -- | The clauses of a macro, in order.
@@ -361,14 +420,14 @@ expandModule env uses ds =
       RealSrcSpan r _ -> Set.member r fieldSpans
       UnhelpfulSpan _ -> False
     (fields, others) = partition inField uses
-    first = [(s, expandUse env Set.empty s.term) | s <- fields]
+    first = [(s, expandUse env Set.empty s) | s <- fields]
     failed =
       Set.fromList
         [ r
         | (s, Expanded {outcome = Failed _}) <- first,
           RealSrcSpan r _ <- [s.term.at]
         ]
-    expanded = first ++ [(s, expandUse env failed s.term) | s <- others]
+    expanded = first ++ [(s, expandUse env failed s) | s <- others]
     outcomes = [(s, x.outcome) | (s, x) <- expanded]
     undescribed = [(o, d) | (_, BadDeclaration o d) <- outcomes]
     replacements =
@@ -439,36 +498,95 @@ data Outcome
     -- declaration and the errors.
     BadDeclaration OccName (NonEmpty Diagnostic)
 
--- | What a root use gives, and the type names it resolved.
-data Expanded = Expanded {outcome :: Outcome, resolved :: [Resolved]}
+-- | What a root use gives, the type names it resolved, the identifiers
+-- that landed, in order, and, for declarations, the names they define
+-- at top level.
+data Expanded = Expanded
+  { outcome :: Outcome,
+    resolved :: [Resolved],
+    landed :: [Landed],
+    defined :: Set DefinedName
+  }
+
+-- | A use that can't be expanded, with nothing done.
+noExpansion :: Expanded
+noExpansion =
+  Expanded {outcome = Abandoned, resolved = [], landed = [], defined = Set.empty}
 
 -- | Expand a use, as a root. The set has the field uses that failed as
--- roots. See Note [Expansion].
-expandUse :: ExpandEnv -> Set RealSrcSpan -> Term -> Expanded
-expandUse env failed t = case t.node of
-  Use u -> case u.macro.referent of
-    -- Checked uses always have one.
-    Nothing -> Expanded {outcome = Abandoned, resolved = []}
-    Just e ->
-      let fresh = Progress {expansions = 0, resolved = [], nextFresh = FreshCount 1}
-          (r, p) = run (root t) (start (toGlobal e)) fresh
-       in Expanded {outcome = outcomeOf r, resolved = reverse p.resolved}
-  _ -> pprPanic "Macrame.Internal.Expand.expandUse" (pprTerm t)
+-- roots. A use whose result is declarations is expanded twice: first
+-- to learn the names it defines, which then stay as written. See
+-- Note [Expansion].
+expandUse :: ExpandEnv -> Set RealSrcSpan -> Sorted -> Expanded
+expandUse env failed s = case s.result of
+  ReturnsDecls -> case once NotResolving of
+    Expanded {outcome = Done x} ->
+      let ds = maybe Set.empty (definedBy definedNames) (writeDecls (erase x))
+          two = once (Resolving ds)
+       in two {defined = ds}
+    one -> one
+  Returns _ -> once (Resolving Set.empty)
   where
-    outcomeOf r = case r of
-      Right x -> Done x
+    t = s.term
+    landing = case t.node of
+      Use u
+        | ReturnsDecls <- s.result -> Nothing
+        | AsType <- u.written -> Just TypeLanding
+        | otherwise -> Just ValueLanding
+      _ -> Nothing
+    once resolving = case t.node of
+      Use u -> case u.macro.referent of
+        -- Checked uses always have one.
+        Nothing -> noExpansion
+        Just e ->
+          let (r, p) = run (root landing t) (start resolving (toGlobal e)) noProgress
+           in Expanded
+                { outcome = outcomeOf p r,
+                  resolved = reverse p.typeNames,
+                  landed = reverse p.landings,
+                  defined = Set.empty
+                }
+      _ -> pprPanic "Macrame.Internal.Expand.expandUse" (pprTerm t)
+    outcomeOf p r = case r of
+      Right x -> case markersIn (erase x) of
+        n : _ | Just a <- Map.lookup n p.ambiguities -> Failed (ambiguous a)
+        _ -> Done x
       Left Unexpandable -> Abandoned
       Left (Stopped d) -> Failed d
       Left (Undescribed o ds) -> BadDeclaration o ds
-    start g =
+    start resolving g =
       Context
         { env,
           outermost = g,
           active = [],
           depth = 0,
           place = InModule,
-          failedFields = failed
+          failedFields = failed,
+          resolving
         }
+
+-- | The error for an ambiguous name left in a result: at its use, with
+-- the chain when it was made a marker, quoting the name where it was
+-- written.
+ambiguous :: Ambiguity -> Diagnostic
+ambiguous a = case (reverse a.frames, fmap toGlobal a.among) of
+  (r : inner, x :| y : ys) ->
+    AmbiguousName
+      MkAmbiguousName
+        { expansion =
+            Expansion
+              { line = Just ClauseLine {text = quote, at = a.writtenAt},
+                inner = reverse inner,
+                use = r
+              },
+          name = a.name,
+          inModule = moduleName a.inModule,
+          candidates = Alternatives x (y :| ys)
+        }
+  -- A marker is made inside a use, for two candidates or more.
+  _ -> pprPanic "Macrame.Internal.Expand.ambiguous" (ppr a.name)
+  where
+    quote = snippet a.clauseText a.writtenAt (ppr a.name)
 
 -- | Join a @:@ chain whose tail became a list: @x : [a]@ is @[x, a]@,
 -- and @x : (y : t)@ is @x : y : t@. Any other tail stays.
@@ -503,7 +621,10 @@ data Context = Context
     -- | Where the term being expanded is written.
     place :: Place,
     -- | The field uses that failed as roots. See Note [Expansion].
-    failedFields :: Set RealSrcSpan
+    failedFields :: Set RealSrcSpan,
+    -- | Whether names of bodies are resolved, and the names the
+    -- outermost use defines. See Note [Expansion].
+    resolving :: Resolving
   }
 
 -- | Where a term is written, for a quoted line.
@@ -522,14 +643,43 @@ data Active = Active
     sizes :: [Int]
   }
 
--- | What one outermost use has done so far: the expansions it caused,
--- the type names it resolved, last first, and the number of the next
--- fresh name.
+-- | What one outermost use has done so far.
 data Progress = Progress
-  { expansions :: !Int,
-    resolved :: [Resolved],
-    nextFresh :: !FreshCount
+  { -- | The expansions it caused.
+    count :: !Int,
+    -- | The type names it resolved, last first.
+    typeNames :: [Resolved],
+    nextFresh :: !FreshCount,
+    -- | The identifiers that landed, last first.
+    landings :: [Landed],
+    -- | The ambiguous names made markers, by number.
+    ambiguities :: Map Int Ambiguity,
+    nextMarker :: !Int
   }
+
+-- | An ambiguous name, made a marker, and where expansion was then.
+data Ambiguity = Ambiguity
+  { name :: RdrName,
+    writtenAt :: SrcSpan,
+    -- | The text of the clause it is written in.
+    clauseText :: Maybe String,
+    inModule :: Module,
+    among :: NonEmpty Entity,
+    -- | The uses being expanded, innermost first.
+    frames :: [Frame]
+  }
+
+-- | No progress yet.
+noProgress :: Progress
+noProgress =
+  Progress
+    { count = 0,
+      typeNames = [],
+      nextFresh = FreshCount 1,
+      landings = [],
+      ambiguities = Map.empty,
+      nextMarker = 0
+    }
 
 -- | Expansion: where it is, what it has done, and a way to stop.
 newtype Expanding a = Expanding (Context -> Progress -> (Either Stop a, Progress))
@@ -619,38 +769,193 @@ checkDepth t = do
   when (c.depth > l) . failAt t $ \e ->
     MacroExpansionTooDeep MkMacroExpansionTooDeep {expansion = e, limit = l}
 
--- | Count one expansion, and stop if there are too many. The record is
--- built in full: @expansions@ is also a field of 'Limits'.
+-- | Count one expansion, and stop if there are too many.
 countExpansion :: Term -> Expanding ()
 countExpansion t = do
   c <- context
-  n <- Expanding (\_ k -> (Right (k.expansions + 1), k))
+  n <- Expanding (\_ k -> (Right (k.count + 1), k))
   let l = c.env.limits.expansions
   if n > l
     then tooLarge t (TooManyExpansions l)
-    else Expanding $ \_ k ->
-      ( Right (),
-        Progress {expansions = n, resolved = k.resolved, nextFresh = k.nextFresh}
-      )
+    else Expanding (\_ k -> (Right (), k {count = n}))
 
--- | Keep a type name resolved during expansion. Built in full, as in
--- 'countExpansion'.
+-- | Keep a type name resolved during expansion.
 recordType :: Resolved -> Expanding ()
-recordType r = Expanding $ \_ k ->
-  ( Right (),
-    Progress
-      { expansions = k.expansions,
-        resolved = r : k.resolved,
-        nextFresh = k.nextFresh
-      }
-  )
+recordType r = Expanding (\_ k -> (Right (), k {typeNames = r : k.typeNames}))
 
 -- | A body with its local binders renamed, numbered on from the last
 -- fresh name.
-renamed :: Term -> Expanding Term
+renamed :: Term -> Expanding Renaming
 renamed t = Expanding $ \c k ->
   let r = renameLocals c.env.typeArguments k.nextFresh t
-   in (Right r.term, k {nextFresh = r.next})
+   in (Right r, k {nextFresh = r.next})
+
+-- | A renamed body, with its names looked up where it was written: see
+-- Note [Names resolved where they are written] in
+-- "Macrame.Internal.References". Ambiguous names of code become
+-- markers.
+resolvedBody :: Entity -> Clause -> Renaming -> Expanding Term
+resolvedBody e cl r = do
+  c <- context
+  case c.resolving of
+    NotResolving -> pure r.term
+    resolving
+      | Map.null cl.references -> pure r.term
+      | otherwise -> do
+          first <- Expanding (\_ k -> (Right k.nextMarker, k))
+          let env =
+                ResolveEnv
+                  { exclusions = exclusionsOf r.scoping c.env.binders,
+                    references = cl.references,
+                    resolving,
+                    clauseText = cl.source
+                  }
+              done = resolveBody env first r.term
+          -- Recorded in order, they get the numbers resolveBody gave.
+          traverse_ (recordAmbiguity . ambiguityOf) done.hits
+          pure done.term
+  where
+    ambiguityOf h =
+      Ambiguity
+        { name = h.name,
+          writtenAt = h.writtenAt,
+          clauseText = cl.source,
+          inModule = e.home,
+          among = h.among,
+          frames = []
+        }
+
+-- | Keep an ambiguous name, with the chain of uses now, and give the
+-- number of its marker.
+recordAmbiguity :: Ambiguity -> Expanding Int
+recordAmbiguity a = do
+  c <- context
+  let a' = a {frames = map (.frame) c.active}
+  Expanding $ \_ k ->
+    ( Right k.nextMarker,
+      k
+        { ambiguities = Map.insert k.nextMarker a' k.ambiguities,
+          nextMarker = k.nextMarker + 1
+        }
+    )
+
+-- | An identifier that lands, decided: see
+-- Note [Names resolved where they are written] in
+-- "Macrame.Internal.References". One already decided stays.
+decide :: Landing -> Identifier -> Expanding Identifier
+decide l i = case i.meaning of
+  Decided _ -> pure i
+  m -> do
+    c <- context
+    case landingChoice c.resolving l i of
+      Emit r o -> landed l i r o
+      Mark among -> do
+        n <- recordAmbiguity (ambiguityOf m among)
+        landed l i (marker n (occNameSpace (rdrNameOcc i.name))) Marked
+  where
+    ambiguityOf m among =
+      Ambiguity
+        { name = i.name,
+          writtenAt = maybe i.at (.writtenAt) (answersOf m),
+          clauseText = (.clauseText) =<< answersOf m,
+          inModule = i.writtenIn,
+          among,
+          frames = []
+        }
+    answersOf m = case m of
+      LookedUp a -> Just a
+      _ -> Nothing
+
+-- | Record that an identifier landed, and give it the name to write.
+landed :: Landing -> Identifier -> RdrName -> LandedAs -> Expanding Identifier
+landed l i r o = do
+  let x =
+        Landed
+          { from = i.from,
+            writtenIn = i.writtenIn,
+            name = i.name,
+            landing = l,
+            landedAt = i.at,
+            outcome = o
+          }
+  Expanding (\_ k -> (Right (), k {landings = x : k.landings}))
+  pure (withMeaning (Decided r) i)
+
+-- | The identifiers of a term that lands, decided. A term bound to a
+-- head variable lands where the variable is.
+land :: Maybe Landing -> Term -> Expanding Term
+land landing t = case landing of
+  Nothing -> pure t
+  Just l -> do
+    env <- (.env) <$> context
+    let go = land (Just l)
+        asType = land (Just TypeLanding)
+    n <- case t.node of
+      Ident i -> Ident <$> decide l i
+      List xs -> List <$> traverse go xs
+      Tuple a b cs -> Tuple <$> go a <*> go b <*> traverse go cs
+      App f xs -> App <$> go f <*> traverse go xs
+      ConsChain xs tl -> ConsChain <$> traverse go xs <*> go tl
+      Annotated e ty -> Annotated <$> go e <*> asType ty
+      TypeForm x -> TypeForm <$> asType x
+      Code c ->
+        (\hs -> Code (withHoles hs c))
+          <$> traverse
+            (\(i, h) -> Hole h.site <$> landHole env c i h h.term)
+            (zip [0 ..] c.holes)
+      n -> pure n
+    pure t {node = n}
+
+-- | A term at a hole of code, decided where the hole is.
+landHole :: ExpandEnv -> Code -> Int -> Hole -> Term -> Expanding Term
+landHole env c i h x = case h.site of
+  SpreadSite ConstructorElements -> declaring x
+  SpreadSite FieldElements -> declaring x
+  _ -> land (holeLanding env c i h) x
+  where
+    -- Constructors and fields a spread declares bind; their types are
+    -- types.
+    declaring t = case t.node of
+      List xs -> (\ys -> t {node = List ys}) <$> traverse declared xs
+      _ -> pure t
+    declared t = case t.node of
+      Node tg [n, fs] -> (\a b -> t {node = Node tg [a, b]}) <$> binder n <*> fields fs
+      Annotated l ty -> (\a b -> t {node = Annotated a b}) <$> binder l <*> asType ty
+      _ -> pure t
+    fields t = case t.node of
+      List xs -> (\ys -> t {node = List ys}) <$> traverse field xs
+      _ -> pure t
+    field t = case t.node of
+      Annotated l ty -> (\a b -> t {node = Annotated a b}) <$> binder l <*> asType ty
+      _ -> asType t
+    binder = land (Just BinderLanding)
+    asType = land (Just TypeLanding)
+
+-- | Where a term at a hole of code lands. A name at a binder binds,
+-- except the method binder of an instance, which names the class's
+-- method.
+holeLanding :: ExpandEnv -> Code -> Int -> Hole -> Maybe Landing
+holeLanding env c i h = case h.site of
+  ExprSite -> Just ValueLanding
+  TypeSite -> Just TypeLanding
+  PatternSite -> Just BinderLanding
+  NameSite -> atName
+  OperatorSite -> atName
+  SpreadSite ExprElements -> Just ValueLanding
+  SpreadSite TypeElements -> Just TypeLanding
+  SpreadSite _ -> Nothing
+  LoopSite _ -> Nothing
+  LineSite -> Nothing
+  where
+    atName
+      | isMethod = Just ValueLanding
+      | binderSite env h = Just BinderLanding
+      | otherwise = case Map.lookup i (placeholderSpaces c) of
+          Just ns | isTcClsNameSpace ns || isTvNameSpace ns -> Just TypeLanding
+          _ -> Just ValueLanding
+    isMethod = case h.term.at of
+      RealSrcSpan r _ -> Set.member r (methodBinderSpans c)
+      UnhelpfulSpan _ -> False
 
 -- | Stop if a term of this size is too big.
 checkNodes :: Term -> Int -> Expanding ()
@@ -659,19 +964,21 @@ checkNodes t n = do
   let l = c.env.limits.nodes
   when (n > l) (tooLarge t (TooManyNodes l))
 
--- | A use, as a root: its arguments first, then the use.
-root :: Term -> Expanding Term
-root t = case t.node of
+-- | A use, as a root: its arguments first, then the use. Its result
+-- lands as given.
+root :: Maybe Landing -> Term -> Expanding Term
+root landing t = case t.node of
   Use u -> do
     ms <- traverse (onFields argument) t.metadata
     args <- traverse argument u.arguments
-    apply atRoot t.at t {metadata = ms} (useWithArguments args u)
+    apply landing atRoot t.at t {metadata = ms} (useWithArguments args u)
   _ -> argument t
 
--- | A term in an argument: each use in it is a root.
+-- | A term in an argument: each use in it is a root. Where it lands is
+-- known only once it is bound.
 argument :: Term -> Expanding Term
 argument t = case t.node of
-  Use _ -> root t
+  Use _ -> root Nothing t
   _ -> do
     ms <- traverse (onFields argument) t.metadata
     n <- parts argument t.node
@@ -679,14 +986,16 @@ argument t = case t.node of
 
 -- | Expand a use whose arguments are done: check it, pick a clause and
 -- instantiate its body, or read the declaration for descOf. The code
--- gets the location given. See Note [Expansion].
+-- gets the location given, the result lands as given. See
+-- Note [Expansion].
 apply ::
+  Maybe Landing ->
   Enter ->
   SrcSpan ->
   Term ->
   Use ->
   Expanding Term
-apply enter at t u = do
+apply landing enter at t u = do
   c <- context
   case u.macro.referent of
     Just e
@@ -698,8 +1007,9 @@ apply enter at t u = do
                 MkNoMatchingMacroClause {expansion = x, macro = cs.macro}
             Just (b, cl) -> inClause cl $ do
               b' <- named c.env.here at b cl.names
-              body <- renamed cl.body
-              instantiate at b' body
+              r <- renamed cl.body
+              body <- resolvedBody e cl r
+              instantiate landing at b' body
     _ -> stop Unexpandable
 
 -- | Expand a use of descOf whose argument is done: the description of
@@ -723,7 +1033,8 @@ describe enter t u = case u.arguments of
         | any (`Set.member` c.failedFields) cs.fieldUses -> stop Unexpandable
         | otherwise ->
             entering enter descG descOfEntity t u $
-              inModule (dataDescTerm i.at a <$> instantiate i.at Map.empty cs.term)
+              inModule . fmap (dataDescTerm i.at a) $
+                instantiate Nothing i.at Map.empty cs.term
       Just (Undescribable ds) -> stop (Undescribed te.occ ds)
       -- The referent is a type that is read: one this module declares
       -- and descOf accepts, and the module is described whenever it or
@@ -803,28 +1114,29 @@ firstMatch cs args =
   listToMaybe [(b, c) | c <- toList cs, Just b <- [matchHead c.patterns args]]
 
 -- | A body with its head variables replaced, its uses expanded and its
--- code at the location given. See Note [Expansion].
-instantiate :: SrcSpan -> Bindings -> Term -> Expanding Term
-instantiate at b t = do
-  ms <- traverse (onFields go) t.metadata
+-- code at the location given. The identifiers that land are decided,
+-- where the landing given says. See Note [Expansion].
+instantiate :: Maybe Landing -> SrcSpan -> Bindings -> Term -> Expanding Term
+instantiate landing at b t = do
+  ms <- traverse (onFields (instantiate Nothing at b)) t.metadata
   case t.node of
     -- The bound term as it is, with the variable's metadata after its
     -- own.
     Bound v -> do
-      let x = bound b v
+      x <- land landing (bound b v)
       pure x {metadata = x.metadata ++ ms}
     Use u -> do
-      args <- traverse go u.arguments
+      args <- traverse (instantiate Nothing at b) u.arguments
       let u' = useWithArguments args (useWithMacro (macroOf u.macro) u)
-      apply nested at t {metadata = ms} u'
+      apply landing nested at t {metadata = ms} u'
     Loop l -> do
-      copies <- runLoop at b l
+      copies <- runLoop landing at b l
       pure Term {at, metadata = ms, node = List copies}
     Unchecked _ -> pprPanic "Macrame.Internal.Expand.instantiate" (pprTerm t)
     Code c -> do
       env <- (.env) <$> context
       traverse_ (notAName env) c.holes
-      hs <- traverse codeHole c.holes
+      hs <- traverse (codeHole env c) (zip [0 ..] c.holes)
       pure
         Term
           { at,
@@ -846,32 +1158,45 @@ instantiate at b t = do
       pure $ case ys of
         [] -> f' {metadata = f'.metadata ++ ms}
         y : ys' -> Term {at, metadata = ms, node = App f' (y :| ys')}
+    -- Decided before it moves: the answers keep where it was written.
+    Ident i -> do
+      i' <- maybe (pure i) (`decide` i) landing
+      pure Term {at, metadata = ms, node = Ident (identifierAt at i')}
+    Annotated e ty -> do
+      e' <- go e
+      ty' <- instantiate (Just TypeLanding) at b ty
+      pure Term {at, metadata = ms, node = Annotated e' ty'}
+    TypeForm x -> do
+      x' <- instantiate (Just TypeLanding) at b x
+      pure Term {at, metadata = ms, node = TypeForm x'}
+    -- The fields of a node land where the node's variable goes.
+    Node tg xs -> do
+      ys <- traverse (instantiate Nothing at b) xs
+      pure Term {at, metadata = ms, node = Node tg ys}
     n -> do
       n' <- parts go n
-      pure (normalise Term {at, metadata = ms, node = moved n'})
+      pure (normalise Term {at, metadata = ms, node = n'})
   where
-    go = instantiate at b
+    go = instantiate landing at b
     -- Each part, and the elements of each spread in place of it.
     spliced xs = concat <$> traverse element xs
     element x = case x.node of
       Spreading y -> elementsOf <$> go y
       _ -> (: []) <$> go x
-    codeHole h = case h.site of
+    codeHole env c (i, h) = case h.site of
       SpreadSite e -> do
-        x <- go h.term
+        x <- instantiate Nothing at b h.term
         let l = normalise x
         traverse_ (declared h.term) (declaredNames e (elementsOf l))
-        pure (Hole h.site l {node = List (elementsOf l)})
-      _ -> Hole h.site <$> go h.term
+        l' <- landHole env c i h l {node = List (elementsOf l)}
+        pure (Hole h.site l')
+      _ -> Hole h.site <$> instantiate (holeLanding env c i h) at b h.term
     -- A constructor or field a spread declares can't be qualified.
     declared written i = case i.name of
       Qual {} ->
         failAt written $ \e ->
           ArgumentNotAName MkArgumentNotAName {expansion = e, name = i.name}
       _ -> pure ()
-    moved n = case n of
-      Ident i -> Ident (identifierAt at i)
-      _ -> n
     -- A macro name that is a head variable becomes the name it is bound
     -- to, without metadata.
     macroOf i = case i.name of
@@ -890,13 +1215,13 @@ instantiate at b t = do
       _ -> pure ()
 
 -- | The copies of a loop, in order. See Note [Expansion].
-runLoop :: SrcSpan -> Bindings -> Loop -> Expanding [Term]
-runLoop at b0 l = go b0 l.qualifiers
+runLoop :: Maybe Landing -> SrcSpan -> Bindings -> Loop -> Expanding [Term]
+runLoop landing at b0 l = go b0 l.qualifiers
   where
     go b qs = case qs of
-      [] -> pure <$> instantiate at b l.repeated
+      [] -> pure <$> instantiate landing at b l.repeated
       Generator p xs : rest -> do
-        list <- instantiate at b xs
+        list <- instantiate Nothing at b xs
         concat <$> traverse (each b p rest) (elementsOf list)
       LetBindings ns : rest -> do
         c <- context
@@ -954,14 +1279,6 @@ bound b v = case Map.lookup (LexicalFastString (occNameFS (rdrNameOcc name))) b 
 -- | The parts of a node, each changed. Metadata is apart.
 parts :: (Applicative f) => (Term -> f Term) -> Node -> f Node
 parts f n = case n of
-  Ident _ -> pure n
-  Lit _ -> pure n
-  List xs -> List <$> traverse f xs
-  Tuple a b cs -> Tuple <$> f a <*> f b <*> traverse f cs
-  Unit -> pure n
-  Annotated e ty -> Annotated <$> f e <*> f ty
-  App g xs -> App <$> f g <*> traverse f xs
-  TypeForm x -> TypeForm <$> f x
   -- Callers handle uses first.
   Use _ -> pprPanic "Macrame.Internal.Expand.parts" (text "a use")
   -- Only bodies have spreads and loops, and 'instantiate' takes them
@@ -969,10 +1286,8 @@ parts f n = case n of
   Spreading _ -> pprPanic "Macrame.Internal.Expand.parts" (text "a spread")
   Unchecked _ -> pprPanic "Macrame.Internal.Expand.parts" (text "a loop")
   Loop _ -> pprPanic "Macrame.Internal.Expand.parts" (text "a loop")
-  Bound _ -> pure n
-  ConsChain xs tl -> ConsChain <$> traverse f xs <*> f tl
-  Node tg xs -> Node tg <$> traverse f xs
   Code c -> (\hs -> Code (withHoles hs c)) <$> traverse hole c.holes
+  _ -> traverseParts f n
   where
     hole h = Hole h.site <$> f h.term
 
@@ -980,8 +1295,6 @@ parts f n = case n of
 onFields :: (Applicative f) => (Term -> f Term) -> Piece -> f Piece
 onFields f p = Piece p.tag <$> traverse f p.fields
 
--- | The identifier, at another location. Built in full: @at@ is also a
--- field of 'Term', so a record update would be ambiguous.
+-- | The identifier, at another location.
 identifierAt :: SrcSpan -> Identifier -> Identifier
-identifierAt at i =
-  Identifier {name = i.name, at, writtenIn = i.writtenIn, referent = i.referent}
+identifierAt at i = identifierWith at i.meaning i

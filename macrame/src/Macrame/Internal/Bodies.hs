@@ -61,6 +61,7 @@ import Macrame.Internal.Reader
     readBodyExpr,
     readBodyType,
   )
+import Macrame.Internal.References (noReferences)
 import Macrame.Internal.Resolve (segmentOf)
 import Macrame.Internal.Scan (Owned (..))
 import Macrame.Internal.Scope (Entity (..), toGlobal)
@@ -330,4 +331,11 @@ clauseTable here source bodies =
     ]
   where
     clause h c =
-      Clause {patterns = h.patterns, names = c.names, body = c.body.term, source}
+      Clause
+        { patterns = h.patterns,
+          names = c.names,
+          body = c.body.term,
+          source,
+          -- Uses in the defining module leave names as written.
+          references = noReferences
+        }

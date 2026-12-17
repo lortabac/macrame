@@ -1,0 +1,34 @@
+==================== Macrame: expansion of Lib ====================
+
+module Lib (
+        fromJust', shown, Shape, size
+    ) where
+import Macrame ( Decls, Expr, Macro, Var )
+data Shape = Square Int | Dot
+class Measured a where
+  measure :: a -> Int
+instance Measured Shape where
+  measure (Square n) = n
+  measure Dot = 0
+fromJust' :: Macro (Expr -> Expr)
+fromJust' = Macro
+shown :: Macro (Var -> Decls)
+shown = Macro
+size :: Macro (Var -> Decls)
+size = Macro
+==================== Macrame: expansion of App ====================
+
+module App (
+        one, display, sizeOfIt
+    ) where
+import Lib ( Shape, fromJust', shown, size )
+import Prelude hiding ( Just, Show )
+one :: Int
+one
+  = (case (pure 1) of
+       Just _y%1 -> _y%1
+       Nothing -> 0)
+display :: (Show a) => a -> String
+display = show
+sizeOfIt :: (Measured a) => a -> Int
+sizeOfIt _v%1 = case Square (measure _v%1) of Square _n%2 -> _n%2

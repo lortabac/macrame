@@ -2550,15 +2550,17 @@ scope, and `assertEqFailed` need not be exported.
 
 **(Verified with the spike, at uses in another package that imports
 none of the names: values; operators, with their fixity; types; data
-constructors in expressions; classes in instance heads; record fields
-as selectors and in constructions, updates and patterns; names that
-the defining module imports qualified or unqualified, including from a
-package that the using package does not depend on directly; and names
-that the defining module defines and does not export. To confirm: data
-constructors in patterns and classes in constraints, which were tried
-only between two components of one package. The spike resolves names
-by spelling and does not leave out the names a body binds locally; see
-section 15.2.)**
+constructors in expressions and in patterns; classes in instance heads
+and in constraints; record fields as selectors and in constructions,
+updates and patterns; names that the defining module imports qualified
+or unqualified, including from a package that the using package does
+not depend on directly; and names that the defining module defines and
+does not export. Verified with the implementation, between modules of
+one package, with and without code generation, and reading the
+defining module from its interface file: the same kinds, the names a
+body binds locally left out, the names the outermost use defines left
+as written, and an uppercase name looked up in both name spaces;
+section 14.)**
 
 Rules:
 
@@ -2590,9 +2592,10 @@ Rules:
   ([below](#names-the-plugin-resolves)).
 - **A name that lands in a binding position is not resolved.** The
   function, type, constructor, class or field that it names is defined
-  in the using module. There is one exception: a method defined in an
-  instance body refers to the method of the class, and is resolved like
-  any reference **(verified)**.
+  in the using module. There is one exception: a method or an
+  associated type defined in an instance body refers to the member of
+  the instance's class, and is looked up among that class's members,
+  as GHC does **(verified)**.
 - **A reference to a name that the same outermost use defines is not
   resolved either.** If a declaration body defines `describe` and also
   calls it, the call means the `describe` that is being generated,
@@ -2662,6 +2665,19 @@ Rules:
 - **A body can still write `M.helper`** in its own module `M`. It is an
   ordinary qualified name, resolved where it was written, and means the
   same as plain `helper`.
+- **Some forms need names in scope at the use.** A record construction
+  with a wildcard (`T {..}`) is left as written: its constructor and
+  the variables that fill its fields must be in scope where it lands.
+  In the scope of a record wildcard pattern (`T {..}`), or of a pattern
+  made by a splice or a quasi-quote, names are left as written too:
+  any of them may be a field that the pattern binds. A field reached
+  through `HasField` (`r.field`), a `coerce`, and a newtype or `via`
+  deriving need the field, or the newtype's constructor, in scope at
+  the use. A body that uses them works only where the user has those
+  names. A field label in a record update that is ambiguous where it
+  was written is reported as `AmbiguousName`. A record pun in a
+  construction or an update, `T { name }`, is resolved: its variable
+  is looked up like any name.
 
 **Uses in the defining module.** When a macro is used in the module
 that defines it, the plugin leaves the names of the body as written.
@@ -2941,7 +2957,8 @@ variable, at the binder or in the name expression, or, for a name that
 a `spread` declares, the operand of the `spread`. Another error in a
 name binding quotes the part that fails: `NamePrefixMismatch` the
 `dropPrefix`, and `MalformedMacroName` the name binding of the
-placeholder. These positions are those of the definitions, which the
+placeholder. `AmbiguousName` quotes the name, at the place where it was
+written. These positions are those of the definitions, which the
 macro tables store (section 14). Here `App.hs` uses a macro `checked`
 of `Lib.hs`, whose body expands `labelled`:
 
@@ -3371,7 +3388,8 @@ and tables reached without an import included **(verified on the four
 compilers, with `ghc --make` and with Haddock as cabal runs it; in
 GHCi across reloads, and the declarations of such an interface, by
 hand on 9.10.3 and 9.14.1)**. Record field selectors and pattern
-synonyms among the values kept alive have not been tried.
+synonyms among the values kept alive are kept the same way
+**(verified on the four compilers)**.
 
 The kept tables do not outlive the process. Macros of a module that
 an earlier run of the compiler checked without code generation cannot
@@ -3416,8 +3434,13 @@ batch build and under bytecode)**.
 the body is removed, at parse time. The plugin keeps the names that
 occur in the module's clauses and, in `renamedResultAction`, when GHC
 has resolved the module, looks each one up in the module's scope
-**(verified)**. The table stores, per spelling and name space, the
-module that defines the entity and its name there. At a use in another
+**(verified)**. The table stores, per clause, per spelling and name
+space as written, what the name resolved to: the module that defines
+the entity and its name there, in GHC's name space, or the candidates
+of an ambiguous name. A field label is stored with the constructor of
+its construction or pattern, so that two records with one label
+resolve apart. A name not in scope is not stored. An uppercase name is
+stored in both name spaces. At a use in another
 module, such a name is emitted as a GHC "original" name, which names an
 entity by its defining module and is looked up neither among the using
 module's imports nor among its local variables **(verified)**.
@@ -3439,17 +3462,34 @@ Details established with the spike:
   "defined but not used" warning for the names kept alive
   **(verified)**.
 
+Established with the implementation:
+
+- The lookup runs in the renamer hook, after GHC has renamed each
+  declaration group: a segment is answered at each of its groups, and
+  the last answer is kept; a segment with no group of its own keeps
+  the answer of the last group before it. It leaves out the names a
+  body binds locally, using the scoping that hygiene computes (section
+  6), and the names the body itself binds: the top-level definitions of
+  a declaration body, pattern variables, type variables. The method
+  and associated type binders of an instance body are looked up among
+  the members of the instance's class, as GHC does **(verified)**.
+- The names that an outermost use defines are known only at the use.
+  The table keeps what each name was resolved to. A name in opaque
+  code is resolved when its clause is expanded; a name that stands
+  alone, whose place in the result is not yet known (a `Con` argument
+  lands both as the `data` binder and in an instance head), carries its
+  answers until it lands. A use whose result is declarations is
+  expanded twice: once to collect the names its declarations define at
+  top level, from the generated declarations, then again with those
+  names left as written. Expansion is pure and compares names as
+  written, so the two runs agree **(verified)**.
+- An uppercase name is looked up in both name spaces, and the place
+  where it lands picks the answer; in a type, a name with no type
+  answer takes the data constructor, as a promoted constructor
+  **(verified)**.
+
 Not yet tried (section 15.2):
 
-- The lookup has to leave out the names that a body binds locally,
-  using the binding structure that hygiene needs anyway.
-- The names that an outermost use defines are known only at the use.
-  The table keeps what each name was resolved to; when the result of
-  an outermost use is complete, the plugin collects the names that its
-  declarations define at top level and emits the references to them as
-  written, not as original names.
-- An uppercase name written in an expression can land in a type
-  (section 6), so it has to be looked up in both name spaces.
 - `GeneratedNameMismatch` needs the top-level names that the
   expansions of a module define, which are known when every use of the
   module is expanded.
@@ -3757,8 +3797,9 @@ open questions; they are listed in section 13.
 
 The mechanisms the plugin relies on have been tried in the two spikes
 (section 14), with the exceptions listed here. Twelve items are
-listed. Items 5 and 9 are settled; item 11 is settled except for its
-first and last claims, and items 6, 7 and 12 in part. Of the items
+listed. Items 5 and 9 are settled; items 3 and 11 are settled except,
+respectively, the capture in the defining module and the first claim
+of item 11; items 6, 7 and 12 in part. Of the items
 that remain, the first six and the last one need an implementation;
 the others can be settled with the spikes:
 
@@ -3776,7 +3817,9 @@ the others can be settled with the spikes:
    (section 14): leaving out the names a body binds locally and the
    names that the outermost use defines, looking an uppercase name up
    in both name spaces, and detecting a capture in the defining
-   module. The first spike resolves names by spelling only.
+   module. The first spike resolves names by spelling only. Settled by
+   the implementation, except the capture in the defining module,
+   which the task that adds `MacroNameCaptured` settles.
 4. **The plugin's resolver beyond the cases tried** (section 14).
    Settled by the implementation: pattern and type items in an import
    list, record fields under DuplicateRecordFields, package-qualified
@@ -3831,17 +3874,16 @@ the others can be settled with the spikes:
 11. **Claims to confirm.** Each was stated as verified in an earlier
     revision, but the first spike's README has no record of the test;
     for the last, it records a test between two components of one
-    package only. Three are settled by the implementation's tests
-    (section 14: the annotation is built as bytes and no code runs;
-    without the dependency on the interface file a using module is
-    stale; with no change nothing is recompiled). Two remain, marked
-    "to confirm" where they occur, as are the points of items 8 and 10:
+    package only. Four are settled: three by the implementation's
+    tests (section 14: the annotation is built as bytes and no code
+    runs; without the dependency on the interface file a using module
+    is stale; with no change nothing is recompiled), and one by the
+    spike's second package: data constructors in patterns and classes
+    in constraints resolve at a use in another package (section 11).
+    One remains, marked "to confirm" where it occurs, as are the points
+    of items 8 and 10:
     - GHC's serialiser for annotations fails on the types of the parsed
       tree (section 14, how a clause is stored);
-    - data constructors in patterns and classes in constraints resolve
-      at a use in another package (section 11). This needs a second
-      package: the task that resolves ordinary names, or the one that
-      adds the macro library package.
 12. **`descOf`** (section 9). Reading a data declaration into a term,
     resolving a name written at a use or in a clause, comparing it
     with GHC afterwards, and recognising a macro without a table are

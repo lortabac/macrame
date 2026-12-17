@@ -149,9 +149,11 @@ import Macrame.Internal.Reader (Variables)
 import Macrame.Internal.Report (sortsOr, termFound)
 import Macrame.Internal.Sort (Leaf (..), Sort (..), pprSort)
 import Macrame.Internal.Term
-  ( Identifier (..),
+  ( IdentSource (..),
+    Identifier (..),
     Literal (..),
     LiteralValue (..),
+    Meaning (..),
     Node (..),
     Term (..),
     pprTerm,
@@ -622,7 +624,9 @@ buildNames here use b (NameBindings bs) = go Map.empty b bs
                   { name = Unqual (mkOccNameFS (space c) (fsLit v)),
                     at = use,
                     writtenIn = here,
-                    referent = Nothing
+                    referent = Nothing,
+                    from = FromBuilt,
+                    meaning = NotLookedUp
                   }
           }
       StringPlaceholder ->

@@ -1,0 +1,1 @@
+-Werror -package containers -Wno-missing-signatures

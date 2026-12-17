@@ -44,7 +44,9 @@ library
     Macrame.Internal.Pending
     Macrame.Internal.Plugin
     Macrame.Internal.Reader
+    Macrame.Internal.References
     Macrame.Internal.Regroup
+    Macrame.Internal.Rename
     Macrame.Internal.Report
     Macrame.Internal.Resolve
     Macrame.Internal.Scan
@@ -87,6 +89,7 @@ test-suite spec
     Spec.Parse
     Spec.Pattern
     Spec.Plugins
+    Spec.References
     Spec.Regroup
     Spec.Samples
     Spec.Session
@@ -117,4 +120,6 @@ test-suite examples
     Examples.Splices
 
   ghc-options:    -fplugin=Macrame
-  build-depends:  macrame
+  build-depends:
+    , containers
+    , macrame

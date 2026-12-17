@@ -1,0 +1,20 @@
+==================== Macrame: expansion of Lib ====================
+
+module Lib (
+        keepFirst, dropped
+    ) where
+import Data.Map ( insert )
+import Data.Set ( insert )
+import Macrame
+keepFirst :: Macro (Expr -> Expr -> Expr)
+keepFirst = Macro
+dropped :: Macro (Expr -> Expr)
+dropped = Macro
+==================== Macrame: expansion of App ====================
+
+module App (
+        z
+    ) where
+import Lib ( dropped )
+z :: Int
+z = 1

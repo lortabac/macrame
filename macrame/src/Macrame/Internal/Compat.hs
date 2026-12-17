@@ -56,6 +56,9 @@ module Macrame.Internal.Compat
     SpecialiseParts (..),
     specialiseParts,
 
+    -- * Names
+    childrenNamed,
+
     -- * Home units
     lookupHomeModule,
 
@@ -108,10 +111,22 @@ import GHC.Plugins
     StaticPlugin (..),
     hsc_HUG,
   )
+import GHC.Types.GREInfo (GREInfo)
+import GHC.Types.Name.Occurrence (OccName)
 import GHC.Types.SourceText (SourceText)
 import GHC.Types.SrcLoc (GenLocated (..), unLoc)
 import GHC.Utils.Monad.State.Strict (State, evalState, state)
 import Language.Haskell.Syntax.Extension (noExtField)
+#if MIN_VERSION_ghc(9,14,0)
+import GHC.Types.Name.Reader
+  ( GlobalRdrElt,
+    GlobalRdrEltX (..),
+    LookupGRE (..),
+    ParentGRE (..),
+  )
+#else
+import GHC.Types.Name.Reader (GlobalRdrElt, LookupChild (..), LookupGRE (..), greName)
+#endif
 #if MIN_VERSION_ghc(9,14,0)
 import Data.List.NonEmpty qualified as NonEmpty
 import GHC.Hs (Sig (..))
@@ -804,4 +819,22 @@ specialiseParts s = case s of
   _ -> Nothing
 #else
 specialiseParts _ = Nothing
+#endif
+
+-- | Look up the children of a parent (a class's methods and associated
+-- types) by name, as GHC looks up the binders of an instance.
+childrenNamed :: GlobalRdrElt -> OccName -> LookupGRE GREInfo
+#if MIN_VERSION_ghc(9,14,0)
+childrenNamed parent =
+  LookupChildren
+    ParentGRE {parentGRE_name = parent.gre_name, parentGRE_info = parent.gre_info}
+#else
+childrenNamed parent o =
+  LookupChildren
+    o
+    LookupChild
+      { wantedParent = greName parent,
+        lookupDataConFirst = False,
+        prioritiseParent = True
+      }
 #endif

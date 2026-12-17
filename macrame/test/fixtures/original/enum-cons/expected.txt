@@ -1,0 +1,41 @@
+==================== Macrame: expansion of Lib ====================
+
+module Lib (
+        enum
+    ) where
+import Macrame
+enum :: Macro (Con -> [Con] -> Decls)
+enum = Macro
+nullary :: Macro ([Con] -> [Constr])
+nullary = Macro
+==================== Macrame: expansion of Other ====================
+
+module Other (
+        Hue(..)
+    ) where
+data Hue = Red | Green | Blue
+==================== Macrame: expansion of Palette ====================
+
+module Palette (
+        colors
+    ) where
+import Lib ( enum )
+import Macrame ( Decls, Macro )
+import Other ( Hue(..) )
+colors :: Macro Decls
+colors = Macro
+==================== Macrame: expansion of App ====================
+
+module App (
+        Color(..), describe, red
+    ) where
+import Palette ( colors )
+data Color
+  = Red | Green | Blue
+  deriving (Show, Eq, Enum, Bounded)
+describe :: Color -> String
+describe Red = "Red"
+describe Green = "Green"
+describe Blue = "Blue"
+red :: String
+red = describe Red

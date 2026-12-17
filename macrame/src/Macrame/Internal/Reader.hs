@@ -189,11 +189,13 @@ import Macrame.Internal.Term
     Code,
     Elements (..),
     Hole (..),
+    IdentSource (..),
     Identifier (..),
     Literal (..),
     LiteralValue (..),
     LoopForm (..),
     LoopSyntax (..),
+    Meaning (..),
     Node (..),
     Piece (..),
     RepeatedSyntax (..),
@@ -501,7 +503,17 @@ plainAt :: (Applicative m) => SrcSpan -> Node -> Reading m Term
 plainAt at n = pure (Term {at, metadata = [], node = n})
 
 identifier :: Env m -> SrcSpan -> RdrName -> Identifier
-identifier env at r = Identifier {name = r, at, writtenIn = env.here, referent = Nothing}
+identifier env at r =
+  Identifier
+    { name = r,
+      at,
+      writtenIn = env.here,
+      referent = Nothing,
+      from = case env.mode of
+        InClause -> FromClause
+        OutsideClause -> FromCode,
+      meaning = NotLookedUp
+    }
 
 -- | An application spine without parentheses, as a term.
 app :: (Applicative m) => SrcSpan -> Reading m Term -> [Reading m Term] -> Reading m Term

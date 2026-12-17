@@ -1,0 +1,22 @@
+==================== Macrame: expansion of Lib ====================
+
+module Lib (
+        gen, later
+    ) where
+import Macrame ( Decls, Expr, Macro )
+gen :: Macro Decls
+gen = Macro
+$(pure [])
+helper :: Int
+helper = 1
+later :: Macro Expr
+later = Macro
+$(pure [])
+==================== Macrame: expansion of App ====================
+
+module App (
+        x
+    ) where
+import Lib ( later )
+x :: Int
+x = helper

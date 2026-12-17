@@ -1,0 +1,9 @@
+App.hs:9:5: error:
+    [Macrame] 'insert', written in a body in module 'Lib', is ambiguous there: it could be Data.Map.Internal.insert or Data.Set.Internal.insert
+        insert  (Lib.hs:12:17)
+      in the expansion of Lib.add, used at App.hs:9:5
+
+App.hs:11:5: error:
+    [Macrame] 'insert', written in a body in module 'Lib', is ambiguous there: it could be Data.Map.Internal.insert or Data.Set.Internal.insert
+        insert  (Lib.hs:15:23)
+      in the expansion of Lib.addTo, used at App.hs:11:5

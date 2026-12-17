@@ -1,0 +1,20 @@
+==================== Macrame: expansion of Lib ====================
+
+module Lib (
+        mk
+    ) where
+import Data.Map ( insert )
+import Data.Set ( insert )
+import Macrame
+mk :: Macro Decls
+mk = Macro
+define :: Macro (Var -> Decls)
+define = Macro
+==================== Macrame: expansion of App ====================
+
+module App (
+        insert
+    ) where
+import Lib ( mk )
+insert :: Int
+insert = 1

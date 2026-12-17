@@ -72,9 +72,11 @@ import Macrame.Internal.Report (message)
 import Macrame.Internal.Signature (Verdict (..))
 import Macrame.Internal.Sort (Sort)
 import Macrame.Internal.Term
-  ( Identifier (..),
+  ( IdentSource (..),
+    Identifier (..),
     Literal (..),
     LiteralValue (..),
+    Meaning (..),
     Node (..),
     Piece (..),
     Term (..),
@@ -202,7 +204,9 @@ identTerm r =
             { name = r,
               at = noSrcSpan,
               writtenIn = testModule,
-              referent = Nothing
+              referent = Nothing,
+              from = FromClause,
+              meaning = NotLookedUp
             }
     }
 

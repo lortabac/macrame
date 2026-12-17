@@ -6,6 +6,11 @@
 module Spec.Expand
   ( -- * Tests
     expandTests,
+
+    -- * Setting up
+    Setup (..),
+    setup,
+    oneMessage,
   )
 where
 
@@ -116,7 +121,9 @@ import Macrame.Internal.Sort (MacroSort (..), Result (..), Sort)
 import Macrame.Internal.Sort qualified as Sort
 import Macrame.Internal.Stub (descOfEntity)
 import Macrame.Internal.Term
-  ( Identifier (..),
+  ( IdentSource (..),
+    Identifier (..),
+    Meaning (..),
     Node (..),
     Piece (..),
     Sorted (..),
@@ -280,7 +287,9 @@ defaultLimits = limitsOf defaultOptions
 -- | 'setup' with other limits.
 setupWith :: Toolchain -> Limits -> [String] -> IO (Either String Setup)
 setupWith tc limits ls = do
-  let extensions = baseExtensions ++ ["TemplateHaskellQuotes", "LambdaCase"]
+  let extensions =
+        baseExtensions
+          ++ ["TemplateHaskellQuotes", "LambdaCase", "NamedFieldPuns", "RecordWildCards"]
   -- Signatures go last, so the lines of the clauses and uses are the
   -- lines given, from line 2. Their types are not read.
   let signatures = [n ++ " :: Macro" | (n, _) <- sorts]
@@ -528,7 +537,7 @@ lastUseWith tc limits ls k = do
   r <- setupWith tc limits ls
   pure $
     r >>= \s -> case reverse s.uses of
-      u : _ -> k u.term (expandUse s.env Set.empty u.term).outcome
+      u : _ -> k u.term (expandUse s.env Set.empty u).outcome
       [] -> Left "no use"
 
 -- | The last use expands to this.
@@ -585,7 +594,9 @@ loopRoles tc = expandTest "roles in loops" $ do
             "  |]",
             "macro k cs = \\case Each C | C <- cs -> 1"
           ]
-  let extensions = baseExtensions ++ ["TemplateHaskellQuotes", "LambdaCase"]
+  let extensions =
+        baseExtensions
+          ++ ["TemplateHaskellQuotes", "LambdaCase", "NamedFieldPuns", "RecordWildCards"]
   parsed <- parseModuleText tc extensions text
   pure $ case parsed of
     Nothing -> Left "does not parse"
@@ -1465,7 +1476,9 @@ normaliseTests =
               { name = mkRdrUnqual (mkVarOcc v),
                 at = noSrcSpan,
                 writtenIn = testModule,
-                referent = Nothing
+                referent = Nothing,
+                from = FromClause,
+                meaning = NotLookedUp
               }
         )
     x = name "x"
@@ -1784,7 +1797,7 @@ changedArgument tc f g = do
           Ident i <- a.node -> do
             let a' = a {node = Ident (f i)}
                 t = u.term {node = Use use {arguments = [a']}}
-            Right (expandUse (g s.env) Set.empty t).outcome
+            Right (expandUse (g s.env) Set.empty u {term = t}).outcome
       _ -> Left "no use"
 
 -- | A name written in Lib reaches descOf: it is never looked up, so

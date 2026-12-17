@@ -1,0 +1,53 @@
+==================== Macrame: expansion of Ambiguous ====================
+
+module Ambiguous (
+        listy, size
+    ) where
+import Data.Foldable ( toList )
+import GHC.IsList ( IsList(..) )
+import Macrame ( Con, Decls, Macro )
+size :: Maybe Int -> Int
+size = length . Data.Foldable.toList
+listy :: Macro (Con -> Decls)
+listy = Macro
+==================== Macrame: expansion of Hidden ====================
+
+module Hidden (
+        showing, show
+    ) where
+import Macrame ( Con, Decls, Macro )
+import Prelude hiding ( show )
+show :: Int -> String
+show _ = "mine"
+showing :: Macro (Con -> Decls)
+showing = Macro
+==================== Macrame: expansion of Qualified ====================
+
+module Qualified (
+        listyQ
+    ) where
+import GHC.IsList qualified as L
+import Macrame ( Con, Decls, Macro )
+listyQ :: Macro (Con -> Decls)
+listyQ = Macro
+==================== Macrame: expansion of App ====================
+
+module App (
+        A(..), B(..), C(..)
+    ) where
+import Ambiguous ( listy )
+import Hidden ( showing )
+import Qualified ( listyQ )
+data A = A
+data B = B
+data C = C
+instance IsList A where
+  type Item A = Int
+  fromList _ = A
+  toList _ = []
+instance IsList B where
+  type Item B = Bool
+  fromList _ = B
+  toList _ = []
+instance Show C where
+  show _ = "a T"

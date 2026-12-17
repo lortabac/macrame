@@ -9,6 +9,12 @@ module Macrame.Internal.Term
     Term (..),
     Node (..),
     Identifier (..),
+    IdentSource (..),
+    Meaning (..),
+    NameAnswers (..),
+    Landing (..),
+    identifierWith,
+    withMeaning,
     Literal (..),
     LiteralValue (..),
     Sign (..),
@@ -45,11 +51,15 @@ module Macrame.Internal.Term
     Elements (..),
     code,
     relocateCode,
+    resolveCode,
+    withSyntax,
     withHoles,
     placeholder,
     placeholderIndex,
 
     -- * Operations
+    traverseParts,
+    subterms,
     identical,
     sameName,
     sameLiteral,
@@ -70,6 +80,7 @@ where
 import Data.Char (isDigit)
 import Data.Data (Data, gmapQ, gmapT)
 import Data.Foldable (toList)
+import Data.Functor.Const (Const (..))
 import Data.List (intersperse)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
@@ -121,7 +132,7 @@ import GHC.Utils.Outputable
 import GHC.Utils.Panic (pprPanic)
 import Macrame.Internal.NameBinding (NameBindings)
 import Macrame.Internal.Regroup (isApart, withoutApart)
-import Macrame.Internal.Scope (Entity)
+import Macrame.Internal.Scope (Entity, Resolution)
 import Macrame.Internal.Sort (Result, Sort)
 import Prelude hiding ((<>))
 
@@ -247,8 +258,67 @@ data Identifier = Identifier
     writtenIn :: Module,
     -- | What it refers to. The readers leave it empty; the checker
     -- fills it for macro names, and for the type named after descOf.
-    referent :: Maybe Entity
+    referent :: Maybe Entity,
+    from :: IdentSource,
+    meaning :: Meaning
   }
+
+-- | The identifier, at another place and with another meaning. Built
+-- in full: @at@ and @meaning@ are fields of other records too, so a
+-- record update would be ambiguous.
+identifierWith :: SrcSpan -> Meaning -> Identifier -> Identifier
+identifierWith at m i =
+  Identifier
+    { name = i.name,
+      at,
+      writtenIn = i.writtenIn,
+      referent = i.referent,
+      from = i.from,
+      meaning = m
+    }
+
+-- | The identifier, with another meaning.
+withMeaning :: Meaning -> Identifier -> Identifier
+withMeaning m i = identifierWith i.at m i
+
+-- | Where a name comes from. Set where the identifier is built.
+data IdentSource
+  = -- | Written in a macro clause, of the module 'writtenIn'.
+    FromClause
+  | -- | Written in module code: at a use, in an argument.
+    FromCode
+  | -- | Built by a name binding.
+    FromBuilt
+  | -- | A name of a description read by descOf.
+    FromDescription
+  deriving (Eq, Show)
+
+-- | What a name of a loaded clause meant where it was written. The name
+-- keeps its spelling: terms compare as written. See
+-- Note [Names resolved where they are written] in
+-- "Macrame.Internal.References".
+data Meaning
+  = NotLookedUp
+  | LookedUp NameAnswers
+  | -- | Not a meaning but a result: the name landed, and this is the
+    -- name to write.
+    Decided RdrName
+
+-- | What a name of a clause was, looked up where it was written, in
+-- both name spaces.
+data NameAnswers = NameAnswers
+  { -- | As a value or a data constructor.
+    asValue :: Resolution,
+    -- | As a type. Never found for a lowercase name.
+    asType :: Resolution,
+    -- | Where it was written, and the text of its clause, to quote it.
+    writtenAt :: SrcSpan,
+    clauseText :: Maybe String
+  }
+
+-- | Where a name lands in generated code.
+data Landing = ValueLanding | TypeLanding | BinderLanding
+  deriving (Eq, Show)
 
 -- | A literal, kept as written.
 data Literal = Literal
@@ -502,6 +572,26 @@ relocate at x
   | noSyntaxInside x = x
   | otherwise = gmapT (relocate at) x
 
+-- | The code with its tree changed by a function on its parts, like a
+-- name resolved. The text and the count stay as written: terms
+-- compare as written, and the size limits don't change with names.
+resolveCode :: (Monad m) => (forall a. (Data a) => a -> m a) -> Code -> m Code
+resolveCode f (MkCode m s hs r n) = (\s' -> MkCode m s' hs r n) <$> onSyntax s
+  where
+    onSyntax x = case x of
+      ExprSyntax e -> ExprSyntax <$> f e
+      TySyntax t -> TySyntax <$> f t
+      DeclsSyntax ds -> DeclsSyntax <$> f ds
+      AltSyntax a -> AltSyntax <$> f a
+
+-- | A query on the tree of some syntax, whatever its kind.
+withSyntax :: (forall a. (Data a) => a -> r) -> Syntax -> r
+withSyntax f s = case s of
+  ExprSyntax e -> f e
+  TySyntax t -> f t
+  DeclsSyntax ds -> f ds
+  AltSyntax a -> f a
+
 -- | The code with other holes. The count leaves holes out.
 withHoles :: [Hole] -> Code -> Code
 withHoles hs (MkCode m s _ r n) = MkCode m s hs r n
@@ -732,6 +822,26 @@ eraseNode n = case n of
   Code c -> Code (withHoles (map eraseHole c.holes) c)
   where
     eraseHole h = Hole {site = h.site, term = erase h.term}
+
+-- | Each part of a node that is a term, changed: list elements, tuple
+-- parts, both sides of an annotation, an application, a @type@ form, a
+-- @:@ chain, the fields of a shape node, a spread operand. Other nodes
+-- (names, literals, uses, loops, code) stay as they are.
+traverseParts :: (Applicative f) => (Term -> f Term) -> Node -> f Node
+traverseParts f n = case n of
+  List xs -> List <$> traverse f xs
+  Tuple a b cs -> Tuple <$> f a <*> f b <*> traverse f cs
+  Annotated e ty -> Annotated <$> f e <*> f ty
+  App g xs -> App <$> f g <*> traverse f xs
+  TypeForm x -> TypeForm <$> f x
+  ConsChain xs tl -> ConsChain <$> traverse f xs <*> f tl
+  Node tg xs -> Node tg <$> traverse f xs
+  Spreading x -> Spreading <$> f x
+  _ -> pure n
+
+-- | The parts of a node that are terms, as 'traverseParts' visits them.
+subterms :: Node -> [Term]
+subterms = getConst . traverseParts (\t -> Const [t])
 
 -- | Every tag in a term, in its metadata, parts and holes.
 tagsIn :: Term -> [TagRef]

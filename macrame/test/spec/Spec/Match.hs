@@ -19,7 +19,9 @@ import Macrame.Internal.Signature (Verdict (..))
 import Macrame.Internal.Sort (Sort)
 import Macrame.Internal.Sort qualified as Sort
 import Macrame.Internal.Term
-  ( Identifier (..),
+  ( IdentSource (..),
+    Identifier (..),
+    Meaning (..),
     Node (..),
     Piece (..),
     TagRef (..),
@@ -105,7 +107,14 @@ ident = plain . Ident . identifier
 
 identifier :: String -> Identifier
 identifier x =
-  Identifier {name = rdr, at = noSrcSpan, writtenIn = testModule, referent = Nothing}
+  Identifier
+    { name = rdr,
+      at = noSrcSpan,
+      writtenIn = testModule,
+      referent = Nothing,
+      from = FromClause,
+      meaning = NotLookedUp
+    }
   where
     rdr = case x of
       c : _ | c `elem` ['A' .. 'Z'] -> mkRdrUnqual (mkDataOcc x)

@@ -1,0 +1,20 @@
+==================== Macrame: expansion of Lib ====================
+
+module Lib (
+        greeting
+    ) where
+import Macrame ( Expr, Macro )
+greeting :: Macro Expr
+greeting = Macro
+==================== Macrame: expansion of App ====================
+
+module App (
+        Name(..), n
+    ) where
+import Data.String ( IsString(..) )
+import Lib ( greeting )
+newtype Name = Name String
+instance IsString Name where
+  fromString = Name
+n :: Name
+n = "hello"
