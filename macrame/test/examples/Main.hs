@@ -1,6 +1,3 @@
-{-# OPTIONS_GHC -Wno-unused-imports #-}
-
--- The imports are used only by macros, so GHC warns about them.
 module Main (main, answer, double) where
 
 import Control.Monad (unless)

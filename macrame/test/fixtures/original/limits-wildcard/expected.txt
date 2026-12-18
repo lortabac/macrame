@@ -1,4 +1,4 @@
-App.hs:12:5: error: [GHC-01928]
+App.hs:10:5: error: [GHC-01928]
     • Illegal term-level use of the type constructor ‘R’
-    • imported from ‘Lib’ at App.hs:9:13
+    • imported from ‘Lib’ at App.hs:7:13
       (and originally defined at Lib.hs:9:1-22)

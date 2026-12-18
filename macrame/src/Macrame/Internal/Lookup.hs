@@ -22,11 +22,11 @@ import Macrame.Internal.Scope (Entity (..), Resolution (..), asValue, entities, 
 import Macrame.Internal.Signature (Macros (..), ReadyMacro (..), Verdict (..))
 import Macrame.Internal.Stub (descOfEntity)
 import Macrame.Internal.Table (Stored (..), StoredMacro (..))
-import Macrame.Internal.Tags (TagContext (..), TagTable (..), recordResolved)
+import Macrame.Internal.Tags (TagContext (..), TagTable (..), recordUsedName)
 
 -- | Look up a macro name in the scope of a segment. The name is
 -- resolved as a value, however it was written, and the answer goes to
--- the table, to compare with GHC.
+-- the table, to compare with GHC and to mark as used.
 --
 -- A local name is, in this order: a suspended macro (the set given), a
 -- ready macro, a macro with errors of its own, or not a macro.
@@ -56,7 +56,7 @@ macroLookup ::
   IO MacroLookup
 macroLookup cx ref ms groups held seg (L l r) = do
   let resolved = resolveAt cx.scopes seg (L l (asValue r))
-  recordResolved ref resolved
+  recordUsedName ref resolved
   case resolved.found of
     NotInScope -> pure MacroNotInScope
     Ambiguous e es -> pure (MacroAmbiguous e es)

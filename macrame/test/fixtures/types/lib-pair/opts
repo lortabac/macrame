@@ -1,1 +1,1 @@
--fplugin-opt=Macrame:dump-expansions -Werror -Wno-unused-imports -package containers
+-fplugin-opt=Macrame:dump-expansions -Werror -package containers

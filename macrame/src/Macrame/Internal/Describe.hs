@@ -69,7 +69,13 @@ import Macrame.Internal.Diagnostic
 import Macrame.Internal.Reader (Got (..), Tags, readTypeWith)
 import Macrame.Internal.Resolve (Resolved (..), Segment, resolveAt, segmentOf)
 import Macrame.Internal.Scope (Entity (..), Resolution (..), resolve)
-import Macrame.Internal.Tags (TagContext (..), TagTable, recordResolved, tagLookup)
+import Macrame.Internal.Tags
+  ( NameUse (..),
+    TagContext (..),
+    TagTable,
+    recordResolved,
+    tagLookup,
+  )
 import Macrame.Internal.Term
   ( IdentSource (..),
     Identifier (..),
@@ -117,7 +123,7 @@ The term is instantiated at the type name, with no bindings.
 typeLookup :: TagContext -> IORef TagTable -> Segment -> LocatedN RdrName -> IO TypeLookup
 typeLookup cx ref seg n = do
   let r = resolveType cx seg n
-  recordResolved ref r.resolved
+  recordResolved ref OnlyCompared r.resolved
   pure (TypeNamed r.verdict)
 
 -- | Resolve a type name that arrives during expansion, in the segment

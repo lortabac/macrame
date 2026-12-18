@@ -1,0 +1,4 @@
+App.hs:7:1: error: [GHC-66111] [-Wunused-imports, Werror=unused-imports]
+    The import of ‘Helpers’ is redundant
+      except perhaps to import instances from ‘Helpers’
+    To import instances alone, use: import Helpers()

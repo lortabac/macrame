@@ -1,0 +1,3 @@
+Ops.hs:4:10: error: [-Werror]
+    [Macrame] Module 'Ops' defines an operator ':@', which macros read as metadata
+        (turn off with -fplugin-opt=Macrame:no-warn-metadata-operator)

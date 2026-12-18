@@ -1,6 +1,3 @@
--- Imports that serve only macros are reported unused for now.
-{-# OPTIONS_GHC -Wno-unused-imports #-}
-
 -- App has a helper of its own: the bodies still mean Lib's.
 module App (a, b, c, helper) where
 

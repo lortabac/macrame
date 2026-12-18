@@ -1,1 +1,1 @@
--fno-code -package template-haskell -fplugin-opt=Macrame:dump-expansions -Werror -Wno-unused-imports
+-fno-code -package template-haskell -fplugin-opt=Macrame:dump-expansions -Werror

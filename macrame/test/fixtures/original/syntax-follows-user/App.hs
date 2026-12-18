@@ -1,6 +1,3 @@
--- Imports that serve only macros are reported unused for now.
-{-# OPTIONS_GHC -Wno-unused-imports #-}
-
 {-# LANGUAGE OverloadedStrings #-}
 
 -- OverloadedStrings is on here only: the literal of the body is

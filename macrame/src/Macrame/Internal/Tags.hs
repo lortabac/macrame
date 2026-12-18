@@ -6,9 +6,12 @@ module Macrame.Internal.Tags
   ( -- * Tags
     TagContext (..),
     TagTable (..),
+    ResolvedName (..),
+    NameUse (..),
     tagContext,
     newTagTable,
     recordResolved,
+    recordUsedName,
     learned,
     fetched,
     typeModules,
@@ -77,7 +80,7 @@ A tag is a data constructor whose type is a shape. To check one:
 
 1. Resolve it as a data constructor, in the scope of a segment: its
    own, or its signature's for a tag in a macro clause. The answer is
-   kept, to compare with GHC after renaming.
+   kept, to compare with GHC after renaming and to mark as used.
 2. Find its type: from the declarations if local, else from the
    interface. A pattern synonym or a data family instance constructor
    can't be a tag.
@@ -115,13 +118,24 @@ data TagContext = TagContext
 data TagTable = TagTable
   { -- | Grows as tag types are looked up.
     known :: Known,
-    -- | Every tag resolved, last first.
-    resolved :: [Resolved],
+    -- | Every macro name, tag and descOf type resolved, last first.
+    resolved :: [ResolvedName],
     -- | Every module whose macro table was fetched.
     tables :: Set Module,
     -- | Every module whose constructors or types a tag lookup used.
     typed :: Set Module
   }
+
+-- | A name the lookups resolved.
+data ResolvedName = ResolvedName {resolved :: Resolved, use :: NameUse}
+
+-- | Whether the module used a resolved name.
+data NameUse
+  = -- | A macro name or a tag: marked as used. See
+    -- Note [Names macros use] in "Macrame.Internal.Rename".
+    MarkedUsed
+  | -- | The type after descOf: only compared with GHC.
+    OnlyCompared
 
 -- | The context of a module, for the lookups.
 tagContext :: HscEnv -> ModSummary -> Reading -> Split -> [LHsDecl GhcPs] -> TagContext
@@ -143,15 +157,19 @@ newTagTable reading =
   newIORef
     TagTable {known = reading.known, resolved = [], tables = Set.empty, typed = Set.empty}
 
--- | Add a name resolved, to compare with GHC.
-recordResolved :: IORef TagTable -> Resolved -> IO ()
-recordResolved ref r = modifyIORef' ref $ \t ->
+-- | Add a name resolved, to compare with GHC and, if used, to mark.
+recordResolved :: IORef TagTable -> NameUse -> Resolved -> IO ()
+recordResolved ref u r = modifyIORef' ref $ \t ->
   TagTable
     { known = t.known,
-      resolved = r : t.resolved,
+      resolved = ResolvedName r u : t.resolved,
       tables = t.tables,
       typed = t.typed
     }
+
+-- | Add a macro name or a tag, to compare with GHC and to mark as used.
+recordUsedName :: IORef TagTable -> Resolved -> IO ()
+recordUsedName ref = recordResolved ref MarkedUsed
 
 -- | Replace what the reader knows.
 learned :: IORef TagTable -> Known -> IO ()
@@ -210,7 +228,7 @@ constructorLookup ::
   TagContext -> IORef TagTable -> Segment -> LocatedN RdrName -> IO TagLookup
 constructorLookup cx ref seg n = do
   let r = resolveAt cx.scopes seg n
-  recordResolved ref r
+  recordUsedName ref r
   constructorFrom cx ref r.found
 
 -- | 'constructorLookup' with the resolver given, which records

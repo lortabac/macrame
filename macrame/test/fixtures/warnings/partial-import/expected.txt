@@ -1,0 +1,7 @@
+App.hs:6:13: error: [GHC-38856] [-Wunused-imports, Werror=unused-imports]
+    The import of ‘other’ from module ‘Lib’ is redundant
+
+App.hs:9:1: error: [GHC-66111] [-Wunused-imports, Werror=unused-imports]
+    The import of ‘Tags’ is redundant
+      except perhaps to import instances from ‘Tags’
+    To import instances alone, use: import Tags()

@@ -1,6 +1,3 @@
--- Imports that serve only macros are reported unused for now.
-{-# OPTIONS_GHC -Wno-unused-imports #-}
-
 module App (a, b, c, d, e, size, label) where
 
 import Lib (both, getLabel, mkP, relabel, sizeOf)

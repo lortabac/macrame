@@ -1,4 +1,4 @@
-App.hs:13:7: error: [GHC-39999]
+App.hs:11:7: error: [GHC-39999]
     • No instance for ‘HasField "fa" R Int’
         arising from selecting the field ‘fa’
       NB: There is no field selector ‘fa :: R

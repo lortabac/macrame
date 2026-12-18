@@ -21,7 +21,7 @@ size = Macro
 module App (
         one, display, sizeOfIt
     ) where
-import Lib ( Shape, fromJust', shown, size )
+import Lib ( fromJust', shown, size )
 import Prelude hiding ( Just, Show )
 one :: Int
 one

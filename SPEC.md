@@ -993,9 +993,14 @@ is written (`MalformedShape`).
   **(verified)**.
 - Inside the arguments of an `expand`, and in macro bodies, `:@` always
   means metadata. A real operator `:@` cannot be used there, since its
-  applications would be erased. A module compiled with the plugin gets
-  a warning (`MetadataOperatorInScope`) if it defines an operator `:@`,
-  or imports a module that exports one without hiding it. A module
+  applications would be erased. A module compiled with the plugin gets a
+  warning (`MetadataOperatorInScope`) if it defines an operator `:@`, as
+  a constructor or as a type, or if one of its imports brings one into
+  scope without a qualifier. An import that hides it, leaves it out of
+  its list or is qualified gives no warning. The warning is given after
+  GHC renames the module, so it is missing when the module fails: with
+  an error of the plugin, which stops the module before renaming, or
+  with an error that GHC reports later, such as a type error. A module
   that needs such an import and uses the operator only outside macros
   can switch the warning off (section 12).
 
@@ -2869,7 +2874,9 @@ Each name is marked on its own, so GHC's warnings stay exact. With
 import of `other` is redundant **(verified)**. A macro that is imported
 and never used, and a macro that is defined, not exported and never
 used, get GHC's own warning. The plugin has no warning of its own for
-either. `descOf` adds nothing to the table: its import is marked as
+either. A macro that a body of its own module expands or passes by name
+is kept alive, even if nothing uses that body, so it gets no such
+warning. `descOf` adds nothing to the table: its import is marked as
 used, like that of any macro, and the type it names is not kept alive
 (section 9).
 
@@ -3086,7 +3093,7 @@ Warnings:
 | `UnusedMacroParameter` | A head variable, placeholder or loop variable used nowhere in its clause: neither in the body, the qualifiers of its loops included, nor in the `where` part. Not reported if its name starts with `_`. |
 | `UnusedMacroLocal` | A local binder of a body that the body never uses. Reported when the macro is defined. Not reported if its name starts with `_`, nor for a binder that keeps its name (section 6). |
 | `GeneratedNameMismatch` | A name lands as a reference, was resolved to an entity in the module where it was written, and another outermost use of the using module generates a top-level definition with the same spelling in the same name space (section 11). |
-| `MetadataOperatorInScope` | A module compiled with the plugin defines an operator `:@`, or imports a module that exports one without hiding it. |
+| `MetadataOperatorInScope` | A module compiled with the plugin defines an operator `:@`, or one of its imports brings one into scope without a qualifier (section 5). Reported at each definition and at each such import, only if the module gets past renaming and type checking, or if `-Werror` makes the warning an error. |
 
 Each warning is governed by a GHC flag where one fits, and by an option
 of the plugin otherwise:
@@ -3272,14 +3279,18 @@ import leads to is rejected on 9.10.3 and 9.12 and was accepted by
 3. `renamedResultAction` tells GHC which names were used (section 11).
    It adds each imported macro and each imported tag that the module
    used to the set of used names that GHC consults when it reports
-   unused imports, and each macro of the module that the module used
-   to the names GHC keeps alive **(verified: each warning disappears
-   for that name alone)**. It keeps alive in the same way each
-   constructor of the module that the module used as a tag, with its
-   type **(to confirm; section 15.2)**. It runs once per declaration
-   group, and compares the names that the plugin resolved at parse
-   time in that group with GHC's environment (`ResolutionMismatch`)
-   **(verified)**. The same action resolves the
+   unused imports, and each macro of the module that the module used to
+   the names GHC keeps alive **(verified: each warning disappears for
+   that name alone)**. It keeps alive in the same way each constructor
+   of the module that the module used as a tag, which covers its type
+   **(verified)**. It runs once per declaration group. At the first
+   group, whose environment already holds every import, it makes these
+   marks, for every macro name and tag the plugin resolved, and reports
+   the imports that bring an operator `:@` into scope
+   (`MetadataOperatorInScope`). At each group it reports the operators
+   `:@` the group defines, and compares the names that the plugin
+   resolved at parse time in that group with GHC's environment
+   (`ResolutionMismatch`) **(verified)**. The same action resolves the
    ordinary names of the module's own macro clauses (below).
 4. `typeCheckResultAction` stores the module's macro table as a module
    annotation, which GHC writes to the interface file. No code runs to
@@ -3680,8 +3691,8 @@ chain **(verified)**.
   ahead of `descOf` itself **(verified: fixtures compare the names
   around such lines with GHC)**.
 - *No new mechanism* for recompilation or for warnings. The import of
-  `descOf` is marked as used like that of any macro, and the type is
-  local, so there is no new dependency.
+  `descOf` is marked as used like that of any macro **(verified)**, and
+  the type is local, so there is no new dependency.
 
 **Considered and rejected: a marker for macro variables.**
 
@@ -3826,9 +3837,9 @@ open questions; they are listed in section 13.
 
 The mechanisms the plugin relies on have been tried in the two spikes
 (section 14), with the exceptions listed here. Twelve items are
-listed. Items 3, 5, 6, 9 and 12 are settled; item 11 is settled except
-its first claim; item 7 in part. Of the items that remain, the first
-four need an implementation; the others can be settled with the
+listed. Items 3, 5, 6, 8, 9 and 12 are settled; item 11 is settled
+except its first claim; item 7 in part. Of the items that remain, the
+first four need an implementation; the others can be settled with the
 spikes:
 
 1. **The expansion rules and the sort rules themselves.** Everything
@@ -3874,13 +3885,14 @@ spikes:
    fixtures expand it as an argument and inside a list on every
    supported GHC, and pin GHC 9.10's error without `ExplicitNamespaces`.
 8. **Keeping a local tag alive** (section 11). A constructor that a
-   module defines, does not export and uses only as a tag is referred
-   to by nothing after expansion, and neither is its type, if it
-   declares metadata tags and stands in no signature. Names kept
-   alive get no "defined but not used" warning. That was tried for
-   values and types. The first spike also keeps a constructor alive,
-   but one that ordinary code uses, which shows nothing about the
-   warning. Settled: a type is covered by its constructor.
+   module defines, does not export and uses only as a tag is referred to
+   by nothing after expansion, and neither is its type, if it declares
+   metadata tags and stands in no signature. Names kept alive get no
+   "defined but not used" warning. That was tried for values and types.
+   The first spike also keeps a constructor alive, but one that ordinary
+   code uses, which shows nothing about the warning. Settled: a type is
+   covered by its constructor, whether or not a signature names it
+   **(verified: fixtures under `-Wall -Werror`)**.
 9. **A stub whose constructor is not exported.** Settled: the stub
    names the constructor in `Macrame.Internal.Sorts`, which exports
    it (section 14).
@@ -3907,8 +3919,8 @@ spikes:
     is stale; with no change nothing is recompiled), and one by the
     spike's second package: data constructors in patterns and classes
     in constraints resolve at a use in another package (section 11).
-    One remains, marked "to confirm" where it occurs, as are the points
-    of items 8 and 10:
+    One remains, marked "to confirm" where it occurs, as is the point of
+    item 10:
     - GHC's serialiser for annotations fails on the types of the parsed
       tree (section 14, how a clause is stored);
 12. **`descOf`** (section 9). Reading a data declaration into a term,

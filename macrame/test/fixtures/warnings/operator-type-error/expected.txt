@@ -1,0 +1,9 @@
+Ops.hs:4:10: warning:
+    [Macrame] Module 'Ops' defines an operator ':@', which macros read as metadata
+        (turn off with -fplugin-opt=Macrame:no-warn-metadata-operator)
+
+App.hs:8:10: error: [GHC-83865]
+    • Couldn't match expected type ‘Int’ with actual type ‘Bool’
+    • In the second argument of ‘(:@)’, namely ‘True’
+      In the expression: 1 :@ True
+      In an equation for ‘p’: p = 1 :@ True

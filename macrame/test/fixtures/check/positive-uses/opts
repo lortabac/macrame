@@ -1,1 +1,1 @@
--Werror -Wno-unused-imports -package template-haskell
+-Werror -package template-haskell

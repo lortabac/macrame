@@ -1,7 +1,7 @@
 ==================== Macrame: expansion of Lib ====================
 
 module Lib (
-        gen, later
+        later
     ) where
 import Macrame ( Decls, Expr, Macro )
 gen :: Macro Decls
