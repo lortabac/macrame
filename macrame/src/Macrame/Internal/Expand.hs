@@ -9,6 +9,8 @@ module Macrame.Internal.Expand
     Clauses (..),
     Table,
     ExpandEnv (..),
+    Selectors (..),
+    selectorsOf,
     Limits (..),
     limitsOf,
     bindingSpans,
@@ -16,6 +18,7 @@ module Macrame.Internal.Expand
     -- * Expanding
     Rewritten (..),
     expandModule,
+    generatedType,
 
     -- * Internal
 
@@ -28,22 +31,26 @@ module Macrame.Internal.Expand
 where
 
 import Control.Monad (ap, liftM, when)
+import Data.Containers.ListUtils (nubOrdOn)
 import Data.Data (Data, gmapT)
 import Data.Foldable (toList, traverse_)
 import Data.List (partition)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (listToMaybe)
+import Data.Maybe (isJust, listToMaybe, mapMaybe)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Type.Equality ((:~:) (..))
 import Data.Typeable (eqT)
 import GHC.Data.FastString (LexicalFastString (..))
+import GHC.Driver.DynFlags (DynFlags, xopt)
 import GHC.Hs (GhcPs, LHsDecl, LHsExpr, LHsType)
+import GHC.LanguageExtensions qualified as LangExt
 import GHC.Parser.Annotation (LocatedN, getLocA, noAnnSrcSpan)
 import GHC.Types.Name.Occurrence
   ( OccName,
+    fieldOcc_maybe,
     isTcClsNameSpace,
     isTcOcc,
     isTvNameSpace,
@@ -52,9 +59,10 @@ import GHC.Types.Name.Occurrence
   )
 import GHC.Types.Name.Reader (RdrName (..), rdrNameOcc)
 import GHC.Types.SrcLoc (GenLocated (..), RealSrcSpan, SrcSpan (..), unLoc)
-import GHC.Unit.Module (Module, moduleName)
+import GHC.Unit.Module (Module, ModuleName, moduleName)
 import GHC.Utils.Outputable (SDoc, ppr, text, (<+>))
 import GHC.Utils.Panic (pprPanic)
+import Macrame.Internal.Capture (Recorded (..))
 import Macrame.Internal.Check (TypeResolution (..), typeVerdict)
 import Macrame.Internal.Clause (snippet)
 import Macrame.Internal.Description
@@ -71,6 +79,7 @@ import Macrame.Internal.Diagnostic
     Diagnostic (..),
     Expansion (..),
     Frame (..),
+    GeneratedNameMismatch (..),
     Global,
     MacroCycle (..),
     MacroExpansionTooDeep (..),
@@ -80,6 +89,8 @@ import Macrame.Internal.Diagnostic
     NotLocalType (..),
     Reported (..),
     SizeLimit (..),
+    UnknownType (..),
+    UnknownTypeReason (..),
   )
 import Macrame.Internal.Hygiene
   ( FreshCount (..),
@@ -93,14 +104,19 @@ import Macrame.Internal.Options (Options (..))
 import Macrame.Internal.Pattern (Pattern)
 import Macrame.Internal.References
   ( AmbiguousHit (..),
+    BodyNames (..),
     Choice (..),
-    DefinedName,
+    DefinedName (..),
     Landed (..),
     LandedAs (..),
-    References,
+    NameClass (..),
+    OwnLanding (..),
+    ReferenceKind (..),
     ResolveEnv (..),
     ResolvedBody (..),
+    ResolvedName (..),
     Resolving (..),
+    capturable,
     definedBy,
     exclusionsOf,
     landingChoice,
@@ -108,7 +124,9 @@ import Macrame.Internal.References
     markersIn,
     methodBinderSpans,
     placeholderSpaces,
+    referenceOf,
     resolveBody,
+    resolvedIn,
   )
 import Macrame.Internal.Regroup (Origin (..), Sourced (..), regroupDecls)
 import Macrame.Internal.Resolve (Resolved)
@@ -132,6 +150,7 @@ import Macrame.Internal.Term
     Sorted (..),
     Term (..),
     Use (..),
+    Written (at),
     WrittenAs (..),
     erase,
     identical,
@@ -233,6 +252,23 @@ An ambiguous name becomes a marker. A marker left in the final result
 is reported as AmbiguousName, with the use chain and the name's source
 line.
 
+A name of this module's clauses that lands as a value is recorded, to
+check it for capture after renaming: see Note [Captured names] in
+"Macrame.Internal.Capture".
+
+GeneratedNameMismatch is judged when every use is done. A use's
+references are the names it resolved to an entity that are still in
+its result. A reference clashes when another declaration use defines a
+top-level name with its spelling and kind. Without field selectors, a
+generated field is not a value, so it doesn't clash with a name. A
+label of an update clashes only with generated fields, with or without
+selectors. Hand-written definitions never count. Not judged: names
+written qualified, binders, method binders of an instance, field
+labels written in code in a construction or pattern. A label that a
+variable supplies is still judged as a name. The warning is at the
+use, with the first use that defines the name. The types the
+declaration uses define also refine UnknownType: see 'generatedType'.
+
 Some uses can't be expanded: one of a macro whose clauses were not
 read. Meeting one anywhere abandons the whole outermost use: it is left
 as written, with no message, and GHC reports the expand it can't find.
@@ -330,7 +366,7 @@ data Clause = Clause
     -- | What the names of the body were where it was written. See
     -- Note [Names resolved where they are written] in
     -- "Macrame.Internal.References".
-    references :: References
+    references :: BodyNames
   }
 
 -- | The clauses of a macro, in order.
@@ -355,8 +391,20 @@ data ExpandEnv = ExpandEnv
     typeName :: LocatedN RdrName -> TypeResolution,
     -- | Whether the module turns RequiredTypeArguments on: bodies are
     -- renamed for the module where they are compiled.
-    typeArguments :: TypeArguments
+    typeArguments :: TypeArguments,
+    -- | Whether the module's fields have selectors.
+    selectors :: Selectors
   }
+
+-- | Whether record fields have selectors: with NoFieldSelectors, a
+-- field is not a value.
+data Selectors = WithSelectors | WithoutSelectors
+
+-- | Whether a module's fields have selectors.
+selectorsOf :: DynFlags -> Selectors
+selectorsOf d
+  | xopt LangExt.FieldSelectors d = WithSelectors
+  | otherwise = WithoutSelectors
 
 -- | The limits on expansion. See Note [Expansion].
 data Limits = Limits
@@ -396,7 +444,13 @@ data Rewritten = Rewritten
   { decls :: [LHsDecl GhcPs],
     diagnostics :: [Diagnostic],
     -- | The type names resolved during expansion, to compare with GHC.
-    resolved :: [Resolved]
+    resolved :: [Resolved],
+    -- | The names of this module's clauses to check for capture after
+    -- renaming. See Note [Captured names] in "Macrame.Internal.Capture".
+    recorded :: [Recorded],
+    -- | The types the declaration uses define, each with the first use
+    -- that does, to refine t'UnknownType'.
+    generated :: Map LexicalFastString SrcSpan
   }
 
 -- | Expand the outermost uses given, and put the results in the
@@ -408,10 +462,16 @@ expandModule env uses ds =
   Rewritten
     { decls = rewrite replacements ds,
       diagnostics =
-        [d | (_, Failed d) <- outcomes]
-          -- Once per declaration, however many uses read it.
-          ++ concatMap toList (Map.elems (Map.fromList undescribed)),
-      resolved = concatMap (\(_, x) -> x.resolved) expanded
+        map
+          (generatedType (moduleName env.here) generated)
+          ( [d | (_, Failed d) <- outcomes]
+              -- Once per declaration, however many uses read it.
+              ++ concatMap toList (Map.elems (Map.fromList undescribed))
+          )
+          ++ mismatches,
+      resolved = concatMap (\(_, x) -> x.resolved) expanded,
+      recorded = concatMap (\(_, x) -> x.ownLandings) expanded,
+      generated
     }
   where
     fieldSpans =
@@ -436,6 +496,67 @@ expandModule env uses ds =
         | (s, Done x) <- outcomes,
           RealSrcSpan r _ <- [s.term.at]
         ]
+    -- The names each declaration use defines, in module order. Only
+    -- uses: hand-written definitions never count.
+    done = [(s, x) | (s, x@Expanded {outcome = Done _}) <- expanded]
+    defining = [(s.term.at, x) | (s, x) <- done]
+    generated =
+      Map.fromListWith
+        (\_ old -> old)
+        [ (d.spelling, s.term.at)
+        | (s, x) <- done,
+          d <- Set.toList x.defined,
+          d.nameClass == Type
+        ]
+    -- See Note [Expansion].
+    mismatches =
+      [ GeneratedNameMismatch
+          MkGeneratedNameMismatch
+            { at = s.term.at,
+              name = r.name,
+              resolvedTo = toGlobal r.entity,
+              generatedAt = v,
+              inModule = moduleName env.here,
+              writtenIn = moduleName r.writtenIn
+            }
+      | (s, x) <- done,
+        r <- nubOrdOn definedName x.resolvedNames,
+        v : _ <- [[v | (v, y) <- defining, v /= s.term.at, clashes r y]]
+      ]
+    definedName r = DefinedName (spellingOf (rdrNameOcc r.name)) r.nameClass
+    clashes r y = Set.member (definedName r) $ case r.kind of
+      NameReference -> y.clashing
+      UpdateLabel -> y.fields
+
+-- | An t'UnknownType' for a type that a declaration use of this module
+-- generates, with the use. The map has the types the uses generate. A
+-- name written with another module's name is never refined.
+generatedType :: ModuleName -> Map LexicalFastString SrcSpan -> Diagnostic -> Diagnostic
+generatedType here gen d = case d of
+  UnknownType p
+    | NotDeclared <- p.reason,
+      ours p.name,
+      Just at <- Map.lookup (spellingOf (rdrNameOcc p.name)) gen ->
+        UnknownType
+          MkUnknownType
+            { reported = p.reported,
+              name = p.name,
+              reason = GeneratedByMacro at
+            }
+  _ -> d
+  where
+    ours n = case n of
+      Unqual _ -> True
+      Qual m _ -> m == here
+      _ -> False
+
+-- | Whether a defined name is a field.
+isField :: OccName -> Bool
+isField = isJust . fieldOcc_maybe
+
+-- | The spelling of a name, to compare.
+spellingOf :: OccName -> LexicalFastString
+spellingOf = LexicalFastString . occNameFS
 
 -- * Rewriting
 
@@ -498,20 +619,38 @@ data Outcome
     -- declaration and the errors.
     BadDeclaration OccName (NonEmpty Diagnostic)
 
--- | What a root use gives, the type names it resolved, the identifiers
--- that landed, in order, and, for declarations, the names they define
--- at top level.
+-- | What a root use gives. The lists are in order.
 data Expanded = Expanded
   { outcome :: Outcome,
     resolved :: [Resolved],
     landed :: [Landed],
-    defined :: Set DefinedName
+    -- | For declarations: the names they define at top level.
+    defined :: Set DefinedName,
+    -- | Those of 'defined' that a reference can clash with: without
+    -- field selectors, not the fields.
+    clashing :: Set DefinedName,
+    -- | The fields of 'defined'.
+    fields :: Set DefinedName,
+    -- | Names of this module's clauses that landed as values. Empty
+    -- unless done.
+    ownLandings :: [Recorded],
+    -- | References to an entity still in the result. Empty unless done.
+    resolvedNames :: [ResolvedName]
   }
 
 -- | A use that can't be expanded, with nothing done.
 noExpansion :: Expanded
 noExpansion =
-  Expanded {outcome = Abandoned, resolved = [], landed = [], defined = Set.empty}
+  Expanded
+    { outcome = Abandoned,
+      resolved = [],
+      landed = [],
+      defined = Set.empty,
+      clashing = Set.empty,
+      fields = Set.empty,
+      ownLandings = [],
+      resolvedNames = []
+    }
 
 -- | Expand a use, as a root. The set has the field uses that failed as
 -- roots. A use whose result is declarations is expanded twice: first
@@ -521,9 +660,14 @@ expandUse :: ExpandEnv -> Set RealSrcSpan -> Sorted -> Expanded
 expandUse env failed s = case s.result of
   ReturnsDecls -> case once NotResolving of
     Expanded {outcome = Done x} ->
-      let ds = maybe Set.empty (definedBy definedNames) (writeDecls (erase x))
+      let decls = writeDecls (erase x)
+          ds = maybe Set.empty (definedBy definedNames) decls
           two = once (Resolving ds)
-       in two {defined = ds}
+          fields = maybe Set.empty (definedBy (filter isField . definedNames)) decls
+          clashing = case env.selectors of
+            WithSelectors -> ds
+            WithoutSelectors -> ds `Set.difference` fields
+       in two {defined = ds, clashing, fields}
     one -> one
   Returns _ -> once (Resolving Set.empty)
   where
@@ -540,11 +684,26 @@ expandUse env failed s = case s.result of
         Nothing -> noExpansion
         Just e ->
           let (r, p) = run (root landing t) (start resolving (toGlobal e)) noProgress
+              outcome = outcomeOf p r
+              landings = reverse p.landings
+              -- Names in dropped code don't count.
+              kept x =
+                let es = resolvedIn (erase x)
+                 in filter (\n -> Set.member n.entity es)
            in Expanded
-                { outcome = outcomeOf p r,
+                { outcome,
                   resolved = reverse p.typeNames,
-                  landed = reverse p.landings,
-                  defined = Set.empty
+                  landed = landings,
+                  defined = Set.empty,
+                  clashing = Set.empty,
+                  fields = Set.empty,
+                  ownLandings = case outcome of
+                    Done _ -> Map.elems p.ownRecords
+                    _ -> [],
+                  resolvedNames = case outcome of
+                    Done x ->
+                      kept x (Set.toList p.codeNames ++ mapMaybe referenceOf landings)
+                    _ -> []
                 }
       _ -> pprPanic "Macrame.Internal.Expand.expandUse" (pprTerm t)
     outcomeOf p r = case r of
@@ -654,8 +813,22 @@ data Progress = Progress
     landings :: [Landed],
     -- | The ambiguous names made markers, by number.
     ambiguities :: Map Int Ambiguity,
-    nextMarker :: !Int
+    nextMarker :: !Int,
+    -- | The names of this module's clauses that landed as values. The
+    -- first record of a name, location and place written wins.
+    ownRecords :: Map OwnKey Recorded,
+    -- | The names of code that were found where they were written.
+    codeNames :: Set ResolvedName
   }
+
+-- | A name of this module's clauses: its spelling, where its code
+-- landed and where it was written.
+data OwnKey = OwnKey
+  { spelling :: LexicalFastString,
+    landedIn :: RealSrcSpan,
+    writtenAt :: RealSrcSpan
+  }
+  deriving (Eq, Ord)
 
 -- | An ambiguous name, made a marker, and where expansion was then.
 data Ambiguity = Ambiguity
@@ -678,7 +851,9 @@ noProgress =
       nextFresh = FreshCount 1,
       landings = [],
       ambiguities = Map.empty,
-      nextMarker = 0
+      nextMarker = 0,
+      ownRecords = Map.empty,
+      codeNames = Set.empty
     }
 
 -- | Expansion: where it is, what it has done, and a way to stop.
@@ -794,25 +969,32 @@ renamed t = Expanding $ \c k ->
 -- Note [Names resolved where they are written] in
 -- "Macrame.Internal.References". Ambiguous names of code become
 -- markers.
-resolvedBody :: Entity -> Clause -> Renaming -> Expanding Term
-resolvedBody e cl r = do
+resolvedBody :: Entity -> SrcSpan -> Clause -> Renaming -> Expanding Term
+resolvedBody e at cl r = do
   c <- context
   case c.resolving of
     NotResolving -> pure r.term
     resolving
-      | Map.null cl.references -> pure r.term
+      | LookedUpIn refs <- cl.references, Map.null refs -> pure r.term
       | otherwise -> do
           first <- Expanding (\_ k -> (Right k.nextMarker, k))
           let env =
                 ResolveEnv
                   { exclusions = exclusionsOf r.scoping c.env.binders,
-                    references = cl.references,
+                    names = cl.references,
                     resolving,
-                    clauseText = cl.source
+                    clauseText = cl.source,
+                    writtenIn = e.home,
+                    landsAt = at
                   }
               done = resolveBody env first r.term
           -- Recorded in order, they get the numbers resolveBody gave.
           traverse_ (recordAmbiguity . ambiguityOf) done.hits
+          traverse_ recordOwn done.ownLandings
+          Expanding $ \_ k ->
+            ( Right (),
+              k {codeNames = foldr Set.insert k.codeNames done.resolvedNames}
+            )
           pure done.term
   where
     ambiguityOf h =
@@ -839,14 +1021,33 @@ recordAmbiguity a = do
         }
     )
 
--- | An identifier that lands, decided: see
+-- | Keep a name of this module's clauses that landed as a value, with
+-- the chain of uses now. See Note [Captured names] in
+-- "Macrame.Internal.Capture".
+recordOwn :: OwnLanding -> Expanding ()
+recordOwn o = case o.written.at of
+  RealSrcSpan w _ -> do
+    c <- context
+    let x = Recorded {landing = o, chain = map (.frame) c.active}
+        key =
+          OwnKey
+            { spelling = spellingOf (rdrNameOcc o.name),
+              landedIn = o.landedIn,
+              writtenAt = w
+            }
+        keep k = k {ownRecords = Map.insertWith (\_ old -> old) key x k.ownRecords}
+    Expanding (\_ k -> (Right (), keep k))
+  UnhelpfulSpan _ -> pure ()
+
+-- | An identifier that lands at the location given, decided: see
 -- Note [Names resolved where they are written] in
 -- "Macrame.Internal.References". One already decided stays.
-decide :: Landing -> Identifier -> Expanding Identifier
-decide l i = case i.meaning of
+decide :: Landing -> SrcSpan -> Identifier -> Expanding Identifier
+decide l at i = case i.meaning of
   Decided _ -> pure i
   m -> do
     c <- context
+    traverse_ recordOwn (capturable c.resolving l at i)
     case landingChoice c.resolving l i of
       Emit r o -> landed l i r o
       Mark among -> do
@@ -891,7 +1092,7 @@ land landing t = case landing of
     let go = land (Just l)
         asType = land (Just TypeLanding)
     n <- case t.node of
-      Ident i -> Ident <$> decide l i
+      Ident i -> Ident <$> decide l t.at i
       List xs -> List <$> traverse go xs
       Tuple a b cs -> Tuple <$> go a <*> go b <*> traverse go cs
       App f xs -> App <$> go f <*> traverse go xs
@@ -948,7 +1149,7 @@ holeLanding env c i h = case h.site of
   LineSite -> Nothing
   where
     atName
-      | isMethod = Just ValueLanding
+      | isMethod = Just MemberLanding
       | binderSite env h = Just BinderLanding
       | otherwise = case Map.lookup i (placeholderSpaces c) of
           Just ns | isTcClsNameSpace ns || isTvNameSpace ns -> Just TypeLanding
@@ -1008,7 +1209,7 @@ apply landing enter at t u = do
             Just (b, cl) -> inClause cl $ do
               b' <- named c.env.here at b cl.names
               r <- renamed cl.body
-              body <- resolvedBody e cl r
+              body <- resolvedBody e at cl r
               instantiate landing at b' body
     _ -> stop Unexpandable
 
@@ -1160,7 +1361,7 @@ instantiate landing at b t = do
         y : ys' -> Term {at, metadata = ms, node = App f' (y :| ys')}
     -- Decided before it moves: the answers keep where it was written.
     Ident i -> do
-      i' <- maybe (pure i) (`decide` i) landing
+      i' <- maybe (pure i) (\l -> decide l at i) landing
       pure Term {at, metadata = ms, node = Ident (identifierAt at i')}
     Annotated e ty -> do
       e' <- go e

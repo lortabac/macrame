@@ -1,0 +1,14 @@
+LaterGroup.hs:14:9: error:
+    [Macrame] The name 'sum' from a clause lands inside the scope of a local variable of the same name, bound at LaterGroup.hs:14:3
+        sum  (LaterGroup.hs:9:18)
+      in the expansion of LaterGroup.sumOf, used at LaterGroup.hs:14:9
+
+==================== Macrame: expansion of LaterGroup ====================
+
+module LaterGroup where
+import Macrame
+sumOf :: Macro (Expr -> Expr)
+sumOf = Macro
+$(pure [])
+f :: Int -> Int
+f sum = (sum [1, 2])

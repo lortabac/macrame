@@ -2371,7 +2371,7 @@ When each is reported depends on where the type name is written:
 
 | The name is | Reported |
 |---|---|
-| Written as the argument, at a use in the code of the module | At the type name in the use, before expansion. |
+| Written as the argument, at a use in the code of the module | At the type name in the use. `UnknownType` is reported after the other uses expand (below); the others before expansion. |
 | Written as the argument, in a clause | At the type name in the clause, when the defining module is compiled, even if the macro is never used, like every error that a definition decides (section 3). An imported type is `NotLocalType` there too: it can be local to no module that uses the macro. |
 | The same clause, expanded in another module | `NotLocalType`, during expansion, with a chain. |
 | Anything else: a variable, a built name, the result of a use | During expansion, with a chain. |
@@ -2648,7 +2648,9 @@ Rules:
   the ordinary case that resolution exists for. The warning concerns
   uses outside the module where the name was written. Inside that
   module the name is left as written (below), and GHC itself reports
-  the two meanings as an ambiguous name.
+  the two meanings as an ambiguous name. A name written qualified is
+  not judged: a qualified reference is never affected by the rule
+  above.
 - **Built names are resolved in the using module**, which is the
   module of the outermost use (section 4), however many modules the
   macros in between come from. A name computed by a name binding
@@ -2716,6 +2718,15 @@ the use would mean something else in another module. Precisely:
 - *The clauses that count* are all the clauses of this module, however
   they are reached: through a macro passed by name, or through a
   description of this module that another module's macro expands.
+
+The check tells the names of one use apart by their spelling and by the
+use whose code they land in. So it can report more than one error for
+one captured name, never fewer: two names of this module's clauses
+with one spelling in one use, of which a local variable captures one,
+give two errors, one for each place where the name was written; a
+built name, or a name of another module's clause that was not in scope
+there, spelled like a name of this module's clause and captured in the
+same use, makes that clause name reported too.
 
 **What has to be reachable.** A resolved name refers to the module that
 defines the entity. That module is always available to the using
@@ -2957,8 +2968,8 @@ variable, at the binder or in the name expression, or, for a name that
 a `spread` declares, the operand of the `spread`. Another error in a
 name binding quotes the part that fails: `NamePrefixMismatch` the
 `dropPrefix`, and `MalformedMacroName` the name binding of the
-placeholder. `AmbiguousName` quotes the name, at the place where it was
-written. These positions are those of the definitions, which the
+placeholder. `AmbiguousName` and `MacroNameCaptured` quote the name, at
+the place where it was written. These positions are those of the definitions, which the
 macro tables store (section 14). Here `App.hs` uses a macro `checked`
 of `Lib.hs`, whose body expands `labelled`:
 
@@ -3096,7 +3107,8 @@ of the plugin otherwise:
   with a test warning attached to `-Wunused-imports`, a flag that
   governs no warning of the plugin; section 15.2)**.
 - The two warnings governed by an option have no flag of their own, so
-  they are errors under `-Werror`, like any such warning of GHC.
+  they are errors under `-Werror`, like any such warning of GHC
+  **(verified for `GeneratedNameMismatch`)**.
 - Flags and options can be given for one module with an `OPTIONS_GHC`
   pragma, so a single file can opt out.
 
@@ -3487,17 +3499,30 @@ Established with the implementation:
   where it lands picks the answer; in a type, a name with no type
   answer takes the data constructor, as a promoted constructor
   **(verified)**.
-
-Not yet tried (section 15.2):
-
-- `GeneratedNameMismatch` needs the top-level names that the
-  expansions of a module define, which are known when every use of the
-  module is expanded.
-- `MacroNameCaptured` needs the binding structure of the code around a
-  use in the defining module. It also needs to know which names are in
-  scope at the top level of the module, which is known only after GHC
-  has resolved the module: the check belongs in `renamedResultAction`,
-  not at parse time.
+- `GeneratedNameMismatch` is judged when every use of the module is
+  expanded: the names each use resolved to an entity, in code or
+  standing alone, and still present in its result, against the
+  top-level names every other use defines, as collected for the two
+  runs above. A binder of an instance is not a reference and is not
+  judged. A field label of a construction or pattern is not judged
+  either: GHC looks it up among the constructor's fields. A field label
+  of an update is judged only against the fields other uses define;
+  under `NoFieldSelectors` a field another use defines is not a value,
+  so only such labels are judged against it **(verified)**.
+- `MacroNameCaptured` is found after renaming. At a use in the
+  defining module, expansion records every name of this module's
+  clauses that lands as a value reference, with the location its code
+  carries: that of the root where its clause was instantiated, the
+  outermost use or a use in its arguments. Fields, constructors and
+  types are not recorded, since a local variable cannot capture them;
+  binders and names the outermost use defines are left out by the
+  rules above. In the renamer hook each record is matched against
+  GHC's resolution of that code: a name that GHC resolved to a local
+  binder, and that the lookup above found at the top level in the
+  clause's segment, is reported, with the binder's position. Generated
+  code carries the location of its root and an argument keeps its own,
+  so a record is matched by that location and by spelling
+  **(verified)**.
 
 **Signatures and stubs.** Established with the second spike
 (`spike-sorts/`), for an import of the same package and of another
@@ -3615,8 +3640,12 @@ local binder is stopped by the depth limit, not by `MacroCycle`, and a
 repeated head variable does not match two such expansions
 **(verified)**.
 
-**`descOf`.** Implemented **(verified)**, except the message of
-`UnknownType` that says the type is generated by a macro (section 9).
+**`descOf`.** Implemented **(verified)**. The message of `UnknownType`
+that says the type is generated by a macro comes from the top-level
+names the declaration uses of the module define, collected when every
+use is expanded: a plain `UnknownType` does not stop the other uses
+from expanding, and is refined afterwards, at the name or with its
+chain **(verified)**.
 
 - *Reading the declaration.* A reader turns a parsed data declaration
   into a term. The types of the fields are read like types written in
@@ -3797,11 +3826,10 @@ open questions; they are listed in section 13.
 
 The mechanisms the plugin relies on have been tried in the two spikes
 (section 14), with the exceptions listed here. Twelve items are
-listed. Items 5 and 9 are settled; items 3 and 11 are settled except,
-respectively, the capture in the defining module and the first claim
-of item 11; items 6, 7 and 12 in part. Of the items
-that remain, the first six and the last one need an implementation;
-the others can be settled with the spikes:
+listed. Items 3, 5, 6, 9 and 12 are settled; item 11 is settled except
+its first claim; item 7 in part. Of the items that remain, the first
+four need an implementation; the others can be settled with the
+spikes:
 
 1. **The expansion rules and the sort rules themselves.** Everything
    marked "(verified)" about syntax means that it parses. No macro has
@@ -3818,8 +3846,7 @@ the others can be settled with the spikes:
    names that the outermost use defines, looking an uppercase name up
    in both name spaces, and detecting a capture in the defining
    module. The first spike resolves names by spelling only. Settled by
-   the implementation, except the capture in the defining module,
-   which the task that adds `MacroNameCaptured` settles.
+   the implementation.
 4. **The plugin's resolver beyond the cases tried** (section 14).
    Settled by the implementation: pattern and type items in an import
    list, record fields under DuplicateRecordFields, package-qualified
@@ -3836,8 +3863,8 @@ the others can be settled with the spikes:
 6. **Attaching the plugin's warnings to GHC's flags** (section 12).
    The mechanism is established for `-Wincomplete-patterns`,
    `-Wunused-matches` and `-Wunused-local-binds`, and for
-   `-Wunused-imports` with a test warning. A warning without a flag
-   has not been checked under `-Werror`.
+   `-Wunused-imports` with a test warning. A warning without a flag is
+   an error under `-Werror` **(verified with `GeneratedNameMismatch`)**.
 7. **Uses, substitution and the keyword `type` in the parsed tree**
    (sections 4 and 6): types inside patterns, view patterns, splices,
    `deriving` and `via`, and the names and types of pragmas. The rule
@@ -3893,8 +3920,10 @@ the others can be settled with the spikes:
     built name, the result of a use), reporting a name written in
     another module, and `descOf` passed by name **(verified: fixtures;
     two compare a name that arrives through a variable, or is built,
-    with GHC in the same way)**. Not yet: the message of `UnknownType`
-    that says the type is generated by a macro.
+    with GHC in the same way)**. The message of `UnknownType` that says
+    the type is generated by a macro is done too **(verified: fixtures
+    for a type a use generates, at a use and in a clause, through a
+    built name, and when the generating use fails)**.
 
 ### 15.3 Set aside
 

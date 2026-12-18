@@ -512,6 +512,19 @@ message d = case d of
               <+> q p.name
               <> text ", which is declared after it."
         ]
+    GeneratedByMacro at ->
+      typeNamed'
+        p.reported
+        ( q p.name
+            <+> text "is not a type in scope: the use at"
+            <+> position at
+            <+> text "generates it"
+        )
+        [ nest 4 $
+            descOf
+              <+> text "cannot describe a generated type;"
+              <+> text "use the description given to that use instead"
+        ]
   AmbiguousType p ->
     typeNamed p.reported $
       text "The type name"
@@ -630,9 +643,11 @@ message d = case d of
   GeneratedNameMismatch p ->
     lines'
       ( q p.name
-          <+> text "refers to"
+          <> text ", written in a body in module"
+          <+> q p.writtenIn
+          <> text ", refers to"
           <+> global p.resolvedTo
-          <> text ", but a use at"
+          <> text ", but the use at"
           <+> position p.generatedAt
           <+> text "generates a top-level"
           <+> q p.name

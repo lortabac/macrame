@@ -1,0 +1,14 @@
+Wildcard.hs:14:11: error:
+    [Macrame] The name 'sum' from a clause lands inside the scope of a local variable of the same name, bound at Wildcard.hs:14:5
+        sum  (Wildcard.hs:9:18)
+      in the expansion of Wildcard.sumOf, used at Wildcard.hs:14:11
+
+==================== Macrame: expansion of Wildcard ====================
+
+module Wildcard where
+import Macrame
+sumOf :: Macro (Expr -> Expr)
+sumOf = Macro
+data R = R {sum :: Int}
+f :: R -> Int
+f R {..} = (sum [1, 2])

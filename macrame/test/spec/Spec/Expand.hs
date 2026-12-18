@@ -22,6 +22,7 @@ import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Typeable (cast)
+import GHC.Data.FastString (LexicalFastString (..), fsLit)
 import GHC.Hs
   ( GhcPs,
     HsDecl (..),
@@ -36,7 +37,7 @@ import GHC.Hs
   )
 import GHC.Parser.Annotation (LocatedN, getLocA, locA)
 import GHC.Types.Name.Occurrence (OccName, mkDataOcc, mkTcOcc, mkVarOcc, occNameString)
-import GHC.Types.Name.Reader (RdrName, mkRdrUnqual, rdrNameOcc)
+import GHC.Types.Name.Reader (RdrName, mkRdrQual, mkRdrUnqual, rdrNameOcc)
 import GHC.Types.SrcLoc
   ( GenLocated (..),
     SrcSpan (..),
@@ -45,6 +46,7 @@ import GHC.Types.SrcLoc
     srcSpanStartLine,
     unLoc,
   )
+import GHC.Unit.Module (mkModuleName)
 import GHC.Utils.Outputable (Outputable, defaultSDocContext, ppr, showSDocOneLine)
 import Macrame.Internal.Bodies (ClauseBody (..), MacroBody (..), clauseTable)
 import Macrame.Internal.Check
@@ -71,9 +73,13 @@ import Macrame.Internal.Coverage (Coverage (..))
 import Macrame.Internal.Describe (Accepted (..), accepted, readDeclaration)
 import Macrame.Internal.Description (Description (..), constrEntity)
 import Macrame.Internal.Diagnostic
-  ( Diagnostic,
+  ( Diagnostic (..),
+    Expansion (..),
+    Frame (..),
     Place (..),
+    Reported (..),
     Shown (..),
+    UnknownType (..),
     UnknownTypeReason (..),
   )
 import Macrame.Internal.Expand
@@ -82,9 +88,11 @@ import Macrame.Internal.Expand
     Limits (..),
     Outcome (..),
     Rewritten (..),
+    Selectors (..),
     bindingSpans,
     expandModule,
     expandUse,
+    generatedType,
     limitsOf,
     normalise,
   )
@@ -114,7 +122,7 @@ import Macrame.Internal.Reader
   )
 import Macrame.Internal.Report (message)
 import Macrame.Internal.Resolve (Resolved (..), Segment (..))
-import Macrame.Internal.Scope (Entity (..), Resolution (..))
+import Macrame.Internal.Scope (Entity (..), Resolution (..), toGlobal)
 import Macrame.Internal.Signature (ReadyMacro (..))
 import Macrame.Internal.Signature qualified as Signature
 import Macrame.Internal.Sort (MacroSort (..), Result (..), Sort)
@@ -314,7 +322,8 @@ setupWith tc limits ls = do
                   limits,
                   descriptions = describeAll ds uses,
                   typeName = arriving ds,
-                  typeArguments = NoRequiredTypeArguments
+                  typeArguments = NoRequiredTypeArguments,
+                  selectors = WithSelectors
                 },
             uses,
             decls = collection.decls
@@ -684,6 +693,7 @@ expandTests tc =
     ++ cycleTests tc
     ++ limitTests tc
     ++ descOfTests tc
+    ++ generatedTypeTests
     ++ spreadTests tc
     ++ loopTests tc
     ++ normaliseTests
@@ -1814,7 +1824,8 @@ elsewhere tc ref = do
             limits = e.limits,
             descriptions = e.descriptions,
             typeName = \_ -> error "looked up",
-            typeArguments = e.typeArguments
+            typeArguments = e.typeArguments,
+            selectors = e.selectors
           }
   o <- changedArgument tc fromLib noLookup
   pure $
@@ -1861,3 +1872,38 @@ spans t = t.at : concatMap piece t.metadata ++ inNode t.node
 -- | A span as text, to compare.
 spanText :: SrcSpan -> String
 spanText = oneLine
+
+-- * Generated types
+
+-- | Refining UnknownType for a type a use generates.
+generatedTypeTests :: [Test]
+generatedTypeTests =
+  [ refines "at the name" (unknown (AtName at) gen NotDeclared) True,
+    refines "during expansion" (unknown (InExpansion expansion) gen NotDeclared) True,
+    refines "not after a splice" (unknown (AtName at) gen DeclaredAfterSplice) False,
+    refines "not a type no use generates" (notDeclared (tcName "Other")) False,
+    refines "not another module's name" (notDeclared (qualTc "Other" "Gen")) False,
+    refines "this module's name" (notDeclared (qualTc "Test" "Gen")) True
+  ]
+  where
+    at = noSrcSpan
+    gen = tcName "Gen"
+    tcName s = mkRdrUnqual (mkTcOcc s)
+    qualTc m s = mkRdrQual (mkModuleName m) (mkTcOcc s)
+    expansion =
+      Expansion
+        { line = Nothing,
+          inner = [],
+          use = Frame {macro = toGlobal descOfEntity, at}
+        }
+    unknown reported name reason = UnknownType MkUnknownType {reported, name, reason}
+    notDeclared n = unknown (AtName at) n NotDeclared
+    generated = Map.singleton (LexicalFastString (fsLit "Gen")) noSrcSpan
+    refines n d want = Test ("expand: generated type: " ++ n) . pure $
+      case generatedType (mkModuleName "Test") generated d of
+        UnknownType p -> case (p.reason, want) of
+          (GeneratedByMacro _, True) -> Passed
+          (GeneratedByMacro _, False) -> FailedWith "refined"
+          (_, True) -> FailedWith "not refined"
+          (_, False) -> Passed
+        _ -> FailedWith "not an UnknownType"

@@ -1,0 +1,15 @@
+ArgumentRootCode.hs:14:21: error:
+    [Macrame] The name 'sum' from a clause lands inside the scope of a local variable of the same name, bound at ArgumentRootCode.hs:14:5
+        sum  (ArgumentRootCode.hs:8:35)
+      in the expansion of ArgumentRootCode.sumOf, used at ArgumentRootCode.hs:14:21
+
+==================== Macrame: expansion of ArgumentRootCode ====================
+
+module ArgumentRootCode where
+import Macrame
+sumOf :: Macro (Expr -> Expr)
+sumOf = Macro
+lam :: Macro (Var -> Expr -> Expr)
+lam = Macro
+g :: ([Int] -> Int) -> Int
+g = (\ sum -> (case () of () -> sum [1, 2]))

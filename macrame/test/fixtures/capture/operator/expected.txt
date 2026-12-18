@@ -1,0 +1,15 @@
+Operator.hs:13:11: error:
+    [Macrame] The name '|+|' from a clause lands inside the scope of a local variable of the same name, bound at Operator.hs:13:3
+        |+|  (Operator.hs:10:20)
+      in the expansion of Operator.plus, used at Operator.hs:13:11
+
+==================== Macrame: expansion of Operator ====================
+
+module Operator where
+import Macrame
+(|+|) :: Int -> Int -> Int
+a |+| b = a + b
+plus :: Macro (Expr -> Expr -> Expr)
+plus = Macro
+f :: (Int -> Int -> Int) -> Int
+f (|+|) = (1 |+| 2)

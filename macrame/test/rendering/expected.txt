@@ -473,6 +473,7 @@ Empty.hs:127:1: error:
 
 Empty.hs:128:1: error:
     [Macrame] The name 'x' from a clause lands inside the scope of a local variable of the same name, bound at A.hs:5:9
+        x  (Lib.hs:6:18)
       in the expansion of Lib.swap, used at Empty.hs:128:1
 
 Empty.hs:129:1: error:
@@ -530,7 +531,7 @@ Empty.hs:139:1: warning: [-Wunused-local-binds]
     [Macrame] The local binder 'y' is not used in the body of 'swap'
 
 Empty.hs:140:1: warning:
-    [Macrame] 'x' refers to A.x, but a use at A.hs:7:3 generates a top-level 'x' in module 'App'
+    [Macrame] 'x', written in a body in module 'Desc', refers to A.x, but the use at A.hs:7:3 generates a top-level 'x' in module 'App'
         (turn off with -fplugin-opt=Macrame:no-warn-generated-name-mismatch)
 
 Empty.hs:141:1: warning:
@@ -607,98 +608,109 @@ Empty.hs:158:1: error:
         A name written before a Template Haskell splice cannot see 'User', which is declared after it.
 
 Empty.hs:159:1: error:
-    [Macrame] The type name 'User' is ambiguous: it could be A.User or B.User
+    [Macrame] 'Gen' is not a type in scope: the use at App.hs:30:1 generates it
+        'descOf' cannot describe a generated type; use the description given to that use instead
 
 Empty.hs:160:1: error:
-    [Macrame] 'User' refers to Lib.User, declared in another module; 'descOf' can only describe a data type declared in this module
+    [Macrame] The type name 'User' is ambiguous: it could be A.User or B.User
 
 Empty.hs:161:1: error:
+    [Macrame] 'User' refers to Lib.User, declared in another module; 'descOf' can only describe a data type declared in this module
+
+Empty.hs:162:1: error:
     [Macrame] 'descOf' cannot describe 'T': it has type parameters
       Shapes.hs:5:1: the declaration of 'T'
 
-Empty.hs:162:1: error:
+Empty.hs:163:1: error:
     [Macrame] 'descOf' cannot describe 'T': it has a datatype context
       Shapes.hs:5:1: the declaration of 'T'
 
-Empty.hs:163:1: error:
+Empty.hs:164:1: error:
     [Macrame] 'descOf' cannot describe 'T': it is declared in GADT syntax
       Shapes.hs:5:1: the declaration of 'T'
 
-Empty.hs:164:1: error:
+Empty.hs:165:1: error:
     [Macrame] 'descOf' cannot describe 'T': the constructor 'Ex' has existential variables
       Shapes.hs:5:1: the declaration of 'T'
 
-Empty.hs:165:1: error:
+Empty.hs:166:1: error:
     [Macrame] 'descOf' cannot describe 'T': the constructor 'Cx' has a context
       Shapes.hs:5:1: the declaration of 'T'
 
-Empty.hs:166:1: error:
+Empty.hs:167:1: error:
     [Macrame] 'descOf' cannot describe 'T': the constructor ':+' is an operator
       Shapes.hs:5:1: the declaration of 'T'
 
-Empty.hs:167:1: error:
+Empty.hs:168:1: error:
     [Macrame] 'descOf' cannot describe 'T': it is a type synonym
       Shapes.hs:5:1: the declaration of 'T'
 
-Empty.hs:168:1: error:
+Empty.hs:169:1: error:
     [Macrame] 'descOf' cannot describe 'T': it is a class
       Shapes.hs:5:1: the declaration of 'T'
 
-Empty.hs:169:1: error:
+Empty.hs:170:1: error:
     [Macrame] 'descOf' cannot describe 'T': it is a type family
       Shapes.hs:5:1: the declaration of 'T'
 
-Empty.hs:170:1: error:
+Empty.hs:171:1: error:
     [Macrame] 'descOf' cannot describe 'T': it is a data family
       Shapes.hs:5:1: the declaration of 'T'
 
-Empty.hs:171:1: error:
+Empty.hs:172:1: error:
     [Macrame] 'descOf' cannot describe 'T': it is a type data declaration
       Shapes.hs:5:1: the declaration of 'T'
 
-Empty.hs:172:1: error:
+Empty.hs:173:1: error:
     [Macrame] 'descOf' cannot describe 'T': it is not a data or newtype declaration
       Shapes.hs:5:1: the declaration of 'T'
 
-Empty.hs:173:1: error:
-    [Macrame] 'User' is not a type in scope; 'descOf' needs the name of a data type declared in this module
-        expand descOf T  (Lib.hs:6:32)
-      in the expansion of Macrame.descOf, used at Lib.hs:6:32
-      in the expansion of Lib.wrap, used at Empty.hs:173:1
-
 Empty.hs:174:1: error:
-    [Macrame] 'Late' is not a type in scope here
-        A name written before a Template Haskell splice cannot see 'Late', which is declared after it.
+    [Macrame] 'User' is not a type in scope; 'descOf' needs the name of a data type declared in this module
         expand descOf T  (Lib.hs:6:32)
       in the expansion of Macrame.descOf, used at Lib.hs:6:32
       in the expansion of Lib.wrap, used at Empty.hs:174:1
 
 Empty.hs:175:1: error:
-    [Macrame] The type name 'User' is ambiguous: it could be A.User or B.User
+    [Macrame] 'Late' is not a type in scope here
+        A name written before a Template Haskell splice cannot see 'Late', which is declared after it.
         expand descOf T  (Lib.hs:6:32)
       in the expansion of Macrame.descOf, used at Lib.hs:6:32
       in the expansion of Lib.wrap, used at Empty.hs:175:1
 
 Empty.hs:176:1: error:
-    [Macrame] 'User' refers to Lib.User, declared in another module; 'descOf' can only describe a data type declared in this module
+    [Macrame] 'Colour' is not a type in scope: the use at App.hs:12:1 generates it
+        'descOf' cannot describe a generated type; use the description given to that use instead
         expand descOf T  (Lib.hs:6:32)
       in the expansion of Macrame.descOf, used at Lib.hs:6:32
       in the expansion of Lib.wrap, used at Empty.hs:176:1
 
 Empty.hs:177:1: error:
-    [Macrame] 'User' is written in module Lib, so it cannot name a type of this module; 'descOf' can only describe a data type declared in this module
+    [Macrame] The type name 'User' is ambiguous: it could be A.User or B.User
         expand descOf T  (Lib.hs:6:32)
       in the expansion of Macrame.descOf, used at Lib.hs:6:32
       in the expansion of Lib.wrap, used at Empty.hs:177:1
 
 Empty.hs:178:1: error:
-    [Macrame] 'descOf' cannot describe 'Param': it has type parameters
-      App.hs:27:1: the declaration of 'Param'
+    [Macrame] 'User' refers to Lib.User, declared in another module; 'descOf' can only describe a data type declared in this module
         expand descOf T  (Lib.hs:6:32)
       in the expansion of Macrame.descOf, used at Lib.hs:6:32
       in the expansion of Lib.wrap, used at Empty.hs:178:1
 
 Empty.hs:179:1: error:
+    [Macrame] 'User' is written in module Lib, so it cannot name a type of this module; 'descOf' can only describe a data type declared in this module
+        expand descOf T  (Lib.hs:6:32)
+      in the expansion of Macrame.descOf, used at Lib.hs:6:32
+      in the expansion of Lib.wrap, used at Empty.hs:179:1
+
+Empty.hs:180:1: error:
+    [Macrame] 'descOf' cannot describe 'Param': it has type parameters
+      App.hs:27:1: the declaration of 'Param'
+        expand descOf T  (Lib.hs:6:32)
+      in the expansion of Macrame.descOf, used at Lib.hs:6:32
+      in the expansion of Lib.wrap, used at Empty.hs:180:1
+
+Empty.hs:181:1: error:
     [Macrame] Wrong sort in the second argument of 'mkName'
         expected: Var
         found:    'o', a local binder of the body

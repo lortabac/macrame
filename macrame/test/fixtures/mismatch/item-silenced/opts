@@ -1,0 +1,1 @@
+-fplugin-opt=Macrame:no-warn-generated-name-mismatch -Werror

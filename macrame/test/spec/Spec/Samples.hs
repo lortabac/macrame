@@ -514,7 +514,12 @@ builders =
     \h ->
       MacroNameCaptured
         MkMacroNameCaptured
-          { expansion = plain h,
+          { expansion =
+              Expansion
+                { line = Just ClauseLine {text = "x", at = loc "Lib.hs" 6 18},
+                  inner = [],
+                  use = Frame {macro = glob "Lib" "swap", at = h}
+                },
             name = var "x",
             binder = loc "A.hs" 5 9
           },
@@ -590,7 +595,8 @@ builders =
             name = var "x",
             resolvedTo = glob "A" "x",
             generatedAt = loc "A.hs" 7 3,
-            inModule = mkModuleName "App"
+            inModule = mkModuleName "App",
+            writtenIn = mkModuleName "Desc"
           },
     \h ->
       MetadataOperatorInScope
@@ -679,6 +685,13 @@ builders =
             reason = DeclaredAfterSplice
           },
     \h ->
+      UnknownType
+        MkUnknownType
+          { reported = AtName h,
+            name = tc "Gen",
+            reason = GeneratedByMacro (loc "App.hs" 30 1)
+          },
+    \h ->
       AmbiguousType
         MkAmbiguousType
           { reported = AtName h,
@@ -722,6 +735,13 @@ builders =
                { reported = throughWrap h,
                  name = tc "Late",
                  reason = DeclaredAfterSplice
+               },
+         \h ->
+           UnknownType
+             MkUnknownType
+               { reported = throughWrap h,
+                 name = tc "Colour",
+                 reason = GeneratedByMacro (loc "App.hs" 12 1)
                },
          \h ->
            AmbiguousType

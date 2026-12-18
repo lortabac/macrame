@@ -1,0 +1,3 @@
+GeneratedTypeInClause.hs:33:44: error:
+    [Macrame] 'Gen' is not a type in scope: the use at GeneratedTypeInClause.hs:30:1 generates it
+        'descOf' cannot describe a generated type; use the description given to that use instead

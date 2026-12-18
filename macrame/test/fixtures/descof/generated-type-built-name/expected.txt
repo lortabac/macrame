@@ -1,0 +1,23 @@
+App.hs:7:10: error:
+    [Macrame] 'Colour' is not a type in scope: the use at App.hs:9:1 generates it
+        'descOf' cannot describe a generated type; use the description given to that use instead
+        expand descOf T  (Lib.hs:28:37)
+      in the expansion of Macrame.descOf, used at Lib.hs:28:37
+      in the expansion of Lib.byName, used at App.hs:7:10
+
+==================== Macrame: expansion of Lib ====================
+
+module Lib where
+import Macrame
+outline :: Macro (DataDesc -> Expr)
+outline = Macro
+constrs :: Macro ([Constr] -> Expr)
+constrs = Macro
+count :: Macro ([Ty] -> Expr)
+count = Macro
+countFields :: Macro ([Field] -> Expr)
+countFields = Macro
+byName :: Macro (Var -> Expr)
+byName = Macro
+colours :: Macro Decls
+colours = Macro

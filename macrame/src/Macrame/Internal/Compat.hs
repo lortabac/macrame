@@ -58,6 +58,7 @@ module Macrame.Internal.Compat
 
     -- * Names
     childrenNamed,
+    localVar,
 
     -- * Home units
     lookupHomeModule,
@@ -176,9 +177,10 @@ import GHC.Types.SrcLoc
 import GHC.Unit.Module (moduleNameString)
 #endif
 import GHC.Fingerprint (Fingerprint)
-import GHC.Hs (IEWrappedName (..))
-import GHC.Parser.Annotation (LocatedN)
+import GHC.Hs (GhcRn, HsExpr (HsVar), IEWrappedName (..))
+import GHC.Parser.Annotation (LocatedN, getLocA)
 import GHC.Types.Basic (Origin (..))
+import GHC.Types.Name (Name, isInternalName)
 import GHC.Types.Name.Reader (RdrName (..))
 import GHC.Unit.Finder (findExactModule)
 import GHC.Unit.Finder.Types (InstalledFindResult (..))
@@ -187,6 +189,9 @@ import GHC.Unit.Module.Location (ModLocation)
 import GHC.Unit.Module.ModIface (ModIface, mi_iface_hash, mi_src_hash)
 import GHC.Unit.Types (moduleUnit, toUnitId)
 #if MIN_VERSION_ghc(9,14,0)
+import GHC.Types.Name.Reader (WithUserRdr (..))
+-- Before 9.14, the block above imports SrcSpan (..).
+import GHC.Types.SrcLoc (SrcSpan)
 import GHC.Driver.Env (hsc_mod_graph)
 import GHC.Unit.Home.Graph qualified as Graph
 import GHC.Unit.Module.Graph
@@ -837,4 +842,17 @@ childrenNamed parent o =
         lookupDataConFirst = False,
         prioritiseParent = True
       }
+#endif
+
+-- | An occurrence of a local variable, after renaming: where it is and
+-- the binder's name. GHC gives local binders internal names.
+localVar :: HsExpr GhcRn -> Maybe (SrcSpan, Name)
+#if MIN_VERSION_ghc(9,14,0)
+localVar e = case e of
+  HsVar _ v@(L _ (WithUserRdr _ n)) | isInternalName n -> Just (getLocA v, n)
+  _ -> Nothing
+#else
+localVar e = case e of
+  HsVar _ v@(L _ n) | isInternalName n -> Just (getLocA v, n)
+  _ -> Nothing
 #endif

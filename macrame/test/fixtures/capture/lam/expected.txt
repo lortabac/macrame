@@ -1,0 +1,15 @@
+Lam.hs:13:5: error:
+    [Macrame] The name 'sum' from a clause lands inside the scope of a local variable of the same name, bound at Lam.hs:13:5
+        sum  (Lam.hs:7:18)
+      in the expansion of Lam.lam, used at Lam.hs:13:5
+
+==================== Macrame: expansion of Lam ====================
+
+module Lam where
+import Macrame
+sumOf :: Macro (Expr -> Expr)
+sumOf = Macro
+lam :: Macro (Var -> Expr -> Expr)
+lam = Macro
+g :: ([Int] -> Int) -> Int
+g = (\ sum -> (sum [1, 2]))

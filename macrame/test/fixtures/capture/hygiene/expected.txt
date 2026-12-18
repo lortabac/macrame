@@ -1,0 +1,10 @@
+==================== Macrame: expansion of Hygiene ====================
+
+module Hygiene where
+import Macrame
+sumOf :: Macro (Expr -> Expr)
+sumOf = Macro
+withSum :: Macro (Expr -> Expr)
+withSum = Macro
+h :: (Int, Int)
+h = (let _sum%1 = 0 :: Int in (_sum%1, (sum [1, 2])))

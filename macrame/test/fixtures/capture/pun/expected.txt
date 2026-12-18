@@ -1,0 +1,22 @@
+Pun.hs:16:7: error:
+    [Macrame] The name 'x' from a clause lands inside the scope of a local variable of the same name, bound at Pun.hs:16:3
+        Other.x  (Pun.hs:13:22)
+      in the expansion of Pun.mkR, used at Pun.hs:16:7
+
+==================== Macrame: expansion of Other ====================
+
+module Other (
+        R(..)
+    ) where
+data R = R {x :: Int}
+==================== Macrame: expansion of Pun ====================
+
+module Pun where
+import Macrame
+import Other qualified
+x :: Int
+x = 1
+mkR :: Macro Expr
+mkR = Macro
+f :: Int -> Other.R
+f x = (Other.R {Other.x})

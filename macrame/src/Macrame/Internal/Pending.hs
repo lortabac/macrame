@@ -7,7 +7,6 @@ module Macrame.Internal.Pending
     Key (..),
     Pending (..),
     Lookup (..),
-    ClauseRef (..),
     remember,
     recall,
     forget,
@@ -23,9 +22,11 @@ import GHC.Types.Name.Reader (RdrName)
 import GHC.Types.SourceFile (HscSource)
 import GHC.Types.SrcLoc (RealSrcSpan)
 import GHC.Unit.Module (Module)
+import Macrame.Internal.Capture (Recorded)
 import Macrame.Internal.Resolve (Groups, Resolved, Segment)
 import Macrame.Internal.Scope (Entity)
 import Macrame.Internal.Table (Stored, StoredResolution, WrittenSpace)
+import Macrame.Internal.Term (ClauseRef)
 import System.IO.Unsafe (unsafePerformIO)
 
 {- Note [State between hooks]
@@ -81,7 +82,10 @@ data Pending = Pending
     ownGroup :: Set Segment,
     -- | The references found so far, by clause, spelling and name
     -- space.
-    references :: Map ClauseRef (Map (String, WrittenSpace) StoredResolution)
+    references :: Map ClauseRef (Map (String, WrittenSpace) StoredResolution),
+    -- | Names of this module's clauses to check for capture. See
+    -- Note [Captured names] in "Macrame.Internal.Capture".
+    ownLandings :: [Recorded]
   }
 
 -- | A name of a body, to look up after renaming.
@@ -92,10 +96,6 @@ data Lookup = Lookup
     segment :: Segment,
     clause :: ClauseRef
   }
-
--- | A clause of the module's table: its macro, and its place from 0.
-data ClauseRef = ClauseRef {macro :: String, index :: Int}
-  deriving (Eq, Ord)
 
 store :: IORef (Map Key Pending)
 store = unsafePerformIO (newIORef Map.empty)

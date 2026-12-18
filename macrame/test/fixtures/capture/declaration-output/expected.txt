@@ -1,0 +1,13 @@
+DeclarationOutput.hs:14:1: error:
+    [Macrame] The name 'sum' from a clause lands inside the scope of a local variable of the same name, bound at DeclarationOutput.hs:14:1
+        sum  (DeclarationOutput.hs:11:11)
+      in the expansion of DeclarationOutput.mkF, used at DeclarationOutput.hs:14:1
+
+==================== Macrame: expansion of DeclarationOutput ====================
+
+module DeclarationOutput where
+import Macrame
+mkF :: Macro (Var -> Decls)
+mkF = Macro
+f :: [Int] -> Int
+f sum = sum sum

@@ -1,0 +1,10 @@
+==================== Macrame: expansion of DroppedArgument ====================
+
+module DroppedArgument where
+import Macrame
+sumOf :: Macro (Expr -> Expr)
+sumOf = Macro
+first :: Macro (Expr -> Expr -> Expr)
+first = Macro
+f :: Int -> Int
+f sum = sum

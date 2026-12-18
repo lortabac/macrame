@@ -1,0 +1,6 @@
+GeneratedTypeFailingUse.hs:32:1: error:
+    [Macrame] No clause of 'gen' matches its arguments
+      in the expansion of GeneratedTypeFailingUse.gen, used at GeneratedTypeFailingUse.hs:32:1
+
+GeneratedTypeFailingUse.hs:35:38: error:
+    [Macrame] 'Gen' is not a type in scope; 'descOf' needs the name of a data type declared in this module
