@@ -1,0 +1,2 @@
+GeneratedTypeWithOtherUse.hs:31:41: error:
+    [Macrame] 'Missing' is not a type in scope; 'descOf' needs the name of a data type declared in this module

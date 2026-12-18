@@ -1,0 +1,26 @@
+App.hs:18:7: error:
+    [Macrame] The name 'a' from a clause lands inside the scope of a local variable of the same name, bound at App.hs:18:3
+        a  (App.hs:15:19)
+      in the expansion of Lib.addBoth, used at App.hs:18:7
+
+==================== Macrame: expansion of Lib ====================
+
+module Lib (
+        Pair(..), addBoth
+    ) where
+import Macrame
+data Pair = Pair Expr Expr
+addBoth :: Macro (Pair -> Expr)
+addBoth = Macro
+==================== Macrame: expansion of App ====================
+
+module App where
+import Lib ( Pair(..), addBoth )
+import Macrame
+a, b :: Int
+a = 1
+b = 2
+pair :: Macro Pair
+pair = Macro
+g :: Int -> Int
+g a = (a + b)

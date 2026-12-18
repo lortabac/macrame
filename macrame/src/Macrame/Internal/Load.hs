@@ -103,7 +103,7 @@ import Macrame.Internal.Pattern
   )
 import Macrame.Internal.Pattern qualified as Pattern
 import Macrame.Internal.Reader (Got (..), readBodyDecls, readBodyExpr, readBodyType)
-import Macrame.Internal.References (referencesOf)
+import Macrame.Internal.References (BodyNames (..), referencesOf)
 import Macrame.Internal.Report (message)
 import Macrame.Internal.Scope (Entity (..), Resolution (..), asValue, toGlobal)
 import Macrame.Internal.Signature
@@ -511,7 +511,7 @@ readMacro cx ref ms n extensions sm sort =
               names = ns,
               body = b.term,
               source = Just p.stored.text,
-              references = referencesOf p.stored.references
+              references = LookedUpIn (referencesOf p.stored.references)
             }
       _ -> Nothing
     missingTable d = case d of

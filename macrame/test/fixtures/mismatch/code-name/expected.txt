@@ -1,0 +1,24 @@
+App.hs:12:5: warning:
+    [Macrame] 'helper', written in a body in module 'Lib', refers to Lib.helper, but the use at App.hs:9:1 generates a top-level 'helper' in module 'App'
+        (turn off with -fplugin-opt=Macrame:no-warn-generated-name-mismatch)
+
+==================== Macrame: expansion of Lib ====================
+
+module Lib (
+        codeHelper, defHelper
+    ) where
+import Macrame
+helper :: Int -> Int
+helper = (+ 1)
+codeHelper :: Macro Expr
+codeHelper = Macro
+defHelper :: Macro Decls
+defHelper = Macro
+==================== Macrame: expansion of App ====================
+
+module App where
+import Lib ( codeHelper, defHelper )
+helper :: Int -> Int
+helper _x%1 = _x%1
+v :: Int
+v = (case () of () -> helper 1)

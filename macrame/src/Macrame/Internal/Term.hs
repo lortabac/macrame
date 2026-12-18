@@ -12,6 +12,8 @@ module Macrame.Internal.Term
     IdentSource (..),
     Meaning (..),
     NameAnswers (..),
+    Written (..),
+    ClauseRef (..),
     Landing (..),
     identifierWith,
     withMeaning,
@@ -300,6 +302,9 @@ data IdentSource
 data Meaning
   = NotLookedUp
   | LookedUp NameAnswers
+  | -- | Written in a clause of this module: GHC resolves it. See
+    -- Note [Captured names] in "Macrame.Internal.Capture".
+    WrittenHere Written
   | -- | Not a meaning but a result: the name landed, and this is the
     -- name to write.
     Decided RdrName
@@ -316,8 +321,26 @@ data NameAnswers = NameAnswers
     clauseText :: Maybe String
   }
 
+-- | Where a name of this module's clauses was written: the clause, the
+-- name's place in it and the clause's text, to quote it.
+data Written = Written
+  { clause :: ClauseRef,
+    at :: SrcSpan,
+    clauseText :: Maybe String
+  }
+
+-- | A clause of a module's macro table: its macro, and its place from 0.
+data ClauseRef = ClauseRef {macroName :: String, index :: Int}
+  deriving (Eq, Ord, Show)
+
 -- | Where a name lands in generated code.
-data Landing = ValueLanding | TypeLanding | BinderLanding
+data Landing
+  = ValueLanding
+  | TypeLanding
+  | BinderLanding
+  | -- | A method binder of an instance: resolved as a value among the
+    -- class's members, never a reference.
+    MemberLanding
   deriving (Eq, Show)
 
 -- | A literal, kept as written.

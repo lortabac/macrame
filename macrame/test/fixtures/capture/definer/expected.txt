@@ -1,0 +1,22 @@
+Definer.hs:9:9: error:
+    [Macrame] The name 'sum' from a clause lands inside the scope of a local variable of the same name, bound at Definer.hs:9:3
+        sum  (Definer.hs:6:18)
+      in the expansion of Definer.sumOf, used at Definer.hs:9:9
+
+Definer.hs:13:5: error:
+    [Macrame] The name 'sum' from a clause lands inside the scope of a local variable of the same name, bound at Definer.hs:15:5
+        sum  (Definer.hs:6:18)
+      in the expansion of Definer.sumOf, used at Definer.hs:13:5
+
+==================== Macrame: expansion of Definer ====================
+
+module Definer where
+import Macrame
+sumOf :: Macro (Expr -> Expr)
+sumOf = Macro
+f :: Int -> Int
+f sum = (sum [1, 2])
+g :: Int
+g = (sum [1, 2])
+  where
+      sum = const (0 :: Int)

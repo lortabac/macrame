@@ -15,8 +15,8 @@ module Macrame.Internal.References
 
     -- * Tables
     References,
-    noReferences,
     referencesOf,
+    BodyNames (..),
 
     -- * Names a use defines
     Resolving (..),
@@ -28,6 +28,9 @@ module Macrame.Internal.References
     ResolveEnv (..),
     ResolvedBody (..),
     AmbiguousHit (..),
+    OwnLanding (..),
+    ResolvedName (..),
+    ReferenceKind (..),
     resolveBody,
 
     -- * Code helpers
@@ -39,6 +42,9 @@ module Macrame.Internal.References
     landingChoice,
     Landed (..),
     LandedAs (..),
+    capturable,
+    referenceOf,
+    resolvedIn,
 
     -- * Markers
     marker,
@@ -118,9 +124,10 @@ import Macrame.Internal.Table
     writtenName,
   )
 import Macrame.Internal.Term
-  ( Code,
+  ( ClauseRef,
+    Code,
     Hole (..),
-    IdentSource,
+    IdentSource (..),
     Identifier (..),
     Landing (..),
     Loop (..),
@@ -132,6 +139,7 @@ import Macrame.Internal.Term
     Syntax (..),
     Term (..),
     Use (..),
+    Written (..),
     noSyntaxInside,
     placeholderIndex,
     resolveCode,
@@ -177,7 +185,9 @@ Left as written: a name not found, any name of the module's own
 clauses (uses in the defining module see the same scope), and an
 unqualified name that the outermost use itself defines at top level
 (a declaration use is expanded twice to know them: see
-Note [Expansion] in "Macrame.Internal.Expand").
+Note [Expansion] in "Macrame.Internal.Expand"). The names of the
+module's own clauses that land as values are recorded, to check them
+for capture: see Note [Captured names] in "Macrame.Internal.Capture".
 
 An ambiguous name becomes a marker. When the outermost use is done, a
 marker still in the result is reported as AmbiguousName. A marker
@@ -493,10 +503,6 @@ newtype Indexed m c = Indexed (Int -> m (c, Int))
 -- spelling and name space.
 type References = Map (String, WrittenSpace) Resolution
 
--- | No references: names stay as written.
-noReferences :: References
-noReferences = Map.empty
-
 -- | The references a table stored for a clause.
 referencesOf :: [StoredReference] -> References
 referencesOf rs =
@@ -505,6 +511,14 @@ referencesOf rs =
     resolution m = case m of
       Refers e -> Found (entityOf e)
       AmbiguousAmong a (b :| bs) -> Ambiguous (entityOf a) (entityOf b :| map entityOf bs)
+
+-- | What the names of a clause's body were where it was written.
+data BodyNames
+  = -- | A clause of another module: what its names resolved to there.
+    LookedUpIn References
+  | -- | A clause of this module: names left as written, and checked for
+    -- capture after renaming.
+    OwnClause ClauseRef
 
 -- | The entity of a stored one, in its name space.
 entityOf :: StoredEntity -> Entity
@@ -578,18 +592,60 @@ data AmbiguousHit = AmbiguousHit
 -- | What resolving a body needs.
 data ResolveEnv = ResolveEnv
   { exclusions :: Exclusions,
-    references :: References,
+    names :: BodyNames,
     resolving :: Resolving,
     -- | The clause's text, to quote a name.
-    clauseText :: Maybe String
+    clauseText :: Maybe String,
+    -- | The module of the clause.
+    writtenIn :: Module,
+    -- | Where the body's code goes: its root's location.
+    landsAt :: SrcSpan
   }
 
--- | A body resolved: the body, its ambiguous names, and the number of
--- the next marker.
+-- | A body resolved, and what its code holds.
 data ResolvedBody = ResolvedBody
   { term :: Term,
     hits :: [AmbiguousHit],
+    -- | Names of this module's clause that are values in its code.
+    ownLandings :: [OwnLanding],
+    -- | Names of its code that were found.
+    resolvedNames :: [ResolvedName],
     nextMarker :: Int
+  }
+
+-- | A name of a clause of this module that lands as a value reference:
+-- where it was written, and the location its code carries.
+data OwnLanding = OwnLanding
+  { name :: RdrName,
+    written :: Written,
+    landedIn :: RealSrcSpan
+  }
+
+-- | A name that landed as a reference to an entity, by kind, and the
+-- module where it was written.
+data ResolvedName = ResolvedName
+  { name :: RdrName,
+    nameClass :: NameClass,
+    entity :: Entity,
+    writtenIn :: Module,
+    kind :: ReferenceKind
+  }
+  deriving (Eq, Ord)
+
+-- | How a reference is looked up where it lands.
+data ReferenceKind
+  = -- | As any name of its kind.
+    NameReference
+  | -- | As the label of a record update: only among fields.
+    UpdateLabel
+  deriving (Eq, Ord)
+
+-- | What resolving a body collects as it goes.
+data Collected = Collected
+  { ambiguousHits :: [AmbiguousHit],
+    ownNames :: [OwnLanding],
+    foundNames :: [ResolvedName],
+    markerCount :: Int
   }
 
 -- | What a body's names were where it was written: names in code are
@@ -597,12 +653,20 @@ data ResolvedBody = ResolvedBody
 -- the one given. See Note [Names resolved where they are written].
 resolveBody :: ResolveEnv -> Int -> Term -> ResolvedBody
 resolveBody env n0 t0 =
-  let (t, (hs, n)) = runState (term t0) ([], n0)
-   in ResolvedBody {term = t, hits = reverse hs, nextMarker = n}
+  let (t, f) = runState (term t0) (Collected [] [] [] n0)
+   in ResolvedBody
+        { term = t,
+          hits = reverse f.ambiguousHits,
+          ownLandings = reverse f.ownNames,
+          resolvedNames = reverse f.foundNames,
+          nextMarker = f.markerCount
+        }
   where
     ex = env.exclusions
-    refs = env.references
-    term :: Term -> State ([AmbiguousHit], Int) Term
+    refs = case env.names of
+      LookedUpIn r -> r
+      OwnClause _ -> Map.empty
+    term :: Term -> State Collected Term
     term t = do
       ms <- traverse piece t.metadata
       node <- case t.node of
@@ -624,8 +688,13 @@ resolveBody env n0 t0 =
       Generator p xs -> Generator p <$> term xs
       LetBindings _ -> pure q
     -- An identifier gets both answers, if it is a candidate with one.
+    -- One of this module's clauses keeps where it was written.
     answered i = case identSpots i of
       [s]
+        | included ex s,
+          NotLookedUp <- i.meaning,
+          OwnClause ref <- env.names ->
+            withMeaning (WrittenHere (writtenHere ref i.at)) i
         | included ex s,
           NotLookedUp <- i.meaning,
           found (asValue i) || found (asType i) ->
@@ -648,28 +717,74 @@ resolveBody env n0 t0 =
     found r = case r of
       NotInScope -> False
       _ -> True
-    spot :: Spot -> State ([AmbiguousHit], Int) (Maybe RdrName)
+    writtenHere ref at = Written {clause = ref, at, clauseText = env.clauseText}
+    modify f = get >>= put . f
+    spot :: Spot -> State Collected (Maybe RdrName)
     spot s
-      | included ex s = choose s.spaces
-      | otherwise = pure Nothing
+      | not (included ex s) = pure Nothing
+      | OwnClause ref <- env.names = Nothing <$ ownSpot ref
+      | otherwise = choose s.spaces
       where
         r = unLoc s.written
+        -- A value reference of this module's clause: recorded, left
+        -- as written.
+        ownSpot ref = case (s.kind, s.spaces, r, getLocA s.written, env.landsAt) of
+          (k, WrittenValue : _, Unqual _, RealSrcSpan _ _, RealSrcSpan l _)
+            | valueSpot k,
+              not (conLike r),
+              not (definedHere env.resolving r ValueOrField) -> do
+                let o =
+                      OwnLanding
+                        { name = r,
+                          written = writtenHere ref (getLocA s.written),
+                          landedIn = l
+                        }
+                modify (\f -> f {ownNames = o : f.ownNames})
+          _ -> pure ()
+        valueSpot k = case k of
+          PlainSpot -> True
+          PunSpot -> True
+          LabelSpot -> False
+          MemberSpot -> False
+        -- A method binder names the class's member, and a label of a
+        -- construction or pattern names a field of its constructor: a
+        -- top-level name can't change them. A label of an update can
+        -- be any field in scope, so only a field can change it.
+        reference = case (s.kind, s.spaces) of
+          (MemberSpot, _) -> Nothing
+          (LabelSpot, [WrittenField (Just _)]) -> Nothing
+          (LabelSpot, _) -> Just UpdateLabel
+          _ -> Just NameReference
+        -- A reference found: kept to check against generated names.
+        noteFound e = case (r, reference) of
+          (Unqual _, Just kind) -> do
+            let x =
+                  ResolvedName
+                    { name = r,
+                      nameClass = entityClass e,
+                      entity = e,
+                      writtenIn = env.writtenIn,
+                      kind
+                    }
+            modify (\f -> f {foundNames = x : f.foundNames})
+          _ -> pure ()
         choose sps = case sps of
           [] -> pure Nothing
           sp : rest
             | definedHere env.resolving r (spaceClass r sp) -> pure Nothing
             | otherwise -> case look r sp of
-                Found e -> pure (Just (Orig e.home e.occ))
+                Found e -> Just (Orig e.home e.occ) <$ noteFound e
                 Ambiguous a bs -> do
-                  (hits, n) <- get
-                  let h =
+                  f <- get
+                  let n = f.markerCount
+                      h =
                         AmbiguousHit
                           { index = n,
                             name = r,
                             writtenAt = getLocA s.written,
                             among = a :| toList bs
                           }
-                  put (h : hits, n + 1)
+                  put f {ambiguousHits = h : f.ambiguousHits, markerCount = n + 1}
                   pure (Just (marker n (occNameSpace (rdrNameOcc r))))
                 NotInScope -> choose rest
 
@@ -685,8 +800,7 @@ data Choice
 -- | What a landed name is.
 data LandedAs = ResolvedTo Entity | LeftAsWritten | Marked
 
--- | An identifier that landed. Only tests read these now; the check
--- for names captured in the defining module will need them.
+-- | An identifier that landed.
 data Landed = Landed
   { from :: IdentSource,
     writtenIn :: Module,
@@ -702,16 +816,19 @@ landingChoice :: Resolving -> Landing -> Identifier -> Choice
 landingChoice resolving l i = case i.meaning of
   Decided r -> Emit r LeftAsWritten
   NotLookedUp -> asWritten
+  WrittenHere _ -> asWritten
   LookedUp a -> case l of
     BinderLanding -> asWritten
-    ValueLanding
-      | conLike i.name -> pick [(Constructor, a.asValue)]
-      | otherwise -> pick [(ValueOrField, a.asValue)]
+    ValueLanding -> asValue a
+    MemberLanding -> asValue a
     TypeLanding
       | conLike i.name -> pick [(Type, a.asType), (Constructor, a.asValue)]
       | otherwise -> asWritten
   where
     asWritten = Emit i.name LeftAsWritten
+    asValue a
+      | conLike i.name = pick [(Constructor, a.asValue)]
+      | otherwise = pick [(ValueOrField, a.asValue)]
     pick cs = case cs of
       [] -> asWritten
       (c, r) : rest
@@ -720,6 +837,66 @@ landingChoice resolving l i = case i.meaning of
             Found e -> Emit (Orig e.home e.occ) (ResolvedTo e)
             Ambiguous a bs -> Mark (a :| toList bs)
             NotInScope -> pick rest
+
+-- | A name of this module's clauses that lands as a value reference,
+-- at the location given: kept to check it for capture. See
+-- Note [Captured names] in "Macrame.Internal.Capture".
+capturable :: Resolving -> Landing -> SrcSpan -> Identifier -> Maybe OwnLanding
+capturable resolving l at i = case (i.meaning, l, i.from, i.name, at) of
+  (WrittenHere w, ValueLanding, FromClause, Unqual _, RealSrcSpan r _)
+    | RealSrcSpan _ _ <- w.at,
+      not (conLike i.name),
+      not (definedHere resolving i.name ValueOrField) ->
+        Just OwnLanding {name = i.name, written = w, landedIn = r}
+  _ -> Nothing
+
+-- | The reference an identifier that landed makes, if it resolved to
+-- an entity. Binders and names written qualified make none.
+referenceOf :: Landed -> Maybe ResolvedName
+referenceOf x = case (x.outcome, x.landing, x.name) of
+  (_, BinderLanding, _) -> Nothing
+  (_, MemberLanding, _) -> Nothing
+  (ResolvedTo e, _, Unqual _) ->
+    Just
+      ResolvedName
+        { name = x.name,
+          nameClass = entityClass e,
+          entity = e,
+          writtenIn = x.writtenIn,
+          kind = NameReference
+        }
+  _ -> Nothing
+
+-- | The kind of an entity's name. A field is a value.
+entityClass :: Entity -> NameClass
+entityClass e
+  | isDataOcc e.occ = Constructor
+  | isTcOcc e.occ = Type
+  | otherwise = ValueOrField
+
+-- | The entities a term names by their original name: in its code,
+-- holes and decided identifiers. Not in metadata: it is never written.
+resolvedIn :: Term -> Set Entity
+resolvedIn t = inNode t.node
+  where
+    inNode n = case n of
+      Ident i -> case i.meaning of
+        Decided r -> origin r
+        _ -> Set.empty
+      Code c ->
+        Set.unions (withSyntax names c.syntax : map (resolvedIn . (.term)) c.holes)
+      Use u -> Set.unions (map resolvedIn u.arguments)
+      Loop l -> Set.unions (map resolvedIn (loopTerms l))
+      _ -> Set.unions (map resolvedIn (subterms n))
+    names :: (Data a) => a -> Set Entity
+    names x = case cast x of
+      Just (r :: RdrName) -> origin r
+      Nothing
+        | noSyntaxInside x -> Set.empty
+        | otherwise -> Set.unions (gmapQ names x)
+    origin r = case r of
+      Orig m o -> Set.singleton (Entity m o)
+      _ -> Set.empty
 
 -- * Markers
 

@@ -69,6 +69,7 @@ import Macrame.Internal.Bodies
     clauseTable,
     readBodies,
   )
+import Macrame.Internal.Capture (Captures (..), captured)
 import Macrame.Internal.Check (TypeResolution)
 import Macrame.Internal.Clause
   ( Collection (..),
@@ -85,6 +86,8 @@ import Macrame.Internal.Description (Description)
 import Macrame.Internal.Diagnostic
   ( BadPluginOption (..),
     Diagnostic (..),
+    UnknownType (..),
+    UnknownTypeReason (..),
     isError,
   )
 import Macrame.Internal.Expand
@@ -94,7 +97,9 @@ import Macrame.Internal.Expand
     Rewritten (..),
     bindingSpans,
     expandModule,
+    generatedType,
     limitsOf,
+    selectorsOf,
   )
 import Macrame.Internal.Heads (MacroHeads (..), ReadHeads (..), readHeads)
 import Macrame.Internal.Hygiene (TypeArguments, scopingOf, typeArgumentsOf)
@@ -103,8 +108,7 @@ import Macrame.Internal.Lookup (localMacroName)
 import Macrame.Internal.NoCode (Code (..), SourceHash (..), codeOf, exposeKept, keepTable)
 import Macrame.Internal.Options (Options (..), defaultOptions, parseOptions)
 import Macrame.Internal.Pending
-  ( ClauseRef (..),
-    Key (..),
+  ( Key (..),
     Lookup (..),
     Pending (..),
     forget,
@@ -156,7 +160,7 @@ import Macrame.Internal.Tags
     tagContext,
     typeModules,
   )
-import Macrame.Internal.Term (Sorted (..), Term (..), referents)
+import Macrame.Internal.Term (ClauseRef (..), Sorted (..), Term (..), referents)
 import Macrame.Internal.Uses
   ( CheckedUses (..),
     ReadUses (..),
@@ -348,12 +352,17 @@ macros ms opts result = do
                   then resolveAll r.scopes split.splices collection.groups events
                   else []
             )
-      -- Expansion runs only on a module with no error so far. Its own
-      -- errors stop the module too.
+      -- Expansion runs only if there is no error so far, except a plain
+      -- UnknownType: expansion may find that a use generates the type.
+      -- Expansion's own errors stop the module too.
       rewritten
-        | any isError checkDiagnostics = Nothing
+        | any isError (filter (not . deferred) checkDiagnostics) = Nothing
         | otherwise = Just (expandModule expansionEnv uses collection.decls)
-      ds = checkDiagnostics ++ maybe [] (.diagnostics) rewritten
+      ds =
+        map
+          (generatedType (moduleName ms.ms_mod) (maybe Map.empty (.generated) rewritten))
+          checkDiagnostics
+          ++ maybe [] (.diagnostics) rewritten
       expanded = m {hsmodDecls = maybe collection.decls (.decls) rewritten}
       changed = hpm {hpm_module = L l expanded}
       expansionEnv =
@@ -365,7 +374,8 @@ macros ms opts result = do
             descriptions = maybe Map.empty (.descriptions) parts,
             -- Without parts there is no use to expand.
             typeName = maybe noUses (.typeName) parts,
-            typeArguments = typeArgumentsOf ms.ms_hspp_opts
+            typeArguments = typeArgumentsOf ms.ms_hspp_opts,
+            selectors = selectorsOf ms.ms_hspp_opts
           }
       noUses n = pprPanic "Macrame.Internal.Plugin.macros" (ppr n)
       local p = clauseTable ms.ms_mod source p.bodies.macros
@@ -397,7 +407,8 @@ macros ms opts result = do
                   all (lk.segment <) left.written
                 ],
               ownGroup = Set.empty,
-              references = Map.empty
+              references = Map.empty,
+              ownLandings = maybe [] (.recorded) rewritten
             }
       when opts.dumpExpansions $
         liftIO (dumpExpansion (hsc_logger env) (moduleName ms.ms_mod) expanded)
@@ -418,6 +429,12 @@ macros ms opts result = do
     -- Type modules of this package. Those of other packages don't
     -- change during a build.
     homeTypes hsc = Set.filter (isHomeModule hsc) . typeModules
+
+-- | Whether a check error lets expansion run: a plain UnknownType.
+deferred :: Diagnostic -> Bool
+deferred d = case d of
+  UnknownType p | NotDeclared <- p.reason -> True
+  _ -> False
 
 -- | The names of the module's bodies to look up after renaming, once
 -- per clause, spelling and name space. See Note [Looking names up] in
@@ -553,9 +570,10 @@ moduleStart ms result = case getLoc result.parsedResultModule.hpm_module of
     start f = mkSrcSpan (mkSrcLoc f 1 1) (mkSrcLoc f 1 1)
 
 -- | Compare the names of this group's segment with GHC, see
--- Note [Checking with GHC] in "Macrame.Internal.Resolve", and look the
+-- Note [Checking with GHC] in "Macrame.Internal.Resolve", look the
 -- names of the bodies up, see Note [Looking names up] in
--- "Macrame.Internal.Rename".
+-- "Macrame.Internal.Rename", and check names of this module's clauses
+-- for capture, see Note [Captured names] in "Macrame.Internal.Capture".
 renamed ::
   [CommandLineOption] -> TcGblEnv -> HsGroup GhcRn -> TcM (TcGblEnv, HsGroup GhcRn)
 renamed opts env group = do
@@ -575,9 +593,12 @@ renamed opts env group = do
               (k, groups) = nextGroup found p.groups
               (now, later) = partition (\r -> r.segment == k) p.resolved
               (p', gres) = lookUpGroup env.tcg_rdr_env k p {resolved = later, groups}
+              checked
+                | null p'.ownLandings = Captures {errors = [], kept = []}
+                | otherwise = captured p'.references p'.ownLandings group
           markUsed env gres
-          liftIO (remember key p')
-          check opts env now
+          liftIO (remember key p' {ownLandings = checked.kept})
+          check opts env now checked.errors
   pure (env, group)
 
 -- | Keep this module's names alive, on the first call, and drop them
@@ -628,7 +649,7 @@ typechecked opts ms env = do
   case pending of
     Nothing -> pure env
     Just p -> do
-      check opts env p.resolved
+      check opts env p.resolved []
       updTcRef env.tcg_dependent_files (p.dependencies ++)
       -- GHC drops the annotation without code. If it ever keeps it,
       -- the annotation wins.
@@ -639,13 +660,14 @@ typechecked opts ms env = do
           liftIO (keepTable env.tcg_mod (SourceHash ms.ms_hs_hash) p.table)
           exposeKept env'
 
--- | Compare names with GHC's environment and report the differences.
-check :: [CommandLineOption] -> TcGblEnv -> [Resolved] -> TcM ()
-check opts env rs = do
+-- | Compare names with GHC's environment and report the differences,
+-- with the other errors given.
+check :: [CommandLineOption] -> TcGblEnv -> [Resolved] -> [Diagnostic] -> TcM ()
+check opts env rs others = do
   dflags <- getDynFlags
   addToRenamed
     (initDiagOpts dflags)
     -- Bad options were reported when parsing, and then nothing is
     -- pending: this never falls back.
     (fromRight defaultOptions (parseOptions opts))
-    (mapMaybe (compareWith (moduleName env.tcg_mod) env.tcg_rdr_env) rs)
+    (mapMaybe (compareWith (moduleName env.tcg_mod) env.tcg_rdr_env) rs ++ others)

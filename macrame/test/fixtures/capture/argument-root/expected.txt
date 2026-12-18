@@ -1,0 +1,18 @@
+ArgumentRoot.hs:17:7: error:
+    [Macrame] The name 'a' from a clause lands inside the scope of a local variable of the same name, bound at ArgumentRoot.hs:17:3
+        a  (ArgumentRoot.hs:14:15)
+      in the expansion of ArgumentRoot.sumOf, used at ArgumentRoot.hs:17:7
+
+==================== Macrame: expansion of ArgumentRoot ====================
+
+module ArgumentRoot where
+import Macrame
+sumOf :: Macro (Expr -> Expr)
+sumOf = Macro
+a, b :: Int
+a = 1
+b = 2
+pair :: Macro Expr
+pair = Macro
+g :: Int -> Int
+g a = (sum [a, b])

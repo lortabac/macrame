@@ -1,1 +1,1 @@
--Werror
+-Werror -fplugin-opt=Macrame:no-warn-generated-name-mismatch

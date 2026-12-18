@@ -1,0 +1,14 @@
+==================== Macrame: expansion of Lib ====================
+
+module Lib (
+        sumOf
+    ) where
+import Macrame
+sumOf :: Macro (Expr -> Expr)
+sumOf = Macro
+==================== Macrame: expansion of App ====================
+
+module App where
+import Lib ( sumOf )
+f :: Int -> Int
+f sum = sum + (sum [1, 2])

@@ -24,7 +24,7 @@ import Data.Map.Strict qualified as Map
 import Data.Set (Set)
 import Data.Set qualified as Set
 import GHC.Data.StringBuffer (len, lexemeToString)
-import GHC.Types.Name.Occurrence (OccName)
+import GHC.Types.Name.Occurrence (OccName, occNameString)
 import GHC.Types.Name.Reader (mkRdrUnqual)
 import GHC.Unit.Module (Module)
 import GHC.Unit.Module.ModSummary (ModSummary (..))
@@ -61,7 +61,7 @@ import Macrame.Internal.Reader
     readBodyExpr,
     readBodyType,
   )
-import Macrame.Internal.References (noReferences)
+import Macrame.Internal.References (BodyNames (..))
 import Macrame.Internal.Resolve (segmentOf)
 import Macrame.Internal.Scan (Owned (..))
 import Macrame.Internal.Scope (Entity (..), toGlobal)
@@ -85,7 +85,7 @@ import Macrame.Internal.Tags
     tagAnchor,
     tagLookup,
   )
-import Macrame.Internal.Term (Sorted (..), WrittenAs (..))
+import Macrame.Internal.Term (ClauseRef (..), Sorted (..), WrittenAs (..))
 import Macrame.Internal.Walk (Owner (..))
 
 -- | A macro whose bodies all read and check.
@@ -324,18 +324,21 @@ writing b = case b of
 clauseTable :: Module -> Maybe String -> [MacroBody] -> Table
 clauseTable here source bodies =
   Map.fromList
-    [ (e, Clauses {macro = toGlobal e, clauses = NonEmpty.zipWith clause hs b.bodies})
+    [ (e, Clauses {macro = toGlobal e, clauses = NonEmpty.zipWith (clause n) indexes cs})
     | b <- bodies,
-      let e = Entity here b.heads.macro.definition.name
-          hs = b.heads.heads
+      let n = b.heads.macro.definition.name
+          e = Entity here n
+          cs = NonEmpty.zip b.heads.heads b.bodies
     ]
   where
-    clause h c =
+    indexes = 0 :| [1 ..]
+    clause n i (h, c) =
       Clause
         { patterns = h.patterns,
           names = c.names,
           body = c.body.term,
           source,
-          -- Uses in the defining module leave names as written.
-          references = noReferences
+          -- Names stay as written here. The index is the clause's
+          -- place in the macro, from 0, as in the body lookups.
+          references = OwnClause (ClauseRef (occNameString n) i)
         }

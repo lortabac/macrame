@@ -1,0 +1,10 @@
+==================== Macrame: expansion of DefinedByUse ====================
+
+module DefinedByUse where
+import Macrame
+mkId :: Macro (Var -> Decls)
+mkId = Macro
+id :: Int -> Int
+id _x%1 = _x%1
+g :: Int -> Int
+g id = id

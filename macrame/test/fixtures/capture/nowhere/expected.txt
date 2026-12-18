@@ -1,0 +1,8 @@
+==================== Macrame: expansion of Nowhere ====================
+
+module Nowhere where
+import Macrame
+call :: Macro Expr
+call = Macro
+f :: (Int -> Int) -> Int
+f helper = (helper 1)

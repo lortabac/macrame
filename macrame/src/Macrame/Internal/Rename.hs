@@ -59,7 +59,7 @@ import GHC.Unit.Module
     unitString,
   )
 import Macrame.Internal.Compat (childrenNamed)
-import Macrame.Internal.Pending (ClauseRef (..), Lookup (..), Pending (..))
+import Macrame.Internal.Pending (Lookup (..), Pending (..))
 import Macrame.Internal.Resolve (Segment)
 import Macrame.Internal.Table
   ( EntitySpace (..),
@@ -70,6 +70,7 @@ import Macrame.Internal.Table
     withReferences,
     writtenName,
   )
+import Macrame.Internal.Term (ClauseRef (..))
 
 {- Note [Looking names up]
 
@@ -181,7 +182,7 @@ stored ::
 stored = Map.fromList . map one . Map.toList
   where
     one (c, rs) =
-      ( (c.macro, c.index),
+      ( (c.macroName, c.index),
         [ StoredReference {written = w, writtenSpace = s, resolution = m}
         | ((w, s), m) <- Map.toList rs
         ]

@@ -770,6 +770,8 @@ data UnknownTypeReason
     NotDeclared
   | -- | Declared after a top-level splice that the name stands before.
     DeclaredAfterSplice
+  | -- | Not in the source: the use at this location generates it.
+    GeneratedByMacro SrcSpan
 
 -- | The name after descOf refers to two types.
 data AmbiguousType = MkAmbiguousType
@@ -942,7 +944,9 @@ data GeneratedNameMismatch = MkGeneratedNameMismatch
     -- | The use that generates the name.
     generatedAt :: SrcSpan,
     -- | The module being compiled.
-    inModule :: ModuleName
+    inModule :: ModuleName,
+    -- | The module where the name was written.
+    writtenIn :: ModuleName
   }
 
 data MetadataOperatorInScope = MkMetadataOperatorInScope

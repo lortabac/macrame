@@ -160,6 +160,7 @@ import Macrame.Internal.Sort
   )
 import Macrame.Internal.Stub (sortsModule, stub)
 import Spec.Body (bodyTests)
+import Spec.Capture (captureTests)
 import Spec.Check (checkTests)
 import Spec.Coverage (coverageTests)
 import Spec.Describe (describeTests)
@@ -288,6 +289,7 @@ unitTests tc root buildRoot =
     ++ suspendTests tc
     ++ expandTests tc
     ++ referenceTests tc
+    ++ captureTests
     ++ hygieneTests tc
     ++ describeTests tc
     ++ namesTests tc
