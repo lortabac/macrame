@@ -1,5 +1,3 @@
--- Imports that serve only macros are reported unused for now.
-{-# OPTIONS_GHC -Wno-unused-imports #-}
 {-# LANGUAGE RecordWildCards #-}
 
 -- RecordWildCards: the body's wildcard pattern is compiled here.

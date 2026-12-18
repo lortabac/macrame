@@ -3,7 +3,7 @@
 -- A declaration use whose body has a splice line, a helper defined
 -- after it, a clause that refers to the helper, and a splice after the
 -- last clause.
-module Lib (gen, later) where
+module Lib (later) where
 
 import Macrame (Decls, Expr, Macro)
 

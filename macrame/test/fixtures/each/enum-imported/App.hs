@@ -1,7 +1,4 @@
-{-# OPTIONS_GHC -Wno-unused-imports #-}
-
--- A loop loaded from another module. The import is used only by the
--- expansion, so GHC warns about it.
+-- A loop loaded from another module.
 module App where
 
 import Lib (enum)

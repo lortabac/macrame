@@ -6,6 +6,8 @@ module Macrame.Internal.Pending
   ( -- * State
     Key (..),
     Pending (..),
+    FirstGroup (..),
+    ImportUsed (..),
     Lookup (..),
     remember,
     recall,
@@ -69,9 +71,8 @@ data Pending = Pending
     -- | This module's macro table, written to the interface, or kept
     -- in memory without code generation. Every module gets one.
     table :: Stored,
-    -- | Names of this module to keep alive. See Note [Kept names] in
-    -- "Macrame.Internal.Plugin".
-    keep :: [Entity],
+    -- | What to do at the first group. Nothing once done.
+    firstGroup :: Maybe FirstGroup,
     -- | Files the expansions depend on. See
     -- Note [Table dependencies] in "Macrame.Internal.Plugin".
     dependencies :: [FilePath],
@@ -87,6 +88,21 @@ data Pending = Pending
     -- Note [Captured names] in "Macrame.Internal.Capture".
     ownLandings :: [Recorded]
   }
+
+-- | What the renamer hook does at its first group only: that group's
+-- environment has all imports.
+data FirstGroup = FirstGroup
+  { -- | Names of this module to keep alive. See Note [Kept names] in
+    -- "Macrame.Internal.Plugin".
+    keep :: [Entity],
+    -- | Imported names the module used through macro names and tags.
+    -- See Note [Names macros use] in "Macrame.Internal.Rename".
+    imported :: [ImportUsed]
+  }
+
+-- | An imported name used through a macro name or a tag, as written.
+data ImportUsed = ImportUsed {name :: RdrName, entity :: Entity}
+  deriving (Eq)
 
 -- | A name of a body, to look up after renaming.
 data Lookup = Lookup

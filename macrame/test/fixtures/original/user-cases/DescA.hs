@@ -1,6 +1,3 @@
--- Imports that serve only macros are reported unused for now.
-{-# OPTIONS_GHC -Wno-unused-imports #-}
-
 -- Case 1: the description's module generates User itself.
 module DescA (userA) where
 

@@ -1,1 +1,1 @@
--fbyte-code -fplugin-opt=Macrame:dump-expansions -Werror -Wno-unused-imports
+-fbyte-code -fplugin-opt=Macrame:dump-expansions -Werror

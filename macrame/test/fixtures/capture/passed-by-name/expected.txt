@@ -1,8 +1,8 @@
-App.hs:14:9: error:
-    [Macrame] The name 'sum' from a clause lands inside the scope of a local variable of the same name, bound at App.hs:14:3
-        sum  (App.hs:11:18)
+App.hs:11:9: error:
+    [Macrame] The name 'sum' from a clause lands inside the scope of a local variable of the same name, bound at App.hs:11:3
+        sum  (App.hs:8:18)
       in the expansion of App.sumOf, used at Lib.hs:6:21
-      in the expansion of Lib.applyTo, used at App.hs:14:9
+      in the expansion of Lib.applyTo, used at App.hs:11:9
 
 ==================== Macrame: expansion of Lib ====================
 

@@ -1,1 +1,1 @@
--fplugin-opt=Macrame:resolve-all -Wno-unused-imports -Wno-missing-signatures
+-fplugin-opt=Macrame:resolve-all -Wno-missing-signatures

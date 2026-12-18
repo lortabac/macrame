@@ -1,1 +1,1 @@
--fno-code -fplugin-opt=Macrame:dump-expansions -Werror -Wno-unused-imports
+-fno-code -fplugin-opt=Macrame:dump-expansions -Werror

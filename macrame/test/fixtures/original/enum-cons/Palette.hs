@@ -1,5 +1,3 @@
--- Imports that serve only macros are reported unused for now.
-{-# OPTIONS_GHC -Wno-unused-imports #-}
 {-# LANGUAGE TemplateHaskellQuotes #-}
 
 -- The list is written here, where Other's Red is in scope.

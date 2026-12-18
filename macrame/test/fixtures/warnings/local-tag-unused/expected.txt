@@ -1,0 +1,2 @@
+App.hs:6:19: warning: [GHC-40910] [-Wunused-top-binds]
+    Defined but not used: data constructor ‘Other’

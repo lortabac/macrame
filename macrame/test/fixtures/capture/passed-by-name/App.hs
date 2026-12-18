@@ -1,6 +1,3 @@
--- Imports that serve only macros are reported unused for now.
-{-# OPTIONS_GHC -Wno-unused-imports #-}
-
 -- A macro of this module, passed by name to another module's macro.
 module App where
 

@@ -1,0 +1,44 @@
+Both.hs:4:1: warning:
+    [Macrame] Module 'Both' defines an operator ':@', which macros read as metadata
+        (turn off with -fplugin-opt=Macrame:no-warn-metadata-operator)
+
+Both.hs:4:15: warning:
+    [Macrame] Module 'Both' defines an operator ':@', which macros read as metadata
+        (turn off with -fplugin-opt=Macrame:no-warn-metadata-operator)
+
+Ops.hs:4:10: warning:
+    [Macrame] Module 'Ops' defines an operator ':@', which macros read as metadata
+        (turn off with -fplugin-opt=Macrame:no-warn-metadata-operator)
+
+ImportsOnly.hs:4:1: warning: [GHC-66111] [-Wunused-imports]
+    The import of ‘Ops’ is redundant
+      except perhaps to import instances from ‘Ops’
+    To import instances alone, use: import Ops()
+
+ImportsOnly.hs:4:1: warning:
+    [Macrame] The import of 'Ops' brings an operator ':@' into scope, which macros read as metadata
+        (turn off with -fplugin-opt=Macrame:no-warn-metadata-operator)
+
+PatSyn.hs:7:1: warning:
+    [Macrame] Module 'PatSyn' defines an operator ':@', which macros read as metadata
+        (turn off with -fplugin-opt=Macrame:no-warn-metadata-operator)
+
+Plain.hs:4:1: warning:
+    [Macrame] The import of 'Ops' brings an operator ':@' into scope, which macros read as metadata
+        (turn off with -fplugin-opt=Macrame:no-warn-metadata-operator)
+
+Spliced.hs:8:2: warning:
+    [Macrame] Module 'Spliced' defines an operator ':@', which macros read as metadata
+        (turn off with -fplugin-opt=Macrame:no-warn-metadata-operator)
+
+TyOps.hs:4:1: warning:
+    [Macrame] Module 'TyOps' defines an operator ':@', which macros read as metadata
+        (turn off with -fplugin-opt=Macrame:no-warn-metadata-operator)
+
+TyUser.hs:4:1: warning:
+    [Macrame] The import of 'TyOps' brings an operator ':@' into scope, which macros read as metadata
+        (turn off with -fplugin-opt=Macrame:no-warn-metadata-operator)
+
+WithCons.hs:4:1: warning:
+    [Macrame] The import of 'Ops' brings an operator ':@' into scope, which macros read as metadata
+        (turn off with -fplugin-opt=Macrame:no-warn-metadata-operator)

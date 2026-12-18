@@ -1,3 +1,3 @@
-App.hs:14:5: warning:
-    [Macrame] 'helper', written in a body in module 'Lib', refers to Lib.helper, but the use at App.hs:11:1 generates a top-level 'helper' in module 'App'
+App.hs:12:5: warning:
+    [Macrame] 'helper', written in a body in module 'Lib', refers to Lib.helper, but the use at App.hs:9:1 generates a top-level 'helper' in module 'App'
         (turn off with -fplugin-opt=Macrame:no-warn-generated-name-mismatch)

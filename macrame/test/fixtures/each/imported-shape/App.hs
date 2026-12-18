@@ -1,8 +1,5 @@
-{-# OPTIONS_GHC -Wno-unused-imports #-}
-
 -- A generator over a shape with one tag, which this module meets only
--- through the result of an imported macro: its pattern can't fail. The
--- import is used only by the clause, so GHC warns about it.
+-- through the result of an imported macro: its pattern can't fail.
 module App where
 
 import Lib (Item (..), items)

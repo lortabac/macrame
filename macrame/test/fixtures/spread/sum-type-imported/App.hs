@@ -1,7 +1,4 @@
-{-# OPTIONS_GHC -Wno-unused-imports #-}
-
--- A sum type from a description of another module. The import is
--- used only by the expansion, so GHC warns about it.
+-- A sum type from a description of another module.
 module App where
 
 import Lib (shape, sumType)

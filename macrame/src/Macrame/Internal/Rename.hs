@@ -1,7 +1,7 @@
 -- | Looking the names of bodies up after GHC renamed the defining
--- module, and marking what they use.
+-- module, and marking what macros use.
 --
--- See Note [Looking names up].
+-- See Note [Looking names up] and Note [Names macros use].
 module Macrame.Internal.Rename
   ( -- * Answers
     lookUpName,
@@ -9,6 +9,7 @@ module Macrame.Internal.Rename
 
     -- * Marks
     markUsed,
+    importedGREs,
   )
 where
 
@@ -59,8 +60,9 @@ import GHC.Unit.Module
     unitString,
   )
 import Macrame.Internal.Compat (childrenNamed)
-import Macrame.Internal.Pending (Lookup (..), Pending (..))
+import Macrame.Internal.Pending (ImportUsed (..), Lookup (..), Pending (..))
 import Macrame.Internal.Resolve (Segment)
+import Macrame.Internal.Scope (Entity (..))
 import Macrame.Internal.Table
   ( EntitySpace (..),
     StoredEntity (..),
@@ -220,3 +222,28 @@ markUsed :: TcGblEnv -> [GlobalRdrElt] -> TcM ()
 markUsed env gres = do
   updTcRef env.tcg_keep (`extendNameSetList` [greName g | g <- gres, g.gre_lcl])
   addUsedGREs NoDeprecationWarnings [g | g <- gres, not g.gre_lcl]
+
+{- Note [Names macros use]
+
+After expansion nothing names the macros and tags a module used, so
+GHC would report their imports unused, and local ones as not used.
+So at the first group, whose environment has every import, every
+macro name and tag the plugin resolved is marked: imported ones count
+as used, local ones are kept alive (see Note [Kept names] in
+"Macrame.Internal.Plugin").
+
+An imported name is looked up as written, qualifier included, so each
+import and each name is marked on its own. A tag marks only its
+constructor: GHC counts that as a use of its type.
+-}
+
+-- | The GREs of an imported name used through macros.
+importedGREs :: GlobalRdrEnv -> ImportUsed -> [GlobalRdrElt]
+importedGREs env u =
+  [ g
+  | g <- lookupGRE env (LookupRdrName u.name SameNameSpace),
+    not g.gre_lcl,
+    let n = greName g,
+    nameModule_maybe n == Just u.entity.home,
+    nameOccName n == u.entity.occ
+  ]

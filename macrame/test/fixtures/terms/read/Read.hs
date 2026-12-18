@@ -5,9 +5,6 @@
 
 -- Uses whose arguments read without errors. The spec test "terms: the
 -- plugin reads uses" checks how they read. The dump shows them erased.
---
--- The tag imports are used only by macros; marking them used is the
--- warnings bookkeeping task (T22), hence -Wno-unused-imports.
 module Read where
 
 import Macrame (Expr, Macro, Ty)

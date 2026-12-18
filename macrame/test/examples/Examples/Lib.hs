@@ -1,6 +1,4 @@
 {-# LANGUAGE TemplateHaskellQuotes #-}
--- descOf is only used by macros, so GHC warns about the import.
-{-# OPTIONS_GHC -Wno-unused-imports #-}
 
 -- | Macros that other modules use:
 --

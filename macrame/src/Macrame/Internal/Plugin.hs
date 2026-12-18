@@ -43,7 +43,7 @@ import GHC.Plugins
 import GHC.Tc.Types (TcGblEnv (..), TcM)
 import GHC.Tc.Utils.Monad (getTopEnv, updTcRef)
 import GHC.Types.Error (MessageClass (..), isEmptyMessages)
-import GHC.Types.Name.Occurrence (OccName, isDataOcc, occNameString)
+import GHC.Types.Name.Occurrence (OccName, occNameString)
 import GHC.Types.Name.Reader (RdrName)
 import GHC.Types.Name.Set (extendNameSetList)
 import GHC.Types.SrcLoc
@@ -106,9 +106,12 @@ import Macrame.Internal.Hygiene (TypeArguments, scopingOf, typeArgumentsOf)
 import Macrame.Internal.Load (LoadedMacros (..), dependencyFiles, load, needsOf)
 import Macrame.Internal.Lookup (localMacroName)
 import Macrame.Internal.NoCode (Code (..), SourceHash (..), codeOf, exposeKept, keepTable)
+import Macrame.Internal.Operator (operatorDefinitions, operatorImports)
 import Macrame.Internal.Options (Options (..), defaultOptions, parseOptions)
 import Macrame.Internal.Pending
-  ( Key (..),
+  ( FirstGroup (..),
+    ImportUsed (..),
+    Key (..),
     Lookup (..),
     Pending (..),
     forget,
@@ -116,7 +119,7 @@ import Macrame.Internal.Pending
     remember,
   )
 import Macrame.Internal.References (Candidate (..), candidates, exclusionsOf)
-import Macrame.Internal.Rename (lookUpGroup, markUsed)
+import Macrame.Internal.Rename (importedGREs, lookUpGroup, markUsed)
 import Macrame.Internal.Report (addToParsed, addToRenamed)
 import Macrame.Internal.Resolve
   ( Leftover (..),
@@ -154,7 +157,9 @@ import Macrame.Internal.Table
     writtenName,
   )
 import Macrame.Internal.Tags
-  ( TagContext (..),
+  ( NameUse (..),
+    ResolvedName (..),
+    TagContext (..),
     TagTable (..),
     newTagTable,
     tagContext,
@@ -310,7 +315,8 @@ macros ms opts result = do
             checked,
             suspended,
             heldUseSpans = held,
-            resolved = reverse table.resolved,
+            resolved = reverse (map (.resolved) table.resolved),
+            usedNames = reverse [n.resolved | n <- table.resolved, MarkedUsed <- [n.use]],
             loaded,
             dependsOn = table.tables <> homeTypes env before,
             descriptions,
@@ -398,7 +404,12 @@ macros ms opts result = do
               resolved = comparable left resolved,
               groups = startGroups left,
               table = storedTable ms parts,
-              keep = namesToKeep ms.ms_mod parts,
+              firstGroup =
+                Just
+                  FirstGroup
+                    { keep = namesToKeep ms.ms_mod parts,
+                      imported = importsUsed ms.ms_mod parts
+                    },
               dependencies,
               lookups =
                 [ lk
@@ -485,8 +496,10 @@ data Parts = Parts
     suspended :: Set OccName,
     -- | The outermost uses that involve a suspended macro.
     heldUseSpans :: [SrcSpan],
-    -- | Every tag and macro name resolved, to compare with GHC.
+    -- | Every name resolved, to compare with GHC.
     resolved :: [Resolved],
+    -- | The macro names and tags, to mark.
+    usedNames :: [Resolved],
     -- | The macros of other modules, read.
     loaded :: LoadedMacros,
     -- | The modules whose files this module depends on. See
@@ -508,6 +521,8 @@ or name are kept.
 A constructor used only as a tag is unused once expansion erased the
 tags, and GHC would warn about it and its type. So the constructors
 this module defines and uses as tags are kept; that covers their types.
+So are the macros the module's own uses expand or pass by name. See
+Note [Names macros use] in "Macrame.Internal.Rename".
 
 The names of this module that bodies refer to are kept too, by the
 renamer hook: see Note [Looking names up] in "Macrame.Internal.Rename".
@@ -526,12 +541,20 @@ namesToKeep here parts = case parts of
   Just p ->
     nub $
       [Entity here o | Edge _ o <- p.bodies.edges]
-        ++ [ c
-           | r <- p.resolved,
-             Found c <- [r.found],
-             c.home == here,
-             isDataOcc c.occ
-           ]
+        ++ [c | r <- p.usedNames, Found c <- [r.found], c.home == here]
+
+-- | The imported names the module used through macro names and tags,
+-- to mark. See Note [Names macros use] in "Macrame.Internal.Rename".
+importsUsed :: Module -> Maybe Parts -> [ImportUsed]
+importsUsed here parts = case parts of
+  Nothing -> []
+  Just p ->
+    nub
+      [ ImportUsed {name = r.name, entity = c}
+      | r <- p.usedNames,
+        Found c <- [r.found],
+        c.home /= here
+      ]
 
 -- | The module's macro table: every macro whose heads read and that
 -- is not suspended. See Note [Macro tables] in "Macrame.Internal.Table".
@@ -574,6 +597,8 @@ moduleStart ms result = case getLoc result.parsedResultModule.hpm_module of
 -- names of the bodies up, see Note [Looking names up] in
 -- "Macrame.Internal.Rename", and check names of this module's clauses
 -- for capture, see Note [Captured names] in "Macrame.Internal.Capture".
+-- Also report the operators (:\@) the group defines, and do
+-- 'atFirstGroup'.
 renamed ::
   [CommandLineOption] -> TcGblEnv -> HsGroup GhcRn -> TcM (TcGblEnv, HsGroup GhcRn)
 renamed opts env group = do
@@ -582,11 +607,15 @@ renamed opts env group = do
   case pending of
     Nothing -> pure ()
     Just p0 -> do
-      p <- keepNames env p0
+      importWarnings <- atFirstGroup env p0.firstGroup
+      let p = p0 {firstGroup = Nothing}
+          ops = importWarnings ++ operatorDefinitions (moduleName env.tcg_mod) group
       -- Remember even with nothing to do: the entry carries the table
       -- to the typechecker hook.
       if null p.resolved && null p.lookups
-        then liftIO (remember key p)
+        then do
+          liftIO (remember key p)
+          check opts env [] ops
         else do
           -- An empty group has no segment: see Note [Checking with GHC].
           let found = p.file >>= \f -> groupSegment f p.splices group
@@ -598,20 +627,24 @@ renamed opts env group = do
                 | otherwise = captured p'.references p'.ownLandings group
           markUsed env gres
           liftIO (remember key p' {ownLandings = checked.kept})
-          check opts env now checked.errors
+          check opts env now (checked.errors ++ ops)
   pure (env, group)
 
--- | Keep this module's names alive, on the first call, and drop them
--- from the state. See Note [Kept names].
-keepNames :: TcGblEnv -> Pending -> TcM Pending
-keepNames env p
-  | null p.keep = pure p
-  | otherwise = do
-      hsc <- getTopEnv
-      let nameOf e = lookupNameCache (hsc_NC hsc) e.home e.occ
-      ns <- liftIO (traverse nameOf p.keep)
-      updTcRef env.tcg_keep (`extendNameSetList` ns)
-      pure p {keep = []}
+-- | At the first group: keep names alive, mark imports, and warn about
+-- imports of (:\@). See Note [Names macros use] in
+-- "Macrame.Internal.Rename".
+atFirstGroup :: TcGblEnv -> Maybe FirstGroup -> TcM [Diagnostic]
+atFirstGroup env first = case first of
+  Nothing -> pure []
+  Just f -> do
+    -- A name of a later group is kept too: GHC gives it the unique
+    -- already in the name cache.
+    hsc <- getTopEnv
+    let nameOf e = lookupNameCache (hsc_NC hsc) e.home e.occ
+    ns <- liftIO (traverse nameOf f.keep)
+    updTcRef env.tcg_keep (`extendNameSetList` ns)
+    markUsed env (concatMap (importedGREs env.tcg_rdr_env) f.imported)
+    pure (operatorImports env.tcg_rdr_env)
 
 {- Note [Table dependencies]
 

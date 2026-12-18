@@ -1,0 +1,14 @@
+AppU.hs:4:1: warning: [GHC-66111] [-Wunused-imports]
+    The qualified import of ‘Lib’ is redundant
+      except perhaps to import instances from ‘Lib’
+    To import instances alone, use: import Lib()
+
+AppQ.hs:5:1: warning: [GHC-66111] [-Wunused-imports]
+    The import of ‘Lib’ is redundant
+      except perhaps to import instances from ‘Lib’
+    To import instances alone, use: import Lib()
+
+AppT.hs:6:1: warning: [GHC-66111] [-Wunused-imports]
+    The import of ‘Tags’ is redundant
+      except perhaps to import instances from ‘Tags’
+    To import instances alone, use: import Tags()

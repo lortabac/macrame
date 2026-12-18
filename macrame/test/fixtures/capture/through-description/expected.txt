@@ -1,7 +1,7 @@
-App.hs:18:7: error:
-    [Macrame] The name 'a' from a clause lands inside the scope of a local variable of the same name, bound at App.hs:18:3
-        a  (App.hs:15:19)
-      in the expansion of Lib.addBoth, used at App.hs:18:7
+App.hs:15:7: error:
+    [Macrame] The name 'a' from a clause lands inside the scope of a local variable of the same name, bound at App.hs:15:3
+        a  (App.hs:12:19)
+      in the expansion of Lib.addBoth, used at App.hs:15:7
 
 ==================== Macrame: expansion of Lib ====================
 

@@ -40,6 +40,7 @@ library
     Macrame.Internal.NameBinding
     Macrame.Internal.Names
     Macrame.Internal.NoCode
+    Macrame.Internal.Operator
     Macrame.Internal.Options
     Macrame.Internal.Pattern
     Macrame.Internal.Pending
