@@ -1,0 +1,14 @@
+==================== Macrame: expansion of BodyPragmas ====================
+
+module BodyPragmas where
+import Macrame
+inc :: Macro (Var -> Decls)
+inc = Macro
+next :: (Num a) => a -> a
+next _n%1 = _n%1 + 1
+{-# INLINE next #-}
+{-# DEPRECATED next "v is old" #-}
+twiceNext :: (Num a) => a -> a
+twiceNext _n%2 = _n%2 * 2
+{-# SPECIALISE twiceNext :: Int -> Int #-}
+{-# WARNING twiceNext "use 'v' instead" #-}

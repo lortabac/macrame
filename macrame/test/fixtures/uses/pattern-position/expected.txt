@@ -1,0 +1,2 @@
+PatternPosition.hs:10:4: error: [GHC-07626]
+    Parse error in pattern: expand

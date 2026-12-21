@@ -58,7 +58,13 @@ import GHC.Types.Name.Occurrence
     occNameSpace,
   )
 import GHC.Types.Name.Reader (RdrName (..), rdrNameOcc)
-import GHC.Types.SrcLoc (GenLocated (..), RealSrcSpan, SrcSpan (..), unLoc)
+import GHC.Types.SrcLoc
+  ( GenLocated (..),
+    RealSrcSpan,
+    SrcSpan (..),
+    isSubspanOf,
+    unLoc,
+  )
 import GHC.Unit.Module (Module, ModuleName, moduleName)
 import GHC.Utils.Outputable (SDoc, ppr, text, (<+>))
 import GHC.Utils.Panic (pprPanic)
@@ -80,6 +86,7 @@ import Macrame.Internal.Diagnostic
     Expansion (..),
     Frame (..),
     GeneratedNameMismatch (..),
+    GeneratingLine (..),
     Global,
     MacroCycle (..),
     MacroExpansionTooDeep (..),
@@ -172,6 +179,7 @@ import Macrame.Internal.Walk
     NameRole (..),
     TypeUse (..),
     What (..),
+    declQuotations,
     exprUse,
     lineUse,
     typeUse,
@@ -258,16 +266,19 @@ check it for capture after renaming: see Note [Captured names] in
 
 GeneratedNameMismatch is judged when every use is done. A use's
 references are the names it resolved to an entity that are still in
-its result. A reference clashes when another declaration use defines a
-top-level name with its spelling and kind. Without field selectors, a
-generated field is not a value, so it doesn't clash with a name. A
-label of an update clashes only with generated fields, with or without
-selectors. Hand-written definitions never count. Not judged: names
-written qualified, binders, method binders of an instance, field
-labels written in code in a construction or pattern. A label that a
+its result. A reference clashes when another line defines a name with
+its spelling and kind, where the reference can see it: a line of the
+module defines names for every use, a line of a [d| |] quotation only
+for the uses inside that quotation. The message says when the line is
+in a quotation. Without field selectors, a generated field is not a
+value, so it doesn't clash with a name. A label of an update clashes
+only with generated fields, with or without selectors. Hand-written
+definitions never count. Not judged: names written qualified, binders,
+method binders of an instance, field labels written in code in a
+construction or pattern. A label that a
 variable supplies is still judged as a name. The warning is at the
-use, with the first use that defines the name. The types the
-declaration uses define also refine UnknownType: see 'generatedType'.
+use, with the first use that defines the name. The types the lines
+of the module define also refine UnknownType: see 'generatedType'.
 
 Some uses can't be expanded: one of a macro whose clauses were not
 read. Meeting one anywhere abandons the whole outermost use: it is left
@@ -448,8 +459,9 @@ data Rewritten = Rewritten
     -- | The names of this module's clauses to check for capture after
     -- renaming. See Note [Captured names] in "Macrame.Internal.Capture".
     recorded :: [Recorded],
-    -- | The types the declaration uses define, each with the first use
-    -- that does, to refine t'UnknownType'.
+    -- | The types the lines of the module define, each with the first
+    -- line in the source that does, to refine t'UnknownType'. Lines
+    -- inside a quotation don't count.
     generated :: Map LexicalFastString SrcSpan
   }
 
@@ -496,40 +508,68 @@ expandModule env uses ds =
         | (s, Done x) <- outcomes,
           RealSrcSpan r _ <- [s.term.at]
         ]
-    -- The names each declaration use defines, in module order. Only
-    -- uses: hand-written definitions never count.
+    -- The uses that expanded: the field uses, then the others in module
+    -- order. Field uses are types, not lines, so the first line that
+    -- defines a name is the first in the source. Only uses define
+    -- names: hand-written definitions never count.
     done = [(s, x) | (s, x@Expanded {outcome = Done _}) <- expanded]
-    defining = [(s.term.at, x) | (s, x) <- done]
+    quotations = declQuotations ds
+    roots = map rootOf done
+    rootOf (s, x) =
+      Root
+        { at = s.term.at,
+          expanded = x,
+          enclosing = [q | q <- quotations, s.term.at `isSubspanOf` q]
+        }
+    -- A use sees the lines of the module and of the quotations around it.
+    sees s v = v.at /= s.at && maybe True (`elem` s.enclosing) (scope v)
     generated =
       Map.fromListWith
         (\_ old -> old)
-        [ (d.spelling, s.term.at)
-        | (s, x) <- done,
-          d <- Set.toList x.defined,
+        [ (d.spelling, v.at)
+        | v <- roots,
+          Nothing <- [scope v],
+          d <- Set.toList v.expanded.defined,
           d.nameClass == Type
         ]
     -- See Note [Expansion].
     mismatches =
       [ GeneratedNameMismatch
           MkGeneratedNameMismatch
-            { at = s.term.at,
+            { at = s.at,
               name = r.name,
               resolvedTo = toGlobal r.entity,
-              generatedAt = v,
+              generatedAt = v.at,
+              generatedIn = maybe ModuleLine (const QuotationLine) (scope v),
               inModule = moduleName env.here,
               writtenIn = moduleName r.writtenIn
             }
-      | (s, x) <- done,
-        r <- nubOrdOn definedName x.resolvedNames,
-        v : _ <- [[v | (v, y) <- defining, v /= s.term.at, clashes r y]]
+      | s <- roots,
+        r <- nubOrdOn definedName s.expanded.resolvedNames,
+        v : _ <- [[v | v <- roots, sees s v, clashes r v.expanded]]
       ]
     definedName r = DefinedName (spellingOf (rdrNameOcc r.name)) r.nameClass
     clashes r y = Set.member (definedName r) $ case r.kind of
       NameReference -> y.clashing
       UpdateLabel -> y.fields
 
--- | An t'UnknownType' for a type that a declaration use of this module
--- generates, with the use. The map has the types the uses generate. A
+-- | A use that expanded, with the [d| |] quotations around it.
+data Root = Root
+  { -- | Where the use is.
+    at :: SrcSpan,
+    -- | What expanding it gave.
+    expanded :: Expanded,
+    -- | The quotations around the use.
+    enclosing :: [SrcSpan]
+  }
+
+-- | The innermost quotation around a use: where the names its line
+-- defines count. Nothing at the top level of the module.
+scope :: Root -> Maybe SrcSpan
+scope r = listToMaybe [q | q <- r.enclosing, all (q `isSubspanOf`) r.enclosing]
+
+-- | An t'UnknownType' for a type that a line of this module generates,
+-- with the line. The map has the types the lines generate. A
 -- name written with another module's name is never refined.
 generatedType :: ModuleName -> Map LexicalFastString SrcSpan -> Diagnostic -> Diagnostic
 generatedType here gen d = case d of

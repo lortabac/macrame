@@ -1,0 +1,23 @@
+==================== Macrame: expansion of StrQuoter ====================
+
+module StrQuoter (
+        str
+    ) where
+import Language.Haskell.TH ( stringE )
+import Language.Haskell.TH.Quote ( QuasiQuoter(..) )
+str :: QuasiQuoter
+str
+  = QuasiQuoter
+      {quoteExp = stringE, quotePat = undefined, quoteType = undefined,
+       quoteDec = undefined}
+==================== Macrame: expansion of QuasiQuote ====================
+
+module QuasiQuote where
+import Macrame
+import StrQuoter ( str )
+swap :: Macro ((Expr, Expr) -> Expr)
+swap = Macro
+s :: String
+s = [str|expand swap (1, 2)|]
+t :: (Char, Char)
+t = ('b', 'a')

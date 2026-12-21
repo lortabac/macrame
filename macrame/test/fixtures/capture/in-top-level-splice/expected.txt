@@ -1,0 +1,7 @@
+==================== Macrame: expansion of InTopLevelSplice ====================
+
+module InTopLevelSplice where
+import Macrame
+sumOf :: Macro (Expr -> Expr)
+sumOf = Macro
+$(let sum = length in pure (const [] ((sum [(1 :: Int), 2]))))
