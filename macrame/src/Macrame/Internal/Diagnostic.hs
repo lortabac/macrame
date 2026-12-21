@@ -125,6 +125,7 @@ module Macrame.Internal.Diagnostic
     UnusedMacroLocal (..),
     LocalBinder (..),
     GeneratedNameMismatch (..),
+    GeneratingLine (..),
     MetadataOperatorInScope (..),
     OperatorSource (..),
 
@@ -943,11 +944,20 @@ data GeneratedNameMismatch = MkGeneratedNameMismatch
     resolvedTo :: Global,
     -- | The use that generates the name.
     generatedAt :: SrcSpan,
+    -- | Where the generating line is.
+    generatedIn :: GeneratingLine,
     -- | The module being compiled.
     inModule :: ModuleName,
     -- | The module where the name was written.
     writtenIn :: ModuleName
   }
+
+-- | Where a line that generates a name stands.
+data GeneratingLine
+  = -- | At the top level of the module.
+    ModuleLine
+  | -- | In a [d| |] quotation.
+    QuotationLine
 
 data MetadataOperatorInScope = MkMetadataOperatorInScope
   { at :: SrcSpan,

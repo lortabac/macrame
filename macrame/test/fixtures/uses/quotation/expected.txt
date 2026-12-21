@@ -1,0 +1,24 @@
+==================== Macrame: expansion of Quotation ====================
+
+module Quotation where
+import Language.Haskell.TH ( DecsQ, ExpQ, PatQ, TypeQ )
+import Language.Haskell.TH.Syntax ( Code, Q )
+import Macrame
+swap :: Macro ((Expr, Expr) -> Expr)
+swap = Macro
+pair :: Macro (Ty -> Ty)
+pair = Macro
+gen :: Macro Decls
+gen = Macro
+e1 :: ExpQ
+e1 = [| (2, 1) |]
+e2 :: ExpQ
+e2 = [| ('b', 'a') |]
+typed :: Code Q (Char, Char)
+typed = [|| ('b', 'a') ||]
+t :: TypeQ
+t = [t| (Int, Int) |]
+p :: PatQ
+p = [p| (x :: (Int, Int)) |]
+d :: DecsQ
+d = [d| data Gen = Gen |]

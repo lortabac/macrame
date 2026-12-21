@@ -1,0 +1,21 @@
+==================== Macrame: expansion of Splice ====================
+
+module Splice where
+import Data.Proxy ( Proxy(..) )
+import Language.Haskell.TH ( integerL, litE, litP, litT, numTyLit )
+import Language.Haskell.TH.Syntax ( liftTyped )
+import Macrame
+double :: Macro (Expr -> Expr)
+double = Macro
+swap :: Macro ((Expr, Expr) -> Expr)
+swap = Macro
+n :: Integer
+n = $(litE (integerL ((21 * 2))))
+m :: Int
+m = $$(liftTyped ((21 * 2) :: Int))
+isAnswer :: Integer -> Bool
+isAnswer $(litP (integerL ((21 * 2)))) = True
+isAnswer _ = False
+answer :: Proxy $(litT (numTyLit ((21 * 2))))
+answer = Proxy
+$(pure (fst (([], ()))))

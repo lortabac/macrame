@@ -1,0 +1,23 @@
+TextNames.hs:20:14: warning: [-Wunused-matches]
+    [Macrame] The head variable 'f' is not used in its clause
+
+TextNames.hs:23:13: warning: [-Wunused-matches]
+    [Macrame] The head variable 'f' is not used in its clause
+
+==================== Macrame: expansion of TextNames ====================
+
+module TextNames where
+import GHC.OverloadedLabels ( IsLabel(..) )
+import Macrame
+data T = T {f :: Int, g :: Int}
+newtype L = L Int
+instance IsLabel "f" L where
+  fromLabel = L 1
+getter :: Macro (Var -> Expr)
+getter = Macro
+label :: Macro (Var -> Expr)
+label = Macro
+x :: Int
+x = ((\ _r%1 -> _r%1.f)) (T 1 2)
+y :: L
+y = (#f)

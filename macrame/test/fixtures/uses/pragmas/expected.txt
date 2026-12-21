@@ -1,0 +1,12 @@
+==================== Macrame: expansion of Pragmas ====================
+
+module Pragmas where
+import Macrame
+pair :: Macro (Ty -> Ty)
+pair = Macro
+swap :: Macro ((Expr, Expr) -> Expr)
+swap = Macro
+total :: (Num a) => (a, a) -> a
+total (x, y) = x + y
+{-# SPECIALISE total :: (Int, Int) -> Int #-}
+{-# ANN total (("a", "b")) #-}

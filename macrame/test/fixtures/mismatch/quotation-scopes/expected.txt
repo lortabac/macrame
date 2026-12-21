@@ -1,0 +1,64 @@
+Inside.hs:13:5: warning:
+    [Macrame] 'id', written in a body in module 'Desc', refers to GHC.Internal.Base.id, but the use at Inside.hs:12:5 generates a top-level 'id' in a [d| |] quotation in module 'Inside'
+        (turn off with -fplugin-opt=Macrame:no-warn-generated-name-mismatch)
+
+Reference.hs:13:14: warning:
+    [Macrame] 'id', written in a body in module 'Desc', refers to GHC.Internal.Base.id, but the use at Reference.hs:10:1 generates a top-level 'id' in module 'Reference'
+        (turn off with -fplugin-opt=Macrame:no-warn-generated-name-mismatch)
+
+==================== Macrame: expansion of Gen ====================
+
+module Gen (
+        RecordDesc(..), record, firstField, fieldFn
+    ) where
+import Macrame
+data RecordDesc = Record Con [Field]
+record :: Macro (RecordDesc -> Decls)
+record = Macro
+firstField :: Macro (RecordDesc -> Decls)
+firstField = Macro
+fieldFn :: Macro (RecordDesc -> Expr)
+fieldFn = Macro
+==================== Macrame: expansion of Desc ====================
+
+module Desc (
+        item
+    ) where
+import Gen
+import Macrame ( Macro )
+item :: Macro RecordDesc
+item = Macro
+==================== Macrame: expansion of Inside ====================
+
+module Inside where
+import Desc ( item )
+import Gen
+import Language.Haskell.TH ( DecsQ )
+quoted :: DecsQ
+quoted
+  = [d| data Item = Item {id :: Int}
+        first :: Item -> Item
+        first = id |]
+==================== Macrame: expansion of Reference ====================
+
+module Reference where
+import Desc ( item )
+import Gen
+import Language.Haskell.TH ( DecsQ )
+data Item = Item {id :: Int}
+quoted :: DecsQ
+quoted
+  = [d| first :: Item -> Item
+        first = id |]
+==================== Macrame: expansion of Silent ====================
+
+module Silent where
+import Desc ( item )
+import Gen
+import Language.Haskell.TH ( DecsQ )
+quoted :: DecsQ
+quoted = [d| data Item = Item {id :: Int} |]
+other :: DecsQ
+other = [d| g = id |]
+firstFn :: Int -> Int
+firstFn = id

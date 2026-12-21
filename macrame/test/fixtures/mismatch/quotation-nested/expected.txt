@@ -1,0 +1,48 @@
+Outer.hs:13:15: warning:
+    [Macrame] 'id', written in a body in module 'Desc', refers to GHC.Internal.Base.id, but the use at Outer.hs:12:5 generates a top-level 'id' in a [d| |] quotation in module 'Outer'
+        (turn off with -fplugin-opt=Macrame:no-warn-generated-name-mismatch)
+
+==================== Macrame: expansion of Gen ====================
+
+module Gen (
+        RecordDesc(..), record, firstField, fieldFn
+    ) where
+import Macrame
+data RecordDesc = Record Con [Field]
+record :: Macro (RecordDesc -> Decls)
+record = Macro
+firstField :: Macro (RecordDesc -> Decls)
+firstField = Macro
+fieldFn :: Macro (RecordDesc -> Expr)
+fieldFn = Macro
+==================== Macrame: expansion of Desc ====================
+
+module Desc (
+        item
+    ) where
+import Gen
+import Macrame ( Macro )
+item :: Macro RecordDesc
+item = Macro
+==================== Macrame: expansion of Outer ====================
+
+module Outer where
+import Desc ( item )
+import Gen
+import Language.Haskell.TH ( DecsQ )
+quoted :: DecsQ
+quoted
+  = [d| data Item = Item {id :: Int}
+        h = $([d| first :: Item -> Item
+                  first = id |]
+                >> [| () |]) |]
+==================== Macrame: expansion of OuterNot ====================
+
+module OuterNot where
+import Desc ( item )
+import Gen
+import Language.Haskell.TH ( DecsQ )
+quoted :: DecsQ
+quoted
+  = [d| g = id
+        h = $([d| data Item = Item {id :: Int} |] >> [| () |]) |]

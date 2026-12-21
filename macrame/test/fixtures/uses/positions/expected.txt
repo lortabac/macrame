@@ -1,0 +1,42 @@
+==================== Macrame: expansion of Positions ====================
+
+module Positions where
+import Data.Kind ( Type )
+import Data.Monoid ( Sum(..) )
+import Macrame
+pair :: Macro (Ty -> Ty)
+pair = Macro
+star :: Macro Ty
+star = Macro
+showClass :: Macro Ty
+showClass = Macro
+sumOf :: Macro (Ty -> Ty)
+sumOf = Macro
+firstOf :: (Int, Int) -> Int
+firstOf = \ (p :: (Int, Int)) -> fst p
+secondOf :: (Int, Int) -> Int
+secondOf (p :: (Int, Int)) = snd p
+added :: (Int, Int) -> Int
+added q = case q of (p :: (Int, Int)) -> fst p + snd p
+next :: Int -> Int
+next ((\ _x%1 -> _x%1 + 1) -> n) = n
+data D
+  = D
+  deriving (Show)
+newtype Total
+  = Total Int
+  deriving (Semigroup, Monoid) via ((Sum Int))
+newtype Count = Count Int
+deriving via ((Sum Int)) instance Semigroup Count
+type Pair :: Type -> Type
+data Pair a = Pair a a
+data Box (a :: Type) = Box a
+data Wrap :: Type -> Type where Wrap :: a -> Wrap a
+parsed :: (Int, Int)
+parsed = read @((Int, Int)) "(1,2)"
+type Tag :: forall k. k -> Type
+data Tag a = Tag
+tag :: Tag @(Type) Int
+tag = Tag
+plus :: Macro (Expr -> Expr)
+plus = Macro

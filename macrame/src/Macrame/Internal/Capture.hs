@@ -68,6 +68,8 @@ instantiated, under that use's chain. A name alone is recorded where it
 lands, so through an argument root it is reported at the outer use.
 
 Not seen: a use inside a top-level splice expression is in no group.
+GHC keeps no renamed copy of a top-level splice. A later fix could check
+it in a spliceRunAction hook.
 
 Known extra errors: records are told apart by spelling and location
 only. Two clause names with one spelling in one root, or a built or

@@ -595,6 +595,18 @@ builders =
             name = var "x",
             resolvedTo = glob "A" "x",
             generatedAt = loc "A.hs" 7 3,
+            generatedIn = ModuleLine,
+            inModule = mkModuleName "App",
+            writtenIn = mkModuleName "Desc"
+          },
+    \h ->
+      GeneratedNameMismatch
+        MkGeneratedNameMismatch
+          { at = h,
+            name = var "x",
+            resolvedTo = glob "A" "x",
+            generatedAt = loc "A.hs" 7 3,
+            generatedIn = QuotationLine,
             inModule = mkModuleName "App",
             writtenIn = mkModuleName "Desc"
           },

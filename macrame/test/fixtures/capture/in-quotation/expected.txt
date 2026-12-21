@@ -1,0 +1,4 @@
+InQuotation.hs:13:16: error:
+    [Macrame] The name 'sum' from a clause lands inside the scope of a local variable of the same name, bound at InQuotation.hs:13:9
+        sum  (InQuotation.hs:10:18)
+      in the expansion of InQuotation.sumOf, used at InQuotation.hs:13:16

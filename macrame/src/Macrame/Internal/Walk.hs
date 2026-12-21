@@ -21,6 +21,7 @@ module Macrame.Internal.Walk
     exprUse,
     typeUse,
     lineUse,
+    declQuotations,
     stripPar,
 
     -- * Spreads
@@ -100,6 +101,7 @@ import Macrame.Internal.Clause
   )
 import Macrame.Internal.Compat (bindsList, matchPats, quasiQuoter, rhsList)
 import Macrame.Internal.Diagnostic (Keyword (..), SpreadForm (..))
+import Macrame.Internal.Term (noSyntaxInside)
 
 {- Note [The walk]
 
@@ -135,6 +137,10 @@ has an error for its guards.
 
 Quotations: a name quotation ('f, ''T) gives no event and is not
 walked into. The others give an event and are walked into.
+
+Every expression and type is walked, wherever it stands: patterns,
+pragmas, splices, quotations. A quasi-quote's text is not: the parser
+keeps it as a string.
 
 Quasi-quotes: the quoter [q| ... |] is an occurrence. Before 9.14 GHC
 keeps no location for it, so Compat works it out.
@@ -292,6 +298,16 @@ lineUse d = case unLoc d of
   SpliceD _ (SpliceDecl _ (L _ (HsUntypedSpliceExpr _ e)) BareSplice) ->
     exprUse (stripPar e)
   _ -> Nothing
+
+-- | The spans of the [d| |] quotations in some syntax, nested ones
+-- included.
+declQuotations :: (Data a) => a -> [SrcSpan]
+declQuotations x = case cast x of
+  Just (L l (HsUntypedBracket _ (DecBrL _ ds)) :: LHsExpr GhcPs) ->
+    locA l : declQuotations ds
+  _
+    | noSyntaxInside x -> []
+    | otherwise -> concat (gmapQ declQuotations x)
 
 -- | Drop parentheses around an expression.
 stripPar :: LHsExpr GhcPs -> LHsExpr GhcPs

@@ -633,7 +633,14 @@ another macro generated. They do not depend on order: a module can use
 a macro it defines further down. An `expand` in code that a Template
 Haskell splice generates is not recognised, since splices run after
 the plugin. An `expand` inside a quotation in ordinary code, as in
-`[| expand swap (1, 2) |]`, is expanded like any other use.
+`[| expand swap (1, 2) |]`, is expanded like any other use. Its result
+stays in the quotation. A line of a `[d| … |]` quotation counts as
+defining names only inside that quotation, even if a splice later makes
+them top-level. For `GeneratedNameMismatch` (section 11), a use inside
+the quotation is judged against the lines of the module and of the
+quotations around it; a use anywhere else only against the lines of
+the module. Such a line never makes `UnknownType` say that a type is
+generated (section 9).
 
 A use is recognised at every expression and every type of the parsed
 module, however deeply it is nested. Besides the usual places, that
@@ -650,9 +657,11 @@ includes:
   pragma.
 
 A use in the place of a pattern itself is not recognised: there are no
-pattern macros (section 13). Nor is one in the text of a quasi-quote,
-which the parser keeps as a string. None of this has been tried
-(section 15.2).
+pattern macros (section 13), and GHC's parser rejects it. Nor is one in
+the text of a quasi-quote, which the parser keeps as a string.
+**(Verified:** fixtures expand a use in each place of this list on
+every supported GHC, show that a use in a quasi-quote is left as
+written, and that GHC rejects one in the place of a pattern.**)**
 
 ### Order of expansion
 
@@ -1210,14 +1219,19 @@ argument is copied into a body.
 **Names stored as text are not substituted.** Substitution works on
 identifiers. In `r.field` (record dot syntax) and `#field` (a label),
 GHC stores the name as a piece of text, and a head variable or
-placeholder written there is not replaced. Use `field r`.
+placeholder written there is not replaced. Use `field r`. A head
+variable or placeholder written only there is unused, and reported as
+such (`UnusedMacroParameter`).
 
 Everywhere else, substitution reaches every identifier of a body. That
 includes the names in pragmas, such as `{-# INLINE name #-}` and
 `{-# SPECIALISE name :: ty #-}` in a declaration body, where `name`
-can be a head variable or a placeholder. Free text is not reached: the
-message of a `DEPRECATED` or `WARNING` pragma, and the content of a
-quasi-quote.
+can be a head variable or a placeholder **(verified: the name of an
+`INLINE`, `NOINLINE`, `SPECIALISE`, `DEPRECATED` or `WARNING` pragma in
+a declaration body)**. Free text is not reached: the message of a
+`DEPRECATED` or `WARNING` pragma, and the content of a quasi-quote
+**(verified for the messages of `DEPRECATED` and `WARNING`, a name
+written in quotes included)**.
 
 ### Parentheses
 
@@ -2392,7 +2406,8 @@ The plugin knows them once every use is expanded, as for
 `GeneratedNameMismatch` (section 11), so the error is reported after
 the other uses are expanded. If the use that would
 generate the type fails itself, or if a Template Haskell splice
-generates the type, the plain message is given.
+generates the type, the plain message is given. A line inside a
+`[d| … |]` quotation does not count (section 4).
 
 **Limits that are not new.** `descOf` does not change what a consumer
 can generate. Two limits of section 13 matter more with it, because
@@ -2645,7 +2660,10 @@ Rules:
   (`GeneratedNameMismatch`): a name lands as a reference, was resolved
   to an entity in the module where it was written, and another
   outermost use of the using module generates a top-level definition
-  with the same spelling in the same name space. The message names both
+  with the same spelling in the same name space. A line of a
+  `[d| … |]` quotation generates definitions of that quotation, which
+  count only for the uses inside it (section 4); the message then says
+  that the definition is in a quotation. The message names both
   entities. The remedy is to group the uses in one, as `derive` does
   (section 9), or to write the description in the module that
   generates its type. Definitions written by hand do not count: a
@@ -2723,6 +2741,9 @@ the use would mean something else in another module. Precisely:
 - *The clauses that count* are all the clauses of this module, however
   they are reached: through a macro passed by name, or through a
   description of this module that another module's macro expands.
+- *Not checked*: a use written inside a top-level Template Haskell
+  splice. GHC keeps no renamed copy of such a splice for the plugin to
+  check.
 
 The check tells the names of one use apart by their spelling and by the
 use whose code they land in. So it can report more than one error for
@@ -3514,8 +3535,9 @@ Established with the implementation:
   expanded: the names each use resolved to an entity, in code or
   standing alone, and still present in its result, against the
   top-level names every other use defines, as collected for the two
-  runs above. A binder of an instance is not a reference and is not
-  judged. A field label of a construction or pattern is not judged
+  runs above; the names a line of a `[d| … |]` quotation defines count
+  only for the uses inside that quotation. A binder of an instance is
+  not a reference and is not judged. A field label of a construction or pattern is not judged
   either: GHC looks it up among the constructor's fields. A field label
   of an update is judged only against the fields other uses define;
   under `NoFieldSelectors` a field another use defines is not a value,
@@ -3533,7 +3555,9 @@ Established with the implementation:
   clause's segment, is reported, with the binder's position. Generated
   code carries the location of its root and an argument keeps its own,
   so a record is matched by that location and by spelling
-  **(verified)**.
+  **(verified)**. A use inside a top-level Template Haskell splice is
+  not checked: GHC keeps no renamed copy of such a splice for the
+  plugin to check.
 
 **Signatures and stubs.** Established with the second spike
 (`spike-sorts/`), for an import of the same package and of another
@@ -3653,7 +3677,8 @@ repeated head variable does not match two such expansions
 
 **`descOf`.** Implemented **(verified)**. The message of `UnknownType`
 that says the type is generated by a macro comes from the top-level
-names the declaration uses of the module define, collected when every
+names the lines of the module define, not those inside a `[d| … |]`
+quotation, collected when every
 use is expanded: a plain `UnknownType` does not stop the other uses
 from expanding, and is refined afterwards, at the name or with its
 chain **(verified)**.
@@ -3837,10 +3862,9 @@ open questions; they are listed in section 13.
 
 The mechanisms the plugin relies on have been tried in the two spikes
 (section 14), with the exceptions listed here. Twelve items are
-listed. Items 3, 5, 6, 8, 9 and 12 are settled; item 11 is settled
-except its first claim; item 7 in part. Of the items that remain, the
-first four need an implementation; the others can be settled with the
-spikes:
+listed. Items 3, 5, 6, 7, 8, 9 and 12 are settled; item 11 is settled
+except its first claim. Of the items that remain, items 1, 2, 4 and 10
+need an implementation; item 11 can be settled with the spikes:
 
 1. **The expansion rules and the sort rules themselves.** Everything
    marked "(verified)" about syntax means that it parses. No macro has
@@ -3877,13 +3901,16 @@ spikes:
    `-Wunused-imports` with a test warning. A warning without a flag is
    an error under `-Werror` **(verified with `GeneratedNameMismatch`)**.
 7. **Uses, substitution and the keyword `type` in the parsed tree**
-   (sections 4 and 6): types inside patterns, view patterns, splices,
-   `deriving` and `via`, and the names and types of pragmas. The rule
-   is that every expression, type and identifier of the parsed tree is
-   reached; that the tree offers each of them in a usable form has not
-   been checked. The keyword `type` is settled by the implementation:
-   fixtures expand it as an argument and inside a list on every
-   supported GHC, and pin GHC 9.10's error without `ExplicitNamespaces`.
+   (sections 4 and 6). Settled by the implementation: on every
+   supported GHC, fixtures expand a use in a type inside a pattern, the
+   expression of a view pattern, the expression of a splice, `deriving`
+   and `via`, kind signatures, type applications, the type of a
+   `SPECIALISE` pragma, the expression of an `ANN` pragma and each kind
+   of quotation, and substitute a head variable or a placeholder in the
+   names of the pragmas of a declaration body. The keyword `type` is
+   settled too: fixtures expand it as an argument and inside a list on
+   every supported GHC, and pin GHC 9.10's error without
+   `ExplicitNamespaces`.
 8. **Keeping a local tag alive** (section 11). A constructor that a
    module defines, does not export and uses only as a tag is referred to
    by nothing after expansion, and neither is its type, if it declares

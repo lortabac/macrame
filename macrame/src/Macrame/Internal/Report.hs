@@ -651,7 +651,7 @@ message d = case d of
           <+> position p.generatedAt
           <+> text "generates a top-level"
           <+> q p.name
-          <+> text "in module"
+          <+> linePlace p.generatedIn
           <+> q p.inModule
       )
       [turnOff WarnGeneratedNameMismatch]
@@ -909,6 +909,12 @@ shown (Shown s) = s
 
 global :: Global -> SDoc
 global g = ppr g.home <> char '.' <> ppr g.name
+
+-- | The words for where a generating line stands.
+linePlace :: GeneratingLine -> SDoc
+linePlace g = case g of
+  ModuleLine -> text "in module"
+  QuotationLine -> text "in a [d| |] quotation in module"
 
 alternatives :: Alternatives -> SDoc
 alternatives a = listOr (map global (a.first : NonEmpty.toList a.others))
