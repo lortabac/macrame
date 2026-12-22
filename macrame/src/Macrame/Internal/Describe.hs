@@ -108,9 +108,10 @@ a, b :: Int is two fields. C {} is a PosCon with no fields.
 
 A use in a field type is an outermost use on its own. Its checked term
 goes in the description as it is. An unchecked one (of a suspended
-macro) goes in with no arguments and expansion leaves it alone. Field
-uses are expanded first: see Note [Expansion] in
-"Macrame.Internal.Expand".
+macro) goes in with no arguments, and expansion abandons the use that
+reads it, which then gets a stand-in (see Note [Stand-ins] in
+"Macrame.Internal.Expand"). Field uses are expanded first: see
+Note [Expansion] in "Macrame.Internal.Expand".
 
 The term is instantiated at the type name, with no bindings.
 -}

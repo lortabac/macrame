@@ -1,0 +1,2 @@
+CycleErrorShape.hs:13:15: error:
+    [Macrame] 'Meta' cannot be a shape: it has a field whose type uses 'A', a type synonym in a cycle

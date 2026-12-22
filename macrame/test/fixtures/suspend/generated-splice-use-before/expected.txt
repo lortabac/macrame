@@ -1,0 +1,23 @@
+GeneratedSpliceUseBefore.hs:11:37: error: [GHC-39999]
+    • No instance for ‘Show Macrame.Internal.Sorts.SuspendedMacroUse’
+        arising from the first field of ‘D’
+          (type ‘Macrame.Internal.Sorts.SuspendedMacroUse’)
+      Possible fix:
+        use a standalone 'deriving instance' declaration,
+          so you can specify the instance context yourself
+    • When deriving the instance for (Show D)
+
+==================== Macrame: expansion of GeneratedSpliceUseBefore ====================
+
+module GeneratedSpliceUseBefore where
+import Language.Haskell.TH
+import Macrame
+data D
+  = D (SuspendedMacroUse)
+  deriving (Show)
+withSplice :: Macro Decls
+withSplice = Macro
+pure
+  [DataD [] (mkName "Gen") [] Nothing [NormalC (mkName "Gen") []] []]
+t :: Macro (Gen -> Ty)
+t = Macro

@@ -7,16 +7,16 @@ module GeneratedSpliceEmpty where
 
 import Macrame
 
-withSplice :: Macro (Con -> Decls)
-macro withSplice N = [d|
-    data N = N
+withSplice :: Macro Decls
+macro withSplice = [d|
+    data T = T
     pure []
   |]
 
 tagged :: Macro (Expr -> Expr)
 macro tagged x = x
 
-expand withSplice T
+expand withSplice
 
 $(pure [])
 

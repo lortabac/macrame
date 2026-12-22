@@ -22,6 +22,7 @@ module Macrame.Internal.Tags
     tagAnchor,
     shapesOf,
     learnType,
+    localDeclaredOf,
   )
 where
 
@@ -300,10 +301,15 @@ learnType cx ref t = do
     k <-
       gatherWith
         (lookupEntity cx.env)
-        (localDeclared cx.here (resolve cx) cx.decls)
+        (localDeclaredOf cx)
         table.known
         [t]
     learned ref k {cyclic = markCycles cx.here k.declared}
+
+-- | What a local entity declares, from the module's declarations,
+-- whose names resolve where they are written.
+localDeclaredOf :: TagContext -> Entity -> Maybe Declared
+localDeclaredOf cx = localDeclared cx.here (resolve cx) cx.decls
 
 -- | Where errors about a tag's type go: at the tag. They only need a
 -- place and a name to show.

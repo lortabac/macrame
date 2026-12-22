@@ -1,0 +1,19 @@
+SpliceGeneratedName.hs:20:5: error: [GHC-87897]
+    • Exception when trying to run compile-time code:
+        Macrame: a stand-in for a use of a suspended macro was run
+      Code: (litE (integerL (Macrame.Internal.Sorts.suspendedMacroUse)))
+    • In the untyped splice:
+        $(litE (integerL (Macrame.Internal.Sorts.suspendedMacroUse)))
+
+==================== Macrame: expansion of SpliceGeneratedName ====================
+
+module SpliceGeneratedName where
+import Language.Haskell.TH ( integerL, litE )
+import Macrame
+mkGen :: Macro (Con -> Decls)
+mkGen = Macro
+m :: Macro (Gen -> Expr)
+m = Macro
+data Gen = Gen
+y :: Integer
+y = $(litE (integerL (suspendedMacroUse)))

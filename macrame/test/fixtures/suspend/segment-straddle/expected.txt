@@ -1,0 +1,21 @@
+SegmentStraddle.hs:16:13: error:
+    [Macrame] 'Meta' is ambiguous: it could be SegmentStraddle.Meta or SegmentStraddleLib.Meta
+
+==================== Macrame: expansion of SegmentStraddleLib ====================
+
+module SegmentStraddleLib where
+import Macrame
+data Meta = Opt Expr
+==================== Macrame: expansion of SegmentStraddle ====================
+
+module SegmentStraddle where
+import Macrame
+import SegmentStraddleLib ( Meta(..) )
+withSplice :: Macro Decls
+withSplice = Macro
+m :: Macro (Meta -> Expr)
+m = Macro
+y :: Int
+y = suspendedMacroUse
+pure []
+data Meta = Local

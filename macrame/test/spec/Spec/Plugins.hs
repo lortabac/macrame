@@ -13,6 +13,7 @@ module Spec.Plugins
 
     -- * Terms
     termsPlugin,
+    heldPlugin,
 
     -- * Dependencies
     noDependencyPlugin,
@@ -40,7 +41,14 @@ import GHC.Tc.Types (TcGblEnv (..))
 import GHC.Tc.Utils.Monad (updTcRef, writeTcRef)
 import GHC.Types.Name.Occurrence (OccName, occNameString)
 import GHC.Types.Name.Reader (rdrNameOcc)
-import GHC.Types.SrcLoc (GenLocated (..), mkRealSrcLoc, unLoc)
+import GHC.Types.SrcLoc
+  ( GenLocated (..),
+    SrcSpan (..),
+    mkRealSrcLoc,
+    srcSpanStartCol,
+    srcSpanStartLine,
+    unLoc,
+  )
 import GHC.Unit.Module (Module, ModuleName, moduleName, moduleNameString)
 import GHC.Unit.Module.ModSummary (ModSummary (..))
 import GHC.Utils.Outputable
@@ -73,7 +81,7 @@ import Macrame.Internal.Signature
 import Macrame.Internal.Sort (MacroSort, ShapeDecl (..), Tag (..), pprMacroSort, pprSort)
 import Macrame.Internal.Tags (newTagTable, tagContext)
 import Macrame.Internal.Term (pprTerm)
-import Macrame.Internal.Uses (ReadUses (..), readUses)
+import Macrame.Internal.Uses (CheckedUses (..), ReadUses (..), checkUses, readUses)
 import Macrame.Internal.Walk (walk)
 import Spec.Samples (nameOf)
 
@@ -189,7 +197,7 @@ agreePlugin ref =
         ss <- mapM (oneShape env start) (Map.toList a.shapes)
         pure (ms ++ ss)
     oneMacro env start home (o, fromSyntax) = do
-      imported <- importedMacroSort env start Entity {home, occ = o}
+      imported <- importedMacroSort env (const Nothing) start Entity {home, occ = o}
       pure $ case imported.verdict of
         Readable fromIface ->
           agreement
@@ -245,6 +253,31 @@ termsPlugin ref =
     }
   where
     oneLine = showSDocOneLine defaultSDocContext
+
+-- | The plugin, plus a record of the outermost uses whose check is
+-- blocked, as line:column. No suspended macro and no held use is given:
+-- the check alone blocks them.
+heldPlugin :: IORef [String] -> Plugin
+heldPlugin ref =
+  plugin
+    { parsedResultAction = \opts ms r -> do
+        env <- getHscEnv
+        let L _ m = r.parsedResultModule.hpm_module
+            c = collect m.hsmodDecls
+            split = segments c.decls
+        reading <- liftIO (readModule env ms m c split)
+        table <- liftIO (newTagTable reading)
+        let cx = tagContext env ms reading split c.decls
+        used <- liftIO (readUses cx table (walk m))
+        checked <-
+          liftIO (checkUses cx table ms reading.macros c.groups mempty [] c.decls used)
+        let at s = case s of
+              RealSrcSpan p _ ->
+                show (srcSpanStartLine p) ++ ":" ++ show (srcSpanStartCol p)
+              UnhelpfulSpan _ -> "?"
+        liftIO (modifyIORef' ref (++ map at checked.held))
+        parsedResultAction plugin opts ms r
+    }
 
 -- | The plugin, with every file dependency dropped after its
 -- typechecker hook: a user of another module's macros is then not

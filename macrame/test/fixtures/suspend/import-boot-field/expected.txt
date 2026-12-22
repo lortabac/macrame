@@ -1,0 +1,33 @@
+A.hs:9:12: error: [GHC-76037]
+    Not in scope: type constructor or class ‘Feild’
+
+==================== Macrame: expansion of A ====================
+
+module A where
+import Macrame ( Expr )
+data P = P Expr Expr
+==================== Macrame: expansion of B ====================
+
+module B (
+        x, pair
+    ) where
+import {-# SOURCE #-} A ( P(..) )
+import Macrame ( Expr, Macro )
+pair :: Macro (P -> Expr)
+pair = Macro
+x :: (Int, Int)
+x = (1, 2)
+==================== Macrame: expansion of A ====================
+
+module A (
+        P(..), f, y, z
+    ) where
+import B ( x, pair )
+import Macrame ( Expr )
+data P = P Feild Expr
+f :: Int
+f = 1
+y :: (Int, Int)
+y = x
+z :: (Int, Int)
+z = suspendedMacroUse

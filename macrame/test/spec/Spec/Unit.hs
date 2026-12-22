@@ -52,7 +52,7 @@ import Macrame (plugin)
 import Macrame.Internal.Declared
   ( Constructor (..),
     DataDecl (..),
-    Declared (..),
+    Declared (DataType, NotAType, SourceOnly, Synonym, Unavailable),
     Form (..),
     Head (..),
     Lookup (..),
@@ -64,6 +64,7 @@ import Macrame.Internal.Declared
 import Macrame.Internal.Diagnostic
   ( Control (..),
     Diagnostic (..),
+    Global (..),
     Level (..),
     LocalBinder (..),
     MalformedShape (..),
@@ -74,6 +75,7 @@ import Macrame.Internal.Diagnostic
     SignatureProblem (..),
     SortMismatch (..),
     SortProblem (DeclsNotAResult),
+    Unseen (..),
     UnusedMacroLocal (..),
     level,
   )
@@ -82,7 +84,7 @@ import Macrame.Internal.Options
   ( BadNumber (..),
     LimitOption (..),
     MissingValue (..),
-    OptionError (..),
+    OptionError (MissingValue, NotAPositiveNumber, UnexpectedValue, UnknownOption),
     Options (..),
     SwitchOption (..),
     UnexpectedValue (..),
@@ -91,19 +93,20 @@ import Macrame.Internal.Options
     defaultOptions,
     parseOptions,
   )
+import Macrame.Internal.Options qualified as Options
 import Macrame.Internal.Report (wanted)
 import Macrame.Internal.Resolve
   ( Answers (..),
     Fallback (..),
+    GeneratedSplices (..),
     Judged (..),
-    Leftover (..),
     Resolved (..),
     Segment (..),
     Split (..),
     classify,
-    comparable,
+    generatedSplices,
     judgeNames,
-    leftover,
+    lastGroup,
     nextGroup,
     resolveAt,
     segmentOf,
@@ -174,7 +177,14 @@ import Spec.Names (namesTests)
 import Spec.NoCode (noCodeTests)
 import Spec.Parse (parseModuleText)
 import Spec.Pattern (patternTests)
-import Spec.Plugins (Agree (..), Agreement (..), agreePlugin, noAgree, termsPlugin)
+import Spec.Plugins
+  ( Agree (..),
+    Agreement (..),
+    agreePlugin,
+    heldPlugin,
+    noAgree,
+    termsPlugin,
+  )
 import Spec.References (referenceTests)
 import Spec.Regroup (regroupTests)
 import Spec.Samples (nameOf, samples, warningPlugin)
@@ -297,8 +307,19 @@ unitTests tc root buildRoot =
     ++ tableTests tc
     ++ recompileTests tc root buildRoot
     ++ noCodeTests tc root buildRoot
-    ++ [agreement, termsRead]
+    ++ [agreement, termsRead, heldUses]
   where
+    -- Both uses have a tag whose shape names a type not in scope.
+    heldUses = Test "uses: a use whose check is blocked is held" $ do
+      ref <- newIORef []
+      v <- withFixture (heldPlugin ref) "suspend/held-tag-in-use" "held-uses" [] $ \_ _ ->
+        Passed
+      got <- readIORef ref
+      pure $ case v of
+        Passed
+          | got == ["13:5", "16:6"] -> Passed
+          | otherwise -> FailedWith ("got " ++ show got)
+        failed -> failed
     termsRead = Test "terms: the plugin reads uses" $ do
       ref <- newIORef []
       v <- withFixture (termsPlugin ref) "terms/read" "terms-read" [] $ \_ c ->
@@ -412,7 +433,7 @@ optionTests =
           resolveAll = True
         }
     big = show (toInteger (maxBound :: Int) + 1)
-    tooLarge = TooLarge BadNumber {limit = MaxNodes, value = big}
+    tooLarge = Options.TooLarge BadNumber {limit = MaxNodes, value = big}
     badNumbers = "0" :| ["abc", "-5", "+5", "1_000", ""]
     notNumbers =
       fmap (\v -> NotAPositiveNumber BadNumber {limit = MaxDepth, value = v}) badNumbers
@@ -508,6 +529,7 @@ expectedLevel d = case d of
   MacroCycle _ -> "error"
   MacroExpansionTooDeep _ -> "error"
   MacroExpansionTooLarge _ -> "error"
+  SuspendedUseCompiled _ -> "error"
   BadPluginOption _ -> "error"
 
 -- | The constructor names of 'Diagnostic'.
@@ -558,6 +580,7 @@ allNames =
     "UnusedMacroLocal",
     "GeneratedNameMismatch",
     "MetadataOperatorInScope",
+    "SuspendedUseCompiled",
     "BadPluginOption"
   ]
 
@@ -667,25 +690,33 @@ resolveTests =
       let z = Entity modA (mkVarOcc "z")
        in expect (entities (resolve mempty (Orig z.home z.occ))) [z],
     Test "classify: the same entities" . pure $
-      case classify [ax, bx] [bx, ax] of
+      case classify unseen [ax, bx] [bx, ax] of
         Nothing -> Passed
         Just _ -> FailedWith "a difference",
     Test "classify: an unseen definition" . pure $
-      case classify [] [ax] of
-        Just UnseenDefinition -> Passed
+      case classify unseen [] [ax] of
+        Just (UnseenDefinition NotGenerated) -> Passed
+        _ -> FailedWith "wrong reason",
+    Test "classify: a generated definition" . pure $
+      case classify (const (GeneratedAt noSrcSpan)) [] [ax] of
+        Just (UnseenDefinition (GeneratedAt _)) -> Passed
         _ -> FailedWith "wrong reason",
     Test "classify: unseen candidates" . pure $
-      case (classify [ax] [ax, bx], classify [] [ax, bx]) of
+      case (classify unseen [ax] [ax, bx], classify unseen [] [ax, bx]) of
         (Just (UnseenCandidates _), Just (UnseenCandidates _)) -> Passed
         _ -> FailedWith "wrong reason",
     Test "classify: a disagreement" . pure $
-      case (classify [ax] [bx], classify [ax] [], classify [ax, by] [ax, bx]) of
+      case ( classify unseen [ax] [bx],
+             classify unseen [ax] [],
+             classify unseen [ax, by] [ax, bx]
+           ) of
         (Just (Disagreement _), Just (Disagreement _), Just (Disagreement _)) -> Passed
         _ -> FailedWith "wrong reason",
     Test "resolve: a type variable never resolves" . pure $
       expect (entities (resolve (importScope [spec "A" True Nothing]) tyVar)) []
   ]
   where
+    unseen = const NotGenerated
     tyVar = mkRdrUnqual (mkTyVarOcc "a")
     expect got want
       | got == want = Passed
@@ -861,16 +892,22 @@ syntaxTests toolchain =
        in if segmentOf split.splices (pos 4 10) == Segment 2
             then Passed
             else FailedWith "wrong segment",
-    parsed "comparable: a line left as written drops from its segment on" leftText $ \m ->
-      let split = segments m.hsmodDecls
-       in kept (comparable (leftover split.splices m.hsmodDecls) threeSegments) [1],
-    parsed "comparable: a generated splice drops its own segment" generatedText $ \m ->
+    parsed "generated splices: one an expansion generated" generatedText $ \m ->
       -- The second splice stands for one an expansion generated.
       let splices = take 1 (segments m.hsmodDecls).splices
-       in kept (comparable (leftover splices m.hsmodDecls) threeSegments) [1, 3],
-    parsed "comparable: with neither, nothing is dropped" stagedText $ \m ->
+          got = generatedSplices splices m.hsmodDecls
+       in if got.segments == [Segment 2] then Passed else FailedWith "wrong segments",
+    parsed "generated splices: none" stagedText $ \m ->
       let split = segments m.hsmodDecls
-       in kept (comparable (leftover split.splices m.hsmodDecls) threeSegments) [1, 2, 3],
+          got = generatedSplices split.splices m.hsmodDecls
+       in if null got.segments then Passed else FailedWith "some found",
+    lastTest
+      "groups: a segment with a generated splice waits for its last group"
+      [1]
+      [Just 1, Nothing, Just 2]
+      [False, True, True],
+    lastTest "groups: with no generated splice, each group is last" [] [Just 1, Just 2] $
+      [True, True],
     groupsTest
       "groups: an empty group takes the next segment"
       []
@@ -927,25 +964,21 @@ syntaxTests toolchain =
     localText = "module Local where\nx = 1\n"
     pos l c = let p = mkSrcLoc (fsLit "Test.hs") l c in mkSrcSpan p p
     places = [(5, 10), (7, 1)]
-    threeSegments =
-      [ MkResolved
-          { name = mkRdrUnqual (mkVarOcc "x"),
-            at = noSrcSpan,
-            segment = Segment k,
-            found = NotInScope,
-            fallback = Nothing
-          }
-      | k <- [1, 2, 3]
-      ]
+    -- The segments the groups compare, and whether each is the last
+    -- of its segment.
+    runGroups generated found =
+      let start = startGroups (GeneratedSplices (map Segment generated))
+          step (ks, g) f =
+            let (k, g') = nextGroup (Segment <$> f) g in (ks ++ [(k, lastGroup k g')], g')
+       in fst (foldl step ([], start) found)
     groupsTest n generated found want =
       Test n . pure $
-        let start = startGroups Leftover {written = [], generated = map Segment generated}
-            step (ks, g) f = let (k, g') = nextGroup (Segment <$> f) g in (ks ++ [k], g')
-            got = [k | Segment k <- fst (foldl step ([], start) found)]
+        let got = [k | (Segment k, _) <- runGroups generated found]
          in if got == want then Passed else FailedWith ("got " ++ show got)
-    kept rs want =
-      let got = [k | MkResolved {segment = Segment k} <- rs]
-       in if got == want then Passed else FailedWith ("got " ++ show got)
+    lastTest n generated found want =
+      Test n . pure $
+        let got = map snd (runGroups generated found)
+         in if got == want then Passed else FailedWith ("got " ++ show got)
 
 definitionsText :: String
 definitionsText =
@@ -1045,18 +1078,6 @@ lineAfterSplice =
     ]
 
 -- | A line in segment 2 of 3.
-leftText :: String
-leftText =
-  unlines
-    [ "module Local where",
-      "before = 1",
-      "$(pure [])",
-      "expand m before",
-      "after = 2",
-      "$(pure [])",
-      "last = 3"
-    ]
-
 -- | Two splices: three segments.
 generatedText :: String
 generatedText =
@@ -1234,9 +1255,13 @@ readerTests tc =
       "Macro (Apply Two)"
       (Gives "Macro (Expr, Expr)"),
     readsAs "an unsaturated synonym as a sort" ["type Two a = (a, a)"] "Macro Two" $
-      Gives "blocked: WrongKinds",
+      Gives "MalformedSignature WrongKind Two",
     readsAs "a cycle of synonyms" ["type A = B", "type B = A"] "Macro A" $
-      Gives "blocked: SynonymCycle",
+      Gives "MalformedSignature CyclicSynonym A",
+    readsAs "a cycle in a shape" ["type A = B", "type B = A", "data D = D A"] "Macro D" $
+      Gives "MalformedShape FieldCyclicSynonym D A",
+    readsAs "wrong kinds in a shape" ["data D = D (Expr Expr)"] "Macro D" $
+      Gives "MalformedShape FieldWrongKind D Expr Expr",
     readsAs
       "a wildcard binder"
       ["type W _ = Expr"]
@@ -1322,7 +1347,7 @@ readerTests tc =
     readsAs "a good shape of another package in a field" ["data W = W Point"] "Macro W" $
       AsWritten,
     readsAs "a field that does not load" ["data W = W BadBox"] "Macro W" $
-      Gives "blocked: Unloadable",
+      Gives "MalformedSignature Unloadable Gone",
     readsAs "a recursive type of another package" ["data W = W IntList"] "Macro W" $
       Gives (shape "FieldNotASort W IntList"),
     readsAs "mutually recursive types of another package" ["data W = W Pong"] "Macro W" $
@@ -1331,8 +1356,11 @@ readerTests tc =
       Gives (shape "FieldNotASort W Opt Expr"),
     readsAs "Decls in a shape of another package" ["data W = W DeclsBox"] "Macro W" $
       Gives declsHere,
-    readsAs "a blocker after a bad type" ["data W = W (Int, BadBox)"] "Macro W" $
-      Gives "blocked: Unloadable",
+    readsAs "no load after a bad type" ["data W = W (Int, BadBox)"] "Macro W" $
+      Gives
+        ( shape "FieldNotASort W (Int, BadBox)"
+            ++ " MalformedSignature Unloadable Gone"
+        ),
     readsAs "Decls after a bad type in a field" ["data W = W (Int, DeclsBox)"] "Macro W" $
       Gives (shape "FieldNotASort W (Int, DeclsBox)" ++ " " ++ declsHere),
     readsAs
@@ -1370,23 +1398,27 @@ readerTests tc =
       ["type Ignore x = Expr"]
       "Macro (Ignore Bad)"
       $ Gives "blocked: NameNotInScope",
-    readsAs "wrong kinds" [] "Macro Expr Expr" (Gives "blocked: WrongKinds"),
-    readsAs "a type that does not load" [] "Macro Gone" (Gives "blocked: Unloadable"),
-    readsAs "blocked wins over unreadable" ["type Two a = (a, a)"] "Macro (Show -> Two)" $
-      Gives "blocked: WrongKinds",
+    readsAs "wrong kinds" [] "Macro Expr Expr" $
+      Gives "MalformedSignature WrongKind Macro Expr Expr",
+    readsAs "a type that does not load" [] "Macro Gone" $
+      Gives "MalformedSignature Unloadable Gone",
+    readsAs "every error" ["type Two a = (a, a)"] "Macro (Show -> [Two])" $
+      Gives "MalformedSignature NotASort MalformedSignature WrongKind Two",
+    readsAs "blocked wins" ["type Two a = (a, a)"] "Macro (Exprr -> Two)" $
+      Gives "blocked: NameNotInScope",
     readsAs "a synonym applied to itself" ["type Ap f = f f"] "Macro (Ap Ap)" $
-      Gives "blocked: WrongKinds",
+      Gives "MalformedSignature WrongKind Ap Ap",
     readsAs "a synonym that grows" ["type Ap f = [f f]"] "Macro (Ap Ap)" $
-      Gives "blocked: WrongKinds",
+      Gives "MalformedSignature TooLarge",
     readsAs "a parameter given a list" ["type Ap f = f Expr"] "Macro (Ap [Expr])" $
-      Gives "blocked: WrongKinds",
+      Gives "MalformedSignature WrongKind Ap [Expr]",
     readsAs "a parameter given unit" ["type Ap f = f Expr"] "Macro (Ap ())" $
-      Gives "blocked: WrongKinds",
+      Gives "MalformedSignature WrongKind Ap ()",
     readsAs
       "a cycle through a kind signature"
       ["type A = (B :: Expr)", "type B = A"]
       "Macro A"
-      (Gives "blocked: SynonymCycle"),
+      (Gives "MalformedSignature CyclicSynonym A"),
     readsAs "a name not in scope in a kind" [] "Macro ((Exprr :: Expr) -> Expr)" $
       Gives "blocked: NameNotInScope",
     readsAs "a name not in scope in a context" [] "Show Exprr => Macro Expr" $
@@ -1556,9 +1588,6 @@ describeVerdict v = case v of
     reason r = case r of
       NameNotInScope _ -> "NameNotInScope"
       NameAmbiguous _ _ -> "NameAmbiguous"
-      WrongKinds -> "WrongKinds"
-      SynonymCycle _ -> "SynonymCycle"
-      Unloadable _ -> "Unloadable"
       InvolvesSuspended _ -> "InvolvesSuspended"
     diagnostic d = case d of
       MalformedSignature p ->
@@ -1569,6 +1598,11 @@ describeVerdict v = case v of
           SignatureHasContext -> "SignatureHasContext"
           NotMacroForm -> "NotMacroForm"
           NotASortType _ -> "NotASortType"
+          WrongKind (Shown t) -> "WrongKind " ++ oneLine t
+          CyclicSynonym n -> "CyclicSynonym " ++ occNameString (rdrNameOcc n)
+          TooLarge -> "TooLarge"
+          Unloadable n -> "Unloadable " ++ occNameString (rdrNameOcc n)
+          NotInSource g -> "NotInSource " ++ occNameString g.name
       MalformedShape p ->
         "MalformedShape " ++ case p.problem of
           RecordSyntax -> "RecordSyntax"
@@ -1581,6 +1615,15 @@ describeVerdict v = case v of
           FieldNotASort (Shown t) ->
             unwords ["FieldNotASort", occNameString (rdrNameOcc p.shape), oneLine t]
           ThroughSourceImport -> "ThroughSourceImport"
+          FieldWrongKind (Shown t) ->
+            unwords ["FieldWrongKind", occNameString (rdrNameOcc p.shape), oneLine t]
+          FieldCyclicSynonym n ->
+            unwords
+              [ "FieldCyclicSynonym",
+                occNameString (rdrNameOcc p.shape),
+                occNameString (rdrNameOcc n)
+              ]
+          FieldTooLarge -> "FieldTooLarge " ++ occNameString (rdrNameOcc p.shape)
       SortMismatch MkSortMismatch {problem = DeclsNotAResult _} ->
         "SortMismatch DeclsNotAResult"
       other -> nameOf other
@@ -1737,13 +1780,13 @@ recordedText =
 judgeTests :: [Test]
 judgeTests =
   [ judged "judge: GHC finds only the type spelling" [ax] (Just []) $ \r -> case r of
-      Just (AboutType UnseenDefinition) -> True
+      Just (AboutType (UnseenDefinition NotGenerated)) -> True
       _ -> False,
     judged "judge: GHC finds both spellings" [ax] (Just [bx]) $ \r -> case r of
-      Just (AboutType UnseenDefinition) -> True
+      Just (AboutType (UnseenDefinition NotGenerated)) -> True
       _ -> False,
     judged "judge: GHC finds only the data spelling" [] (Just [bx]) $ \r -> case r of
-      Just (AboutFallback UnseenDefinition) -> True
+      Just (AboutFallback (UnseenDefinition (GeneratedAt _))) -> True
       _ -> False,
     judged "judge: missed on both sides" [] (Just []) $ \r -> case r of
       Nothing -> True
@@ -1754,10 +1797,18 @@ judgeTests =
   ]
   where
     -- The plugin found nothing, for either spelling.
+    -- Only the data spelling counts as generated: each spelling is
+    -- judged by its own name.
     judged n ghcType ghcData ok =
       Test n . pure $
-        let answers g = Answers {plugin = [], ghc = g}
-         in if ok (judgeNames (answers ghcType) (answers <$> ghcData))
+        let answers w g = Answers {name = w, plugin = [], ghc = g}
+            typeName = mkRdrUnqual (mkTcOcc "X")
+            dataName = mkRdrUnqual (mkDataOcc "X")
+            unseen w _
+              | w == dataName = GeneratedAt noSrcSpan
+              | otherwise = NotGenerated
+            judgedAs = judgeNames unseen (answers typeName ghcType)
+         in if ok (judgedAs (answers dataName <$> ghcData))
               then Passed
               else FailedWith "wrong result"
 

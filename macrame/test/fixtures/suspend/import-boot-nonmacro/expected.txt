@@ -1,0 +1,2 @@
+NonMacroA.hs:20:12: error:
+    [Macrame] 'pair' is not a macro: it has no 'macro' clauses

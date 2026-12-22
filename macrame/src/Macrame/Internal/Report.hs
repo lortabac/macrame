@@ -74,7 +74,7 @@ import Macrame.Internal.Options
   ( BadNumber (..),
     LimitOption (..),
     MissingValue (..),
-    OptionError (..),
+    OptionError (MissingValue, NotAPositiveNumber, UnexpectedValue, UnknownOption),
     Options,
     SwitchOption (..),
     UnexpectedValue (..),
@@ -87,6 +87,7 @@ import Macrame.Internal.Options
     switchName,
     warningOn,
   )
+import Macrame.Internal.Options qualified as Options
 import Macrame.Internal.Sort (Sort, pprSort)
 import Prelude hiding ((<>))
 
@@ -244,31 +245,7 @@ message d = case d of
       )
   MissingMacroSignature p ->
     line (text "The macro" <+> q p.macro <+> text "has no signature")
-  MalformedSignature p -> line $ case p.problem of
-    NotASort t ->
-      text "The signature of"
-        <+> q p.macro
-        <+> text "uses"
-        <+> q t
-        <> text ", which is neither a sort nor a data or newtype declaration"
-    HasForall ->
-      text "The signature of" <+> q p.macro <+> text "cannot have a 'forall'"
-    MisplacedArrow ->
-      text "In the signature of"
-        <+> q p.macro
-        <> text ", '->' can only separate the parameters of a 'Macro (...)'"
-    SignatureHasContext ->
-      text "The signature of" <+> q p.macro <+> text "cannot have a context"
-    NotMacroForm ->
-      text "The signature of"
-        <+> q p.macro
-        <+> text "must have the form 'Macro (...)'"
-    NotASortType t ->
-      text "The signature of"
-        <+> q p.macro
-        <+> text "uses the type"
-        <+> shown t
-        <> text ", which is not a sort"
+  MalformedSignature p -> signatureMessage p.macro p.problem
   MalformedNameBinding p -> case p.problem of
     NotANameBinding _ ->
       line (text "A name binding must have the form 'Placeholder = name expression'")
@@ -361,8 +338,12 @@ message d = case d of
       text "':@' cannot be mixed with" <+> q op <+> text "in one operator chain"
     NotATag ->
       text "The right side of ':@' must be a tag, alone or applied to its fields"
-  MalformedShape p ->
-    line (q p.shape <+> text "cannot be a shape: it" <+> shapeProblem p.problem)
+  MalformedShape p -> line $ case p.problem of
+    FieldTooLarge ->
+      q p.shape
+        <+> text "cannot be a shape: unfolding the type synonyms of a field takes"
+        <+> text "too many steps"
+    problem -> q p.shape <+> text "cannot be a shape: it" <+> shapeProblem problem
   QuotationInMacro p -> line $ case p.problem of
     QuotationNotWholeBody ->
       text
@@ -370,34 +351,7 @@ message d = case d of
         \or [t| ... |]"
     QuotationInExpand -> text "A quotation cannot be an argument of 'expand'"
   MalformedExpand _ -> line (text "'expand' must be applied to the name of a macro")
-  UnknownMacro p -> line $ case p.reason of
-    NotInScope AfterExpand ->
-      q p.name <+> text "is not in scope; 'expand' needs the name of a macro"
-    NotInScope (AtParameter a) ->
-      text "The"
-        <+> text (ordinal a.position)
-        <+> text "argument of"
-        <+> q a.macro
-        <+> text "must be the name of a macro, but"
-        <+> q p.name
-        <+> text "is not in scope"
-    NotInScope (AtSort s) ->
-      q p.name
-        <+> text "is not in scope; a macro of sort"
-        <+> shown s
-        <+> text "is needed here"
-    NotAMacro -> q p.name <+> text "is not a macro: it has no 'macro' clauses"
-    OnlyThroughSource ->
-      q p.name
-        <+> text "is a macro, but macros cannot be used through a {-# SOURCE #-} import"
-    NoTable m ->
-      q p.name
-        <+> text "is a macro of module"
-        <+> q m
-        <> text ", but"
-        <+> q m
-        <+> text "has no macro table: it was compiled without the plugin,"
-        <+> text "or without code generation in an earlier run of the compiler"
+  UnknownMacro p -> unknownMacro p.name p.reason
   AmbiguousMacro p ->
     line $
       text "The macro name"
@@ -478,18 +432,35 @@ message d = case d of
             <> text ", but GHC"
             <+> ghcAnswer a.ghc
         )
-        [nest 4 (text "This is a bug in Macrame; please report it.")]
-    UnseenDefinition ->
+        [bugNote]
+    UnseenDefinition (GeneratedAt at) ->
       lines'
         ( text "Macros cannot use"
             <+> q p.name
-            <> text ": a Template Haskell splice or an expansion defines it"
+            <> text ": the use at"
+            <+> position at
+            <+> text "generates it"
+        )
+        [ nest 4 $
+            text "A macro signature or a shape can only name types that the source"
+              <+> text "of module"
+              <+> q p.inModule
+              <+> text "defines or imports, not a type a macro generates."
+        ]
+    UnseenDefinition NotGenerated ->
+      lines'
+        ( text "Macros cannot use"
+            <+> q p.name
+            <> text ": it is defined by something macros can't see, such as a"
+            <+> text "Template Haskell splice"
         )
         [ nest 4 $
             text "Macros only see the names that the source of module"
               <+> q p.inModule
               <+> text "defines or imports."
         ]
+    UnreportedAmbiguity c ->
+      line (q p.name <+> text "is ambiguous: it could be" <+> alternatives c)
     UnseenCandidates c ->
       lines'
         (q p.name <+> text "is ambiguous: it could be" <+> alternatives c)
@@ -668,9 +639,14 @@ message d = case d of
               <+> text "brings an operator ':@' into scope, which macros read as metadata"
       )
       [turnOff WarnMetadataOperator]
+  SuspendedUseCompiled _ ->
+    lines'
+      ( text "This use of a suspended macro was compiled: nothing reported the name"
+          <+> text "that suspended the macro"
+      )
+      [bugNote]
   BadPluginOption p -> line (optionError p.problem)
   where
-    line s = lines' s []
     expanded e first = lines' first (clauseLine e ++ chainLines e)
     -- The message's own lines, then the quoted line and the chain.
     typeNamed r first = typeNamed' r first []
@@ -683,6 +659,14 @@ message d = case d of
 -- | A message: the first line, then the lines below it.
 lines' :: SDoc -> [SDoc] -> SDoc
 lines' first rest = vcat (text "[Macrame]" <+> first : rest)
+
+-- | The line under a message about a bug of the plugin.
+bugNote :: SDoc
+bugNote = nest 4 (text "This is a bug in Macrame; please report it.")
+
+-- | A message of one line.
+line :: SDoc -> SDoc
+line s = lines' s []
 
 turnOff :: WarningOption -> SDoc
 turnOff w =
@@ -715,7 +699,7 @@ optionError e = case e of
       <+> text (limitName b.limit)
       <+> text "needs a positive whole number, not"
       <+> doubleQuotes (text b.value)
-  TooLarge b ->
+  Options.TooLarge b ->
     text "The value"
       <+> doubleQuotes (text b.value)
       <+> text "of option"
@@ -854,6 +838,113 @@ loopWordUse u = text $ case u of
   LoopAsTag -> "used as a tag"
   LoopNamedMacro -> "the name of a macro"
 
+-- | The message about a name that is not a macro.
+unknownMacro :: RdrName -> UnknownReason -> SDoc
+unknownMacro n r = case r of
+  NotInScope AfterExpand ->
+    line (q n <+> text "is not in scope; 'expand' needs the name of a macro")
+  NotInScope (AtParameter a) ->
+    line $
+      text "The"
+        <+> text (ordinal a.position)
+        <+> text "argument of"
+        <+> q a.macro
+        <+> text "must be the name of a macro, but"
+        <+> q n
+        <+> text "is not in scope"
+  NotInScope (AtSort s) ->
+    line $
+      q n
+        <+> text "is not in scope; a macro of sort"
+        <+> shown s
+        <+> text "is needed here"
+  NotAMacro -> line (q n <+> text "is not a macro: it has no 'macro' clauses")
+  OnlyThroughSource ->
+    line $
+      q n
+        <+> text "is a macro, but macros cannot be used through a {-# SOURCE #-} import"
+  NoTable m ->
+    line $
+      q n
+        <+> text "is a macro of module"
+        <+> q m
+        <> text ", but"
+        <+> q m
+        <+> text "has no macro table: it was compiled without the plugin,"
+        <+> text "or without code generation in an earlier run of the compiler"
+  SortUnreadable t -> unloadable imported t
+  TypeNotInSource g -> notInSource imported g
+  where
+    imported = text "The signature of the imported macro" <+> q n
+
+-- | The message about a signature problem. The name is the macro's.
+signatureMessage :: RdrName -> SignatureProblem -> SDoc
+signatureMessage m p = case p of
+  NotASort t ->
+    line $
+      whose
+        <+> text "uses"
+        <+> q t
+        <> text ", which is neither a sort nor a data or newtype declaration"
+  HasForall -> line (whose <+> text "cannot have a 'forall'")
+  MisplacedArrow ->
+    line $
+      text "In the signature of"
+        <+> q m
+        <> text ", '->' can only separate the parameters of a 'Macro (...)'"
+  SignatureHasContext -> line (whose <+> text "cannot have a context")
+  NotMacroForm -> line (whose <+> text "must have the form 'Macro (...)'")
+  NotASortType t ->
+    line (whose <+> text "uses the type" <+> shown t <> text ", which is not a sort")
+  WrongKind t ->
+    lines'
+      (whose <+> text "uses the type" <+> shown t <> text ", which has the wrong kind")
+      [ nest 4 $
+          text "A sort has kind Type: 'Macro', '[]', tuples and ':::' need all"
+            <+> text "their arguments, and 'Expr', 'Ty', 'Var', 'Con', 'Str',"
+            <+> text "'Decls' and shapes take none."
+      ]
+  CyclicSynonym n ->
+    line (whose <+> text "uses" <+> q n <> text ", a type synonym in a cycle")
+  TooLarge ->
+    line $
+      whose
+        <+> text "is too large to read: unfolding its type synonyms takes too many steps"
+  Unloadable n -> unloadable whose n
+  NotInSource g -> notInSource whose g
+  where
+    whose = text "The signature of" <+> q m
+
+-- | A signature that names a type that could not be loaded. The words
+-- before say whose signature.
+unloadable :: SDoc -> RdrName -> SDoc
+unloadable whose n =
+  lines'
+    (whose <+> text "names" <+> q n <> text ", which could not be loaded")
+    [bugNote]
+
+-- | A signature that names a type of the module being compiled that its
+-- source does not declare. The words before say whose signature.
+notInSource :: SDoc -> Global -> SDoc
+notInSource whose g =
+  lines'
+    ( whose
+        <+> text "names"
+        <+> q g.name
+        <+> text "of module"
+        <+> q g.home
+        <> text ", but the source of"
+        <+> q g.home
+        <+> text "does not declare"
+        <+> q g.name
+        <> text ": a Template Haskell splice or an expansion defines it"
+    )
+    [ nest 4 $
+        text "Macros only see the names that the source of module"
+          <+> q g.home
+          <+> text "defines or imports."
+    ]
+
 shapeProblem :: ShapeProblem -> SDoc
 shapeProblem s = case s of
   RecordSyntax -> text "uses record syntax"
@@ -865,6 +956,12 @@ shapeProblem s = case s of
   OperatorConstructor -> text "has an operator constructor"
   FieldNotASort t ->
     text "has a field of type" <+> shown t <> text ", which is not a sort"
+  FieldWrongKind t ->
+    text "has a field of type" <+> shown t <> text ", which has the wrong kind"
+  FieldCyclicSynonym n ->
+    text "has a field whose type uses" <+> q n <> text ", a type synonym in a cycle"
+  -- Not about it: see 'message'.
+  FieldTooLarge -> empty
   ThroughSourceImport ->
     text
       "comes through a {-# SOURCE #-} import, which does not give its \

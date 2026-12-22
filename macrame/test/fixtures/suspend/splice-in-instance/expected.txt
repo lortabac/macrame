@@ -1,0 +1,18 @@
+SpliceInInstance.hs:15:28: error: [GHC-87897]
+    • Exception when trying to run compile-time code:
+        Macrame: a stand-in for a use of a suspended macro was run
+      Code: (litE (integerL (Macrame.Internal.Sorts.suspendedMacroUse)))
+    • In the untyped splice:
+        $(litE (integerL (Macrame.Internal.Sorts.suspendedMacroUse)))
+
+==================== Macrame: expansion of SpliceInInstance ====================
+
+module SpliceInInstance where
+import Language.Haskell.TH
+import Macrame
+e :: Macro (Expr -> Exprr)
+e = Macro
+class C a where
+  c :: a -> Integer
+instance C Int where
+  c _ = $(litE (integerL (suspendedMacroUse)))

@@ -1,0 +1,5 @@
+KindErrorShape.hs:13:15: error:
+    [Macrame] 'Meta' cannot be a shape: it has a field of type Expr Expr, which has the wrong kind
+
+KindErrorShape.hs:16:23: error:
+    [Macrame] 'Meta' cannot be a shape: it has a field of type Expr Expr, which has the wrong kind

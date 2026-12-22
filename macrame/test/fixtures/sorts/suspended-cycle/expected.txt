@@ -1,4 +1,2 @@
-SuspendedCycle.hs:5:1: error: [GHC-97522]
-    Cycle in type synonym declarations:
-      SuspendedCycle.hs:5:1-10: type A = B
-      SuspendedCycle.hs:7:1-10: type B = A
+SuspendedCycle.hs:9:17: error:
+    [Macrame] The signature of 'cyclic' uses 'A', a type synonym in a cycle

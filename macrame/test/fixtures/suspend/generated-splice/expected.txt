@@ -1,0 +1,17 @@
+GeneratedSplice.hs:17:13: error:
+    [Macrame] Macros cannot use 'Gen': it is defined by something macros can't see, such as a Template Haskell splice
+        Macros only see the names that the source of module 'GeneratedSplice' defines or imports.
+
+==================== Macrame: expansion of GeneratedSplice ====================
+
+module GeneratedSplice where
+import Language.Haskell.TH
+import Macrame
+withSplice :: Macro Decls
+withSplice = Macro
+pure
+  [DataD [] (mkName "Gen") [] Nothing [NormalC (mkName "Gen") []] []]
+m :: Macro (Gen -> Expr)
+m = Macro
+x :: Int
+x = suspendedMacroUse

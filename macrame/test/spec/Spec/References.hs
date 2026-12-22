@@ -412,7 +412,7 @@ expansionTests tc =
       pure $ case r of
         Left e -> FailedWith e
         Right s ->
-          let ds = (expandModule s.env s.uses s.decls).diagnostics
+          let ds = (expandModule s.env s.uses mempty s.decls).diagnostics
            in if length ds == 1 then Passed else FailedWith (show (map oneMessage ds)),
     Test "references: expansion: each identifier that lands is recorded once" $ do
       r <- setup tc ["macro double x = x", "macro c = expand double foo", "y = expand c"]
@@ -913,7 +913,7 @@ mismatchTests tc =
       pure $ case r of
         Left e -> FailedWith e
         Right s ->
-          let ds = (expandModule (withRefs refs s).env s.uses s.decls).diagnostics
+          let ds = (expandModule (withRefs refs s).env s.uses mempty s.decls).diagnostics
               got =
                 [ (occNameString (rdrNameOcc p.name), start p.at, start p.generatedAt)
                 | GeneratedNameMismatch p <- ds

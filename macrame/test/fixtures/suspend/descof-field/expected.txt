@@ -1,0 +1,13 @@
+DescOfField.hs:8:19: error: [GHC-76037]
+    Not in scope: type constructor or class ‘Tyy’
+    Suggested fix: Perhaps use ‘Ty’ (imported from Macrame)
+
+==================== Macrame: expansion of DescOfField ====================
+
+module DescOfField where
+import Macrame
+e :: Macro (Ty -> Tyy)
+e = Macro
+data T = T (SuspendedMacroUse)
+names :: Macro (DataDesc -> Decls)
+names = Macro

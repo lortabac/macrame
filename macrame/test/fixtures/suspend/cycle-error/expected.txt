@@ -1,0 +1,2 @@
+CycleError.hs:11:17: error:
+    [Macrame] The signature of 'cyclic' uses 'A', a type synonym in a cycle

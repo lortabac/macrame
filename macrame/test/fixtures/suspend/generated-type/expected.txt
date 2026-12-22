@@ -1,0 +1,7 @@
+GeneratedType.hs:12:13: error:
+    [Macrame] Macros cannot use 'Gen': the use at GeneratedType.hs:20:1 generates it
+        A macro signature or a shape can only name types that the source of module 'GeneratedType' defines or imports, not a type a macro generates.
+
+GeneratedType.hs:15:17: error:
+    [Macrame] Macros cannot use 'Gen': the use at GeneratedType.hs:20:1 generates it
+        A macro signature or a shape can only name types that the source of module 'GeneratedType' defines or imports, not a type a macro generates.

@@ -1,0 +1,2 @@
+A.hs:9:12: error:
+    [Macrame] 'foo' is not a macro: it has no 'macro' clauses

@@ -2,7 +2,7 @@
 
 module GeneratedSplice where
 import Macrame
-withSplice :: Macro (Con -> Decls)
+withSplice :: Macro Decls
 withSplice = Macro
 x :: (Int, Int)
 x = (2, 1)
