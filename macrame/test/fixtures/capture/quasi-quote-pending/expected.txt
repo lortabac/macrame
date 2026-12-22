@@ -1,0 +1,21 @@
+==================== Macrame: expansion of PendingQuoter ====================
+
+module PendingQuoter (
+        decs
+    ) where
+import Language.Haskell.TH.Quote ( QuasiQuoter(..) )
+decs :: QuasiQuoter
+decs
+  = QuasiQuoter
+      {quoteExp = undefined, quotePat = undefined, quoteType = undefined,
+       quoteDec = const (pure [])}
+==================== Macrame: expansion of QuasiQuotePending ====================
+
+module QuasiQuotePending where
+import Macrame
+import PendingQuoter ( decs )
+sumOf :: Macro (Expr -> Expr)
+sumOf = Macro
+[decs|anything|]
+f :: Int
+f = (sum [1, 2])

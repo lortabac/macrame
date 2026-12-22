@@ -132,6 +132,7 @@ module Macrame.Internal.Diagnostic
 
     -- * Stand-ins
     SuspendedUseCompiled (..),
+    Caught (..),
 
     -- * Options
     BadPluginOption (..),
@@ -1015,7 +1016,18 @@ data OperatorSource = DefinedIn ModuleName | ImportedFrom ModuleName
 -- Stand-ins
 
 -- | Where the use is.
-newtype SuspendedUseCompiled = MkSuspendedUseCompiled {at :: SrcSpan}
+data SuspendedUseCompiled = MkSuspendedUseCompiled
+  { at :: SrcSpan,
+    -- | Which hook found it: it picks the message.
+    caught :: Caught
+  }
+
+-- | Where the plugin found the stand-in.
+data Caught
+  = -- | In the module GHC typechecked.
+    AfterTypechecking
+  | -- | In a splice GHC was about to run.
+    BeforeSplice
 
 -- Options
 

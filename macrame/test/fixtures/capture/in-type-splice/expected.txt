@@ -1,0 +1,4 @@
+InTypeSplice.hs:13:46: error:
+    [Macrame] The name 'sum' from a clause lands inside the scope of a local variable of the same name, bound at InTypeSplice.hs:13:12
+        sum  (InTypeSplice.hs:9:18)
+      in the expansion of InTypeSplice.sumOf, used at InTypeSplice.hs:13:46

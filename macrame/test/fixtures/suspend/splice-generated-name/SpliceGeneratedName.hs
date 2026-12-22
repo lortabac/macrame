@@ -1,8 +1,7 @@
 {-# LANGUAGE TemplateHaskell #-}
--- A known limit: m's signature names a type that a line of the module
--- generates, so GHC's renamer reports nothing. It runs the splice
--- around the stand-in before the plugin compares the names, and the
--- stand-in is run.
+-- m's signature names a type that a line of the module generates, so
+-- GHC's renamer reports nothing and would run the splice. The plugin
+-- reports the name first.
 module SpliceGeneratedName where
 
 import Language.Haskell.TH (integerL, litE)

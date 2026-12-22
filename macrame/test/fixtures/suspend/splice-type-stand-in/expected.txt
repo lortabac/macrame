@@ -1,0 +1,3 @@
+SpliceTypeStandIn.hs:8:13: error: [GHC-76037]
+    Not in scope: type constructor or class ‘Tyy’
+    Suggested fix: Perhaps use ‘Ty’ (imported from Macrame)

@@ -1,0 +1,1 @@
+-package template-haskell -fplugin-opt=Macrame:dump-expansions

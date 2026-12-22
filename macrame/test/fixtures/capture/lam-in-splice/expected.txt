@@ -1,0 +1,4 @@
+LamInSplice.hs:13:18: error:
+    [Macrame] The name 'sum' from a clause lands inside the scope of a local variable of the same name, bound at LamInSplice.hs:13:18
+        sum  (LamInSplice.hs:8:18)
+      in the expansion of LamInSplice.lam, used at LamInSplice.hs:13:18

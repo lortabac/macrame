@@ -1,0 +1,2 @@
+SpliceAnnStraddle.hs:13:13: error:
+    [Macrame] 'Meta' is ambiguous: it could be SpliceAnnStraddle.Meta or SpliceAnnStraddleLib.Meta

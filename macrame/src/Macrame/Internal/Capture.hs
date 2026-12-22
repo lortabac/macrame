@@ -11,6 +11,8 @@ module Macrame.Internal.Capture
     -- * Checking
     Captures (..),
     captured,
+    capturedInSplice,
+    localsInSplice,
 
     -- * Internal
 
@@ -19,16 +21,18 @@ module Macrame.Internal.Capture
   )
 where
 
+import Control.Applicative ((<|>))
 import Data.Data (Data, gmapQ)
 import Data.Either (partitionEithers)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Typeable (cast)
-import GHC.Hs (GhcRn, HsExpr, HsGroup)
-import GHC.Types.Name (Name, nameOccName, nameSrcSpan)
+import GHC.Hs (GhcRn, GhcTc, HsExpr (..), HsGroup, LHsExpr)
+import GHC.Parser.Annotation (locA)
+import GHC.Types.Name (Name, getName, isInternalName, nameOccName, nameSrcSpan)
 import GHC.Types.Name.Occurrence (isVarOcc, occNameFS)
 import GHC.Types.Name.Reader (rdrNameOcc)
-import GHC.Types.SrcLoc (RealSrcSpan, SrcSpan (..))
+import GHC.Types.SrcLoc (GenLocated (..), RealSrcSpan, SrcSpan (..))
 import GHC.Utils.Outputable (ppr)
 import GHC.Utils.Panic (pprPanic)
 import Macrame.Internal.Clause (snippet)
@@ -67,16 +71,23 @@ Where it is reported: a name in code is recorded when its clause is
 instantiated, under that use's chain. A name alone is recorded where it
 lands, so through an argument root it is reported at the outer use.
 
-Not seen: a use inside a top-level splice expression is in no group.
-GHC keeps no renamed copy of a top-level splice. A later fix could check
-it in a spliceRunAction hook.
+Top-level splices: their code is in no group, since GHC keeps no
+renamed copy of a top-level splice. So the splice hook matches the
+records that land in one just before GHC runs it, against the
+typechecked expression and the renamed bodies of its quotations (see
+Note [Splices] in "Macrame.Internal.Plugin"). A splice nested in a
+declaration is renamed with its group, which keeps its code: its
+records are matched there.
 
 Known extra errors: records are told apart by spelling and location
 only. Two clause names with one spelling in one root, or a built or
 foreign name spelled like a clause name, give an extra error when one
 of them is captured. Names in code that is later dropped are still
-recorded, so they can add such an extra error too. In the groups it
-sees, a capture is never missed.
+recorded, so they can add such an extra error too.
+
+Known misses: a clause name declared after a generated splice in the
+same segment is not looked up yet when GHC renames or runs the code
+before that splice, so a capture there is missed.
 -}
 
 -- | A clause name recorded at expansion, with the chain of uses then,
@@ -94,12 +105,24 @@ captured ::
   [Recorded] ->
   HsGroup GhcRn ->
   Captures
-captured refs rs g = capturesOf (localsIn g) inScope rs
-  where
-    inScope r =
-      Map.member
-        (writtenName r.landing.name, WrittenValue)
-        (Map.findWithDefault Map.empty r.landing.written.clause refs)
+captured refs rs g = capturesOf (localsIn g) (inTopScope refs) rs
+
+-- | The same check, against a top-level splice about to run.
+capturedInSplice ::
+  Map ClauseRef (Map (String, WrittenSpace) StoredResolution) ->
+  [Recorded] ->
+  LHsExpr GhcTc ->
+  Captures
+capturedInSplice refs rs e = capturesOf (localsInSplice e) (inTopScope refs) rs
+
+-- | Whether a record's name is in scope at the top level where it was
+-- written.
+inTopScope ::
+  Map ClauseRef (Map (String, WrittenSpace) StoredResolution) -> Recorded -> Bool
+inTopScope refs r =
+  Map.member
+    (writtenName r.landing.name, WrittenValue)
+    (Map.findWithDefault Map.empty r.landing.written.clause refs)
 
 -- | The occurrences of local variables in a group, by where they are.
 localsIn :: HsGroup GhcRn -> Map RealSrcSpan [Name]
@@ -110,6 +133,38 @@ localsIn g = Map.fromListWith (++) [(r, [n]) | (r, n) <- go g]
       Just (e :: HsExpr GhcRn)
         | Just (RealSrcSpan r _, n) <- localVar e -> [(r, n)]
       _ -> concat (gmapQ go x)
+
+-- | The occurrences of local variables in a typechecked splice, by
+-- where they are, those in its quotations included.
+localsInSplice :: LHsExpr GhcTc -> Map RealSrcSpan [Name]
+localsInSplice e = Map.fromListWith (++) [(r, [n]) | (r, n) <- go Nothing e]
+  where
+    -- The location of the nearest expression around.
+    go :: (Data a) => Maybe RealSrcSpan -> a -> [(RealSrcSpan, Name)]
+    go around x = case cast x of
+      Just (L l ex :: LHsExpr GhcTc)
+        | RealSrcSpan r _ <- locA l -> expr (Just r) ex
+      _ -> case cast x of
+        Just (ex :: HsExpr GhcTc) -> expr around ex
+        _ -> case cast x of
+          -- A quotation keeps its body renamed.
+          Just (ex :: HsExpr GhcRn)
+            | Just (RealSrcSpan r _, n) <- localVar ex -> [(r, n)]
+          _ -> concat (gmapQ (go around) x)
+    expr :: Maybe RealSrcSpan -> HsExpr GhcTc -> [(RealSrcSpan, Name)]
+    expr around ex = case ex of
+      -- Up to 9.12 the typechecker drops the location of a variable's
+      -- own name: take the one of the nearest expression around it.
+      -- Generated code carries its root's location everywhere, so the
+      -- record still matches.
+      HsVar _ (L l v)
+        | isInternalName (getName v),
+          Just r <- real (locA l) <|> around ->
+            [(r, getName v)]
+      _ -> concat (gmapQ (go around) ex)
+    real s = case s of
+      RealSrcSpan r _ -> Just r
+      UnhelpfulSpan _ -> Nothing
 
 -- | Check records against the local variables, by location. The
 -- function says whether a record's name is in scope at the top level

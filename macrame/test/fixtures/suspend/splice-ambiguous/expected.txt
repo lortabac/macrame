@@ -1,0 +1,2 @@
+SpliceAmbiguous.hs:11:13: error:
+    [Macrame] 'Thing' is ambiguous: it could be SpliceAmbiguous.Thing or SpliceAmbiguousLib.Thing

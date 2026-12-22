@@ -1,16 +1,16 @@
 -- | The plugin record. Each hook handles one stage of compiling a
 -- module, in the order GHC calls them: driver, parsed, renamed,
--- typechecked.
+-- typechecked. The splice hook runs before each splice, in between.
 module Macrame.Internal.Plugin
   ( -- * Plugin
     plugin,
   )
 where
 
-import Control.Monad (when)
+import Control.Monad (forM_, void, when)
 import Control.Monad.IO.Class (liftIO)
 import Data.Containers.ListUtils (nubOrdOn)
-import Data.Either (fromRight)
+import Data.Either (fromRight, partitionEithers)
 import Data.Foldable (toList)
 import Data.IORef (readIORef)
 import Data.List (nub, partition)
@@ -25,9 +25,17 @@ import GHC.Data.StringBuffer (len, lexemeToString)
 import GHC.Driver.Config.Diagnostic (initDiagOpts)
 import GHC.Driver.Env (HscEnv (..))
 import GHC.Driver.Main (getHscEnv)
-import GHC.Hs (GhcPs, GhcRn, HsGroup, HsModule (..), HsParsedModule (..))
+import GHC.Hs
+  ( GhcPs,
+    GhcRn,
+    GhcTc,
+    HsGroup,
+    HsModule (..),
+    HsParsedModule (..),
+    LHsExpr,
+  )
 import GHC.Iface.Env (lookupNameCache)
-import GHC.Parser.Annotation (LocatedN)
+import GHC.Parser.Annotation (LocatedN, getLocA)
 import GHC.Plugins
   ( CommandLineOption,
     Hsc,
@@ -40,17 +48,28 @@ import GHC.Plugins
     getDynFlags,
     ml_hs_file,
   )
+import GHC.Rename.Env (lookupTypeOccRn)
 import GHC.Tc.Types (TcGblEnv (..), TcM)
-import GHC.Tc.Utils.Monad (getTopEnv, updTcRef)
+import GHC.Tc.Utils.Monad
+  ( failIfErrsM,
+    getGblEnv,
+    getTopEnv,
+    recoverM,
+    setErrCtxt,
+    setSrcSpan,
+    updTcRef,
+  )
 import GHC.Types.Error (MessageClass (..), isEmptyMessages)
 import GHC.Types.Name.Occurrence (OccName, occNameString)
-import GHC.Types.Name.Reader (RdrName (..), rdrNameOcc)
+import GHC.Types.Name.Reader (GlobalRdrEnv, RdrName (..), rdrNameOcc)
 import GHC.Types.Name.Set (extendNameSetList)
 import GHC.Types.SrcLoc
   ( GenLocated (..),
     RealSrcSpan,
     SrcSpan (..),
+    containsSpan,
     getLoc,
+    isSubspanOf,
     mkSrcLoc,
     mkSrcSpan,
     noSrcSpan,
@@ -69,7 +88,7 @@ import Macrame.Internal.Bodies
     clauseTable,
     readBodies,
   )
-import Macrame.Internal.Capture (Captures (..), captured)
+import Macrame.Internal.Capture (Captures (..), captured, capturedInSplice)
 import Macrame.Internal.Check (TypeResolution)
 import Macrame.Internal.Clause
   ( Collection (..),
@@ -86,9 +105,10 @@ import Macrame.Internal.Description (Description)
 import Macrame.Internal.Diagnostic
   ( Alternatives (..),
     BadPluginOption (..),
+    Caught (..),
     Diagnostic (..),
     ResolutionMismatch (..),
-    ResolutionProblem (UnreportedAmbiguity),
+    ResolutionProblem (UnreportedAmbiguity, UnseenCandidates, UnseenDefinition),
     SuspendedUseCompiled (..),
     UnknownType (..),
     UnknownTypeReason (..),
@@ -135,6 +155,7 @@ import Macrame.Internal.Rename (importedGREs, lookUpGroup, markUsed)
 import Macrame.Internal.Report (addToParsed, addToRenamed)
 import Macrame.Internal.Resolve
   ( Fallback (..),
+    GeneratedSplices (..),
     Resolved (..),
     Segment,
     Split (..),
@@ -144,9 +165,11 @@ import Macrame.Internal.Resolve
     lastGroup,
     nextGroup,
     resolveAll,
+    seenAt,
     segmentOf,
     segments,
     startGroups,
+    suspends,
     uniqueNames,
   )
 import Macrame.Internal.Scan (Owned (..), scan)
@@ -199,6 +222,7 @@ plugin =
       parsedResultAction = parsed,
       renamedResultAction = renamed,
       typeCheckResultAction = typechecked,
+      spliceRunAction = spliced,
       pluginRecompile = flagRecompile
     }
 
@@ -412,9 +436,9 @@ macros ms opts result = do
       -- and of the local declarations that signatures and tags lead to.
       -- An ambiguous tag, macro name or descOf type is the plugin's own
       -- error, and a name of resolve-all suspends nothing.
-      ambiguous =
+      suspending =
         filter
-          (isJust . ambiguity (moduleName ms.ms_mod))
+          suspends
           (uniqueNames (maybe [] (.resolved) reading ++ maybe [] (.learnedNames) parts))
       generatedHere = generatedSplices split.splices expanded.hsmodDecls
   if any isError ds
@@ -430,8 +454,9 @@ macros ms opts result = do
           Pending
             { file,
               splices = split.splices,
+              generatedSpliceSpans = generatedHere.spans,
               resolved,
-              ambiguous,
+              suspending,
               generated,
               standIns = maybe [] (.standIns) rewritten,
               groups = startGroups generatedHere,
@@ -704,7 +729,8 @@ module recompiles the user.
 -}
 
 -- | Compare the names whose segment never got its last group, then
--- report any ambiguous name nothing reported, then any stand-in left:
+-- report any suspending name the plugin found ambiguous that nothing
+-- reported, then any stand-in left:
 -- see Note [Stand-ins] in "Macrame.Internal.Expand".
 -- Add the macro table and the dependencies, and drop the module's
 -- state. See Note [Macro tables] in "Macrame.Internal.Table" and
@@ -725,9 +751,12 @@ typechecked opts ms env = do
       -- Errors stop here: an ambiguous name is reported only if no
       -- comparison failed, and the stand-ins only if nothing else was.
       check opts env p.generated p.resolved []
-      let unreported = mapMaybe (ambiguity (moduleName env.tcg_mod)) p.ambiguous
+      let unreported = mapMaybe (ambiguity (moduleName env.tcg_mod)) p.suspending
       check opts env p.generated [] unreported
-      let survived = map (SuspendedUseCompiled . MkSuspendedUseCompiled) p.standIns
+      let survived =
+            [ SuspendedUseCompiled (MkSuspendedUseCompiled s AfterTypechecking)
+            | s <- p.standIns
+            ]
       check opts env p.generated [] survived
       updTcRef env.tcg_dependent_files (p.dependencies ++)
       -- GHC drops the annotation without code. If it ever keeps it,
@@ -738,6 +767,129 @@ typechecked opts ms env = do
         NotGenerated -> do
           liftIO (keepTable env.tcg_mod (SourceHash ms.ms_hs_hash) p.table)
           exposeKept env'
+
+{- Note [Splices]
+
+GHC runs a splice before the typechecker hook: an untyped one between
+declaration groups or while it renames a group, a typed one or an
+annotation while it typechecks. Just before it runs one, it calls
+spliceRunAction with the splice's typechecked expression. The plugin
+does two things there.
+
+Captures: the code of a top-level splice (one of the source, or one an
+expansion generated) is in no group. So the records of names that land
+in it are matched here, against the expression's local variables and
+those of its quotations, which GHC keeps renamed. See
+Note [Captured names] in "Macrame.Internal.Capture". Nested splices are
+left to their group. A nested splice in generated code carries its
+root's span, so the hook checks it as top-level: same single error.
+
+Stand-ins: a splice can run before GHC reports the name that suspended
+a macro:
+
+- GHC resolves the name (a type a line of the module generates, or one
+  a generated splice defines);
+- the splice is in a type, class or instance declaration, which GHC
+  renames before signatures;
+- GHC's group sees fewer candidates than the plugin's segment.
+
+So if a stand-in is inside the splice, the plugin reports the
+suspending names of the splice's group and earlier ones, by position
+(all of them if there are none), then stops the module. The stand-in
+never runs. For each name:
+
+- GHC found a definition the plugin did not see: the comparison's
+  message;
+- else the plugin found it ambiguous: the plugin's own message, the
+  same for every kind of splice;
+- else GHC can't resolve it either: GHC's own message, through its
+  renamer.
+
+Which name suspended which macro is not kept, so every name seen is
+reported, not just those of the name's own group.
+
+Limit: a name in a later group is not seen yet. If no name is seen, all
+are reported, and GHC calls such a name "not in scope", even when a
+splice between the two groups will define it: that splice has not run
+yet.
+-}
+
+-- | Check a splice just before GHC runs it: captures in a top-level
+-- splice, and stand-ins. See Note [Splices].
+spliced :: [CommandLineOption] -> LHsExpr GhcTc -> TcM (LHsExpr GhcTc)
+spliced opts e = do
+  env <- getGblEnv
+  let key = keyOfEnv env
+  pending <- liftIO (recall key)
+  case pending of
+    Nothing -> pure ()
+    Just p -> do
+      let at = getLocA e
+          cuts = p.splices ++ p.generatedSpliceSpans
+          -- Nested splices inside a top-level one count too: their code
+          -- is in no group either.
+          topLevel = case at of
+            RealSrcSpan r _ -> any (`containsSpan` r) cuts
+            UnhelpfulSpan _ -> False
+          inside = [s | s <- p.standIns, s `isSubspanOf` at]
+          matching = topLevel && not (null p.ownLandings)
+      errors <-
+        if matching
+          then do
+            let c = capturedInSplice p.references p.ownLandings e
+            liftIO (remember key p {ownLandings = c.kept})
+            pure c.errors
+          else pure []
+      if null inside
+        then check opts env p.generated [] errors
+        else do
+          let (ours, ghcs) =
+                judgeSuspending
+                  (moduleName env.tcg_mod)
+                  (generatedBy p.generated env.tcg_mod)
+                  env.tcg_rdr_env
+                  (seenAt cuts at p.suspending)
+          -- GHC's renamer would report this name later, but GHC runs the
+          -- splice first. Ask GHC now, at the name's place, without the
+          -- splice's context.
+          forM_ ghcs $ \r ->
+            recoverM
+              (pure ())
+              (setErrCtxt [] (setSrcSpan r.at (void (lookupTypeOccRn r.name))))
+          check opts env p.generated [] (errors ++ ours)
+          failIfErrsM
+          -- Still here: nothing was reported.
+          check
+            opts
+            env
+            p.generated
+            []
+            [SuspendedUseCompiled (MkSuspendedUseCompiled s BeforeSplice) | s <- inside]
+  pure e
+
+-- | Split the suspending names into the plugin's diagnostics and the
+-- names GHC reports itself. A definition GHC found and the plugin did
+-- not see comes first: the plugin can find only the fallback spelling
+-- ambiguous while GHC finds the type. See Note [Splices].
+judgeSuspending ::
+  ModuleName ->
+  (RdrName -> Entity -> Unseen) ->
+  GlobalRdrEnv ->
+  [Resolved] ->
+  ([Diagnostic], [Resolved])
+judgeSuspending m unseen rdrs = partitionEithers . map judge
+  where
+    judge r = case (compareWith m unseen rdrs r, ambiguity m r) of
+      (Just d, _) | unseenByPlugin d -> Left d
+      (_, Just a) -> Left a
+      (Just d, Nothing) -> Left d
+      (Nothing, Nothing) -> Right r
+    unseenByPlugin d = case d of
+      ResolutionMismatch p -> case p.problem of
+        UnseenCandidates _ -> True
+        UnseenDefinition _ -> True
+        _ -> False
+      _ -> False
 
 -- | Compare names with GHC's environment and report the differences,
 -- with the other errors given. The map has the names the lines of the

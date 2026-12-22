@@ -593,43 +593,47 @@ Empty.hs:156:1: error:
         This is a bug in Macrame; please report it.
 
 Empty.hs:157:1: error:
-    [Macrame] Unknown option "foo"; the options are max-depth, max-expansions, max-nodes, dump-expansions, no-warn-generated-name-mismatch and no-warn-metadata-operator
+    [Macrame] This use of a suspended macro is in a splice that GHC is about to run: nothing reported the name that suspended the macro
+        This is a bug in Macrame; please report it.
 
 Empty.hs:158:1: error:
-    [Macrame] The option max-nodes needs a value, as in max-nodes=1000000
+    [Macrame] Unknown option "foo"; the options are max-depth, max-expansions, max-nodes, dump-expansions, no-warn-generated-name-mismatch and no-warn-metadata-operator
 
 Empty.hs:159:1: error:
-    [Macrame] The option dump-expansions takes no value, but is given "yes"
+    [Macrame] The option max-nodes needs a value, as in max-nodes=1000000
 
 Empty.hs:160:1: error:
-    [Macrame] The option max-depth needs a positive whole number, not "abc"
+    [Macrame] The option dump-expansions takes no value, but is given "yes"
 
 Empty.hs:161:1: error:
-    [Macrame] The value "99999999999999999999" of option max-expansions is too large; the largest is 9223372036854775807
+    [Macrame] The option max-depth needs a positive whole number, not "abc"
 
 Empty.hs:162:1: error:
-    [Macrame] The name bindings of 'Get', 'Set' and 'Put' depend on each other in a cycle
+    [Macrame] The value "99999999999999999999" of option max-expansions is too large; the largest is 9223372036854775807
 
 Empty.hs:163:1: error:
-    [Macrame] The 21st argument of 'map' must be the name of a macro, but 'foo' is not in scope
+    [Macrame] The name bindings of 'Get', 'Set' and 'Put' depend on each other in a cycle
 
 Empty.hs:164:1: error:
-    [Macrame] The 22nd argument of 'map' must be the name of a macro, but 'foo' is not in scope
+    [Macrame] The 21st argument of 'map' must be the name of a macro, but 'foo' is not in scope
 
 Empty.hs:165:1: error:
-    [Macrame] The 23rd argument of 'map' must be the name of a macro, but 'foo' is not in scope
+    [Macrame] The 22nd argument of 'map' must be the name of a macro, but 'foo' is not in scope
 
 Empty.hs:166:1: error:
-    [Macrame] The 111th argument of 'map' must be the name of a macro, but 'foo' is not in scope
+    [Macrame] The 23rd argument of 'map' must be the name of a macro, but 'foo' is not in scope
 
 Empty.hs:167:1: error:
-    [Macrame] The name 'x' from a clause lands inside the scope of a local variable of the same name, bound at <no location info>
-      in the expansion of Lib.swap, used at Empty.hs:167:1
+    [Macrame] The 111th argument of 'map' must be the name of a macro, but 'foo' is not in scope
 
 Empty.hs:168:1: error:
-    [Macrame] 'counter' returns Decls, but the sort variable 'b' of 'applyTo' cannot be Decls
+    [Macrame] The name 'x' from a clause lands inside the scope of a local variable of the same name, bound at <no location info>
+      in the expansion of Lib.swap, used at Empty.hs:168:1
 
 Empty.hs:169:1: error:
+    [Macrame] 'counter' returns Decls, but the sort variable 'b' of 'applyTo' cannot be Decls
+
+Empty.hs:170:1: error:
     [Macrame] Expansions are nested more than 10 deep; the limit is set with -fplugin-opt=Macrame:max-depth=<n>
         expand count xs  (Lib.hs:10:3)
       in the expansion of Lib.count, used at Lib.hs:10:3
@@ -642,125 +646,125 @@ Empty.hs:169:1: error:
       in the expansion of Lib.count, used at Lib.hs:3:3
       in the expansion of Lib.count, used at Lib.hs:2:3
       in the expansion of Lib.count, used at Lib.hs:1:3
-      in the expansion of Lib.count, used at Empty.hs:169:1
+      in the expansion of Lib.count, used at Empty.hs:170:1
 
-Empty.hs:170:1: error:
+Empty.hs:171:1: error:
     [Macrame] Expanding 'build' takes more than 50 expansions; the limit is set with -fplugin-opt=Macrame:max-expansions=<n>
         expand step x  (Lib.hs:4:12)
       in the expansion of Lib.step, used at Lib.hs:4:12
-      in the expansion of Lib.grow, used at Empty.hs:170:1
-
-Empty.hs:171:1: error:
-    [Macrame] 'User' is not a type in scope; 'descOf' needs the name of a data type declared in this module
+      in the expansion of Lib.grow, used at Empty.hs:171:1
 
 Empty.hs:172:1: error:
+    [Macrame] 'User' is not a type in scope; 'descOf' needs the name of a data type declared in this module
+
+Empty.hs:173:1: error:
     [Macrame] 'User' is not a type in scope here
         A name written before a Template Haskell splice cannot see 'User', which is declared after it.
 
-Empty.hs:173:1: error:
+Empty.hs:174:1: error:
     [Macrame] 'Gen' is not a type in scope: the use at App.hs:30:1 generates it
         'descOf' cannot describe a generated type; use the description given to that use instead
 
-Empty.hs:174:1: error:
+Empty.hs:175:1: error:
     [Macrame] The type name 'User' is ambiguous: it could be A.User or B.User
 
-Empty.hs:175:1: error:
+Empty.hs:176:1: error:
     [Macrame] 'User' refers to Lib.User, declared in another module; 'descOf' can only describe a data type declared in this module
 
-Empty.hs:176:1: error:
+Empty.hs:177:1: error:
     [Macrame] 'descOf' cannot describe 'T': it has type parameters
       Shapes.hs:5:1: the declaration of 'T'
 
-Empty.hs:177:1: error:
+Empty.hs:178:1: error:
     [Macrame] 'descOf' cannot describe 'T': it has a datatype context
       Shapes.hs:5:1: the declaration of 'T'
 
-Empty.hs:178:1: error:
+Empty.hs:179:1: error:
     [Macrame] 'descOf' cannot describe 'T': it is declared in GADT syntax
       Shapes.hs:5:1: the declaration of 'T'
 
-Empty.hs:179:1: error:
+Empty.hs:180:1: error:
     [Macrame] 'descOf' cannot describe 'T': the constructor 'Ex' has existential variables
       Shapes.hs:5:1: the declaration of 'T'
 
-Empty.hs:180:1: error:
+Empty.hs:181:1: error:
     [Macrame] 'descOf' cannot describe 'T': the constructor 'Cx' has a context
       Shapes.hs:5:1: the declaration of 'T'
 
-Empty.hs:181:1: error:
+Empty.hs:182:1: error:
     [Macrame] 'descOf' cannot describe 'T': the constructor ':+' is an operator
       Shapes.hs:5:1: the declaration of 'T'
 
-Empty.hs:182:1: error:
+Empty.hs:183:1: error:
     [Macrame] 'descOf' cannot describe 'T': it is a type synonym
       Shapes.hs:5:1: the declaration of 'T'
 
-Empty.hs:183:1: error:
+Empty.hs:184:1: error:
     [Macrame] 'descOf' cannot describe 'T': it is a class
       Shapes.hs:5:1: the declaration of 'T'
 
-Empty.hs:184:1: error:
+Empty.hs:185:1: error:
     [Macrame] 'descOf' cannot describe 'T': it is a type family
       Shapes.hs:5:1: the declaration of 'T'
 
-Empty.hs:185:1: error:
+Empty.hs:186:1: error:
     [Macrame] 'descOf' cannot describe 'T': it is a data family
       Shapes.hs:5:1: the declaration of 'T'
 
-Empty.hs:186:1: error:
+Empty.hs:187:1: error:
     [Macrame] 'descOf' cannot describe 'T': it is a type data declaration
       Shapes.hs:5:1: the declaration of 'T'
 
-Empty.hs:187:1: error:
+Empty.hs:188:1: error:
     [Macrame] 'descOf' cannot describe 'T': it is not a data or newtype declaration
       Shapes.hs:5:1: the declaration of 'T'
 
-Empty.hs:188:1: error:
-    [Macrame] 'User' is not a type in scope; 'descOf' needs the name of a data type declared in this module
-        expand descOf T  (Lib.hs:6:32)
-      in the expansion of Macrame.descOf, used at Lib.hs:6:32
-      in the expansion of Lib.wrap, used at Empty.hs:188:1
-
 Empty.hs:189:1: error:
-    [Macrame] 'Late' is not a type in scope here
-        A name written before a Template Haskell splice cannot see 'Late', which is declared after it.
+    [Macrame] 'User' is not a type in scope; 'descOf' needs the name of a data type declared in this module
         expand descOf T  (Lib.hs:6:32)
       in the expansion of Macrame.descOf, used at Lib.hs:6:32
       in the expansion of Lib.wrap, used at Empty.hs:189:1
 
 Empty.hs:190:1: error:
-    [Macrame] 'Colour' is not a type in scope: the use at App.hs:12:1 generates it
-        'descOf' cannot describe a generated type; use the description given to that use instead
+    [Macrame] 'Late' is not a type in scope here
+        A name written before a Template Haskell splice cannot see 'Late', which is declared after it.
         expand descOf T  (Lib.hs:6:32)
       in the expansion of Macrame.descOf, used at Lib.hs:6:32
       in the expansion of Lib.wrap, used at Empty.hs:190:1
 
 Empty.hs:191:1: error:
-    [Macrame] The type name 'User' is ambiguous: it could be A.User or B.User
+    [Macrame] 'Colour' is not a type in scope: the use at App.hs:12:1 generates it
+        'descOf' cannot describe a generated type; use the description given to that use instead
         expand descOf T  (Lib.hs:6:32)
       in the expansion of Macrame.descOf, used at Lib.hs:6:32
       in the expansion of Lib.wrap, used at Empty.hs:191:1
 
 Empty.hs:192:1: error:
-    [Macrame] 'User' refers to Lib.User, declared in another module; 'descOf' can only describe a data type declared in this module
+    [Macrame] The type name 'User' is ambiguous: it could be A.User or B.User
         expand descOf T  (Lib.hs:6:32)
       in the expansion of Macrame.descOf, used at Lib.hs:6:32
       in the expansion of Lib.wrap, used at Empty.hs:192:1
 
 Empty.hs:193:1: error:
-    [Macrame] 'User' is written in module Lib, so it cannot name a type of this module; 'descOf' can only describe a data type declared in this module
+    [Macrame] 'User' refers to Lib.User, declared in another module; 'descOf' can only describe a data type declared in this module
         expand descOf T  (Lib.hs:6:32)
       in the expansion of Macrame.descOf, used at Lib.hs:6:32
       in the expansion of Lib.wrap, used at Empty.hs:193:1
 
 Empty.hs:194:1: error:
-    [Macrame] 'descOf' cannot describe 'Param': it has type parameters
-      App.hs:27:1: the declaration of 'Param'
+    [Macrame] 'User' is written in module Lib, so it cannot name a type of this module; 'descOf' can only describe a data type declared in this module
         expand descOf T  (Lib.hs:6:32)
       in the expansion of Macrame.descOf, used at Lib.hs:6:32
       in the expansion of Lib.wrap, used at Empty.hs:194:1
 
 Empty.hs:195:1: error:
+    [Macrame] 'descOf' cannot describe 'Param': it has type parameters
+      App.hs:27:1: the declaration of 'Param'
+        expand descOf T  (Lib.hs:6:32)
+      in the expansion of Macrame.descOf, used at Lib.hs:6:32
+      in the expansion of Lib.wrap, used at Empty.hs:195:1
+
+Empty.hs:196:1: error:
     [Macrame] Wrong sort in the second argument of 'mkName'
         expected: Var
         found:    'o', a local binder of the body

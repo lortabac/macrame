@@ -664,7 +664,10 @@ builders =
             source = ImportedFrom (mkModuleName "Data.Tagged")
           },
     -- Stand-ins
-    \h -> SuspendedUseCompiled MkSuspendedUseCompiled {at = h},
+    \h ->
+      SuspendedUseCompiled
+        MkSuspendedUseCompiled {at = h, caught = AfterTypechecking},
+    \h -> SuspendedUseCompiled MkSuspendedUseCompiled {at = h, caught = BeforeSplice},
     -- Options
     \h -> option h (UnknownOption MkUnknownOption {option = "foo"}),
     \h -> option h (MissingValue MkMissingValue {limit = MaxNodes}),

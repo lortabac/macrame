@@ -1,9 +1,6 @@
-SpliceGeneratedName.hs:20:5: error: [GHC-87897]
-    • Exception when trying to run compile-time code:
-        Macrame: a stand-in for a use of a suspended macro was run
-      Code: (litE (integerL (Macrame.Internal.Sorts.suspendedMacroUse)))
-    • In the untyped splice:
-        $(litE (integerL (Macrame.Internal.Sorts.suspendedMacroUse)))
+SpliceGeneratedName.hs:13:13: error:
+    [Macrame] Macros cannot use 'Gen': the use at SpliceGeneratedName.hs:16:1 generates it
+        A macro signature or a shape can only name types that the source of module 'SpliceGeneratedName' defines or imports, not a type a macro generates.
 
 ==================== Macrame: expansion of SpliceGeneratedName ====================
 
