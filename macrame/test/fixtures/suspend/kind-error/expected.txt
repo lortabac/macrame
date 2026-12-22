@@ -1,0 +1,7 @@
+KindError.hs:7:17: error:
+    [Macrame] The signature of 'twoArguments' uses the type Macro Expr Expr, which has the wrong kind
+        A sort has kind Type: 'Macro', '[]', tuples and ':::' need all their arguments, and 'Expr', 'Ty', 'Var', 'Con', 'Str', 'Decls' and shapes take none.
+
+KindError.hs:10:19: error:
+    [Macrame] The signature of 'applied' uses the type Expr Expr, which has the wrong kind
+        A sort has kind Type: 'Macro', '[]', tuples and ':::' need all their arguments, and 'Expr', 'Ty', 'Var', 'Con', 'Str', 'Decls' and shapes take none.

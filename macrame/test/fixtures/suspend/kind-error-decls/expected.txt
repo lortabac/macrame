@@ -1,0 +1,3 @@
+KindErrorDecls.hs:10:13: error:
+    [Macrame] The signature of 't' uses the type Ty Ty, which has the wrong kind
+        A sort has kind Type: 'Macro', '[]', tuples and ':::' need all their arguments, and 'Expr', 'Ty', 'Var', 'Con', 'Str', 'Decls' and shapes take none.

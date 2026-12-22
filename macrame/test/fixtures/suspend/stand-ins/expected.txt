@@ -1,0 +1,50 @@
+StandIns.hs:11:17: error: [GHC-76037]
+    Not in scope: type constructor or class ‘Feild’
+    Suggested fix: Perhaps use ‘Field’ (imported from Macrame)
+
+StandIns.hs:13:21: error: [GHC-76037]
+    Not in scope: type constructor or class ‘Exprr’
+    Suggested fix: Perhaps use ‘Expr’ (imported from Macrame)
+
+StandIns.hs:16:13: error: [GHC-76037]
+    Not in scope: type constructor or class ‘Tyy’
+    Suggested fix: Perhaps use ‘Ty’ (imported from Macrame)
+
+StandIns.hs:19:20: error: [GHC-76037]
+    Not in scope: type constructor or class ‘Declss’
+    Suggested fix: Perhaps use ‘Decls’ (imported from Macrame)
+
+StandIns.hs:44:7: error: [GHC-76037]
+    Not in scope: type constructor or class ‘Gen2’
+
+==================== Macrame: expansion of StandIns ====================
+
+module StandIns where
+import Macrame
+data Meta = Opt Feild
+e :: Macro (Expr -> Exprr)
+e = Macro
+t :: Macro (Tyy -> Ty)
+t = Macro
+d :: Macro (Con -> Declss)
+d = Macro
+tagged :: Macro (Expr -> Expr)
+tagged = Macro
+viaE :: Macro (Expr -> Expr)
+viaE = Macro
+viaD :: Macro (Con -> Decls)
+viaD = Macro
+swap :: Macro ((Expr, Expr) -> Expr)
+swap = Macro
+x1 = suspendedMacroUse
+x2 y = suspendedMacroUse
+x3 = suspendedMacroUse
+x4 = suspendedMacroUse
+x5 :: SuspendedMacroUse -> Int
+x5 _ = 1
+data D = D (SuspendedMacroUse)
+r1 = Gen
+r2 :: Gen2 -> Int
+r2 _ = 1
+ok :: (Int, Int)
+ok = (2, 1)

@@ -1,0 +1,15 @@
+GeneratedTypeTag.hs:10:17: error:
+    [Macrame] Macros cannot use 'Gen': the use at GeneratedTypeTag.hs:15:1 generates it
+        A macro signature or a shape can only name types that the source of module 'GeneratedTypeTag' defines or imports, not a type a macro generates.
+
+==================== Macrame: expansion of GeneratedTypeTag ====================
+
+module GeneratedTypeTag where
+import Macrame
+mkGen :: Macro (Con -> Decls)
+mkGen = Macro
+data Meta = Opt Gen
+n :: Macro (Expr -> Expr)
+n = Macro
+data Gen = Gen
+y = suspendedMacroUse

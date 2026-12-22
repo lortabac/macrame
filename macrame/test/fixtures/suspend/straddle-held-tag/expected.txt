@@ -1,0 +1,27 @@
+StraddleHeldTag.hs:15:13: error:
+    [Macrame] 'Meta' is ambiguous: it could be StraddleHeldTag.Meta or StraddleHeldTagLib.Meta
+
+==================== Macrame: expansion of StraddleHeldTagLib ====================
+
+module StraddleHeldTagLib where
+import Macrame
+data Meta = Opt Expr
+==================== Macrame: expansion of StraddleHeldTagLib2 ====================
+
+module StraddleHeldTagLib2 where
+import Macrame
+data Meta2 = Opt Expr
+==================== Macrame: expansion of StraddleHeldTag ====================
+
+module StraddleHeldTag where
+import Macrame
+import StraddleHeldTagLib ( Meta(..) )
+import StraddleHeldTagLib2 ( Meta2(..) )
+withSplice :: Macro Decls
+withSplice = Macro
+m :: Macro (Meta -> Expr)
+m = Macro
+y :: Int
+y = suspendedMacroUse
+pure []
+data Meta = Local

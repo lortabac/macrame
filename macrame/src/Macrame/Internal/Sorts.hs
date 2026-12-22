@@ -19,6 +19,10 @@ module Macrame.Internal.Sorts
 
     -- * Descriptions
     DataDesc (..),
+
+    -- * Stand-ins
+    SuspendedMacroUse,
+    suspendedMacroUse,
   )
 where
 
@@ -83,3 +87,14 @@ data Constr
 -- | A data type declared in the module being compiled, as @descOf@
 -- gives it: the type's name and its constructors, in order.
 data DataDesc = DataDesc Con [Constr]
+
+-- | Stands for a use of a suspended macro in a type, once the plugin
+-- has replaced the use. The module almost always fails before GHC
+-- typechecks or runs it: see Note [Stand-ins] in
+-- "Macrame.Internal.Expand".
+data SuspendedMacroUse
+
+-- | The same, for a use in an expression.
+suspendedMacroUse :: a
+suspendedMacroUse =
+  errorWithoutStackTrace "Macrame: a stand-in for a use of a suspended macro was run"

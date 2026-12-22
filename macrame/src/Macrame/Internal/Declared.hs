@@ -335,6 +335,10 @@ data Declared
     SourceOnly
   | -- | The lookup failed. GHC fails on it too.
     Unavailable
+  | -- | A type of the module being compiled that its source does not
+    -- declare: a splice or an expansion defines it. Only Core, through
+    -- a boot file, can name one.
+    NotInSource
 
 -- | A type synonym.
 data SynonymDecl = SynonymDecl

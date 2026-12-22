@@ -26,12 +26,13 @@ import Macrame.Internal.Options
   ( BadNumber (..),
     LimitOption (..),
     MissingValue (..),
-    OptionError (..),
+    OptionError (MissingValue, NotAPositiveNumber, UnexpectedValue, UnknownOption),
     SwitchOption (..),
     UnexpectedValue (..),
     UnknownOption (..),
     defaultOptions,
   )
+import Macrame.Internal.Options qualified as Options
 import Macrame.Internal.Report
   ( addToParsed,
     anyList,
@@ -110,6 +111,7 @@ nameOf d = case d of
   UnusedMacroLocal _ -> "UnusedMacroLocal"
   GeneratedNameMismatch _ -> "GeneratedNameMismatch"
   MetadataOperatorInScope _ -> "MetadataOperatorInScope"
+  SuspendedUseCompiled _ -> "SuspendedUseCompiled"
   BadPluginOption _ -> "BadPluginOption"
 
 -- | Each builder takes the position where the diagnostic is reported.
@@ -187,6 +189,33 @@ builders =
           { at = h,
             macro = var "swap",
             problem = NotASortType (shown "Expr :: Type")
+          },
+    \h ->
+      MalformedSignature
+        MkMalformedSignature
+          { at = h,
+            macro = var "twoArguments",
+            problem = WrongKind (shown "Macro Expr Expr")
+          },
+    \h ->
+      MalformedSignature
+        MkMalformedSignature
+          { at = h,
+            macro = var "cyclic",
+            problem = CyclicSynonym (tc "A")
+          },
+    \h ->
+      MalformedSignature
+        MkMalformedSignature {at = h, macro = var "deep", problem = TooLarge},
+    \h ->
+      MalformedSignature
+        MkMalformedSignature {at = h, macro = var "pair", problem = Unloadable (tc "P")},
+    \h ->
+      MalformedSignature
+        MkMalformedSignature
+          { at = h,
+            macro = var "pair",
+            problem = NotInSource (globTc "A" "P")
           },
     \h -> MalformedNameBinding MkMalformedNameBinding {problem = NotANameBinding h},
     \h ->
@@ -276,6 +305,9 @@ builders =
     \h ->
       MalformedShape
         MkMalformedShape {at = h, shape = tc "Desc", problem = ThroughSourceImport},
+    \h -> shape h (FieldWrongKind (shown "Expr Expr")),
+    \h -> shape h (FieldCyclicSynonym (tc "A")),
+    \h -> shape h FieldTooLarge,
     \h -> QuotationInMacro MkQuotationInMacro {at = h, problem = QuotationNotWholeBody},
     \h -> QuotationInMacro MkQuotationInMacro {at = h, problem = QuotationInExpand},
     \h -> MalformedExpand MkMalformedExpand {at = h},
@@ -310,6 +342,16 @@ builders =
     \h ->
       UnknownMacro
         MkUnknownMacro {at = h, name = var "swap", reason = NoTable (mkModuleName "Lib")},
+    \h ->
+      UnknownMacro
+        MkUnknownMacro {at = h, name = var "pair", reason = SortUnreadable (tc "P")},
+    \h ->
+      UnknownMacro
+        MkUnknownMacro
+          { at = h,
+            name = var "pair",
+            reason = TypeNotInSource (globTc "A" "P")
+          },
     \h ->
       AmbiguousMacro
         MkAmbiguousMacro
@@ -464,8 +506,10 @@ builders =
     \h -> disagreement h (Several (xs "A" "B")) (GhcFound (One (glob "B" "x"))),
     \h -> disagreement h (Several (xs "A" "B")) GhcNotInScope,
     \h -> disagreement h (Several (xs "A" "B")) (GhcFound (Several (xs "A" "C"))),
-    \h -> resolution h UnseenDefinition,
+    \h -> resolution h (UnseenDefinition (GeneratedAt (loc "App.hs" 18 1))),
+    \h -> resolution h (UnseenDefinition NotGenerated),
     \h -> resolution h (UnseenCandidates (xs "A" "B")),
+    \h -> resolution h (UnreportedAmbiguity (xs "A" "B")),
     -- Expansion
     \h ->
       NoMatchingMacroClause
@@ -619,6 +663,8 @@ builders =
           { at = h,
             source = ImportedFrom (mkModuleName "Data.Tagged")
           },
+    -- Stand-ins
+    \h -> SuspendedUseCompiled MkSuspendedUseCompiled {at = h},
     -- Options
     \h -> option h (UnknownOption MkUnknownOption {option = "foo"}),
     \h -> option h (MissingValue MkMissingValue {limit = MaxNodes}),
@@ -627,7 +673,7 @@ builders =
         MkUnexpectedValue {switch = DumpExpansions, value = "yes"},
     \h -> option h (NotAPositiveNumber BadNumber {limit = MaxDepth, value = "abc"}),
     \h ->
-      option h . TooLarge $
+      option h . Options.TooLarge $
         BadNumber {limit = MaxExpansions, value = "99999999999999999999"},
     -- More cases for the helpers: lists, ordinals, a span with no file.
     \h ->

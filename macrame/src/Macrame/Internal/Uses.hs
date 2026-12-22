@@ -109,14 +109,19 @@ readUses cx ref events = do
 data CheckedUses = CheckedUses
   { -- | One per use that checks.
     uses :: [Sorted],
-    diagnostics :: [Diagnostic]
+    diagnostics :: [Diagnostic],
+    -- | The uses whose check was blocked: a tag whose shape GHC will
+    -- reject, or a macro, local or imported, that is suspended. They
+    -- get stand-ins: see Note [Stand-ins] in "Macrame.Internal.Expand".
+    held :: [SrcSpan]
   }
 
 -- | Check each use read: its macro, its arguments, and its result
 -- against where it stands. Names and tags resolve in the scope where
--- the use is written. A use that names a suspended macro (in the set
--- given) is left to GHC, with no message. So is a use whose span is in
--- the list given: it is not checked at all.
+-- the use is written. A use whose span is in the list given is held:
+-- it is not checked at all. A use whose check is blocked (it names a
+-- suspended macro, in the set given, or has a tag GHC will reject) is
+-- held too, with no message. Held uses get stand-ins.
 --
 -- A naked line of declarations (a use as a top-level line, or as a
 -- line of a @[d| |]@ quotation) must give declarations.
@@ -132,11 +137,13 @@ checkUses ::
   ReadUses ->
   IO CheckedUses
 checkUses cx ref ms macros groups held heldAt decls used = do
-  verdicts <- traverse one [t | t <- used.uses, t.at `notElem` heldAt]
+  let checked = [t | t <- used.uses, t.at `notElem` heldAt]
+  verdicts <- traverse one checked
   pure
     CheckedUses
       { uses = [s | Readable s <- verdicts],
-        diagnostics = concat [toList ds | Unreadable ds <- verdicts]
+        diagnostics = concat [toList ds | Unreadable ds <- verdicts],
+        held = [t.at | (t, Blocked _) <- zip checked verdicts]
       }
   where
     source = (\b -> lexemeToString b (len b)) <$> ms.ms_hspp_buf

@@ -1,0 +1,20 @@
+A.hs:20:12: error:
+    [Macrame] The signature of the imported macro 'pair' names 'P' of module 'A', but the source of 'A' does not declare 'P': a Template Haskell splice or an expansion defines it
+        Macros only see the names that the source of module 'A' defines or imports.
+
+==================== Macrame: expansion of A ====================
+
+module A where
+import Macrame ( Expr )
+data P = P Expr Expr
+==================== Macrame: expansion of B ====================
+
+module B (
+        x, pair
+    ) where
+import {-# SOURCE #-} A ( P(..) )
+import Macrame ( Expr, Macro )
+pair :: Macro (P -> Expr)
+pair = Macro
+x :: (Int, Int)
+x = (1, 2)

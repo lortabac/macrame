@@ -1,0 +1,70 @@
+StandInPositions.hs:8:21: error: [GHC-76037]
+    Not in scope: type constructor or class ‘Exprr’
+    Suggested fix: Perhaps use ‘Expr’ (imported from Macrame)
+
+StandInPositions.hs:11:19: error: [GHC-76037]
+    Not in scope: type constructor or class ‘Tyy’
+    Suggested fix: Perhaps use ‘Ty’ (imported from Macrame)
+
+StandInPositions.hs:14:12: error: [GHC-76037]
+    Not in scope: type constructor or class ‘Declss’
+    Suggested fix: Perhaps use ‘Decls’ (imported from Macrame)
+
+==================== Macrame: expansion of StandInPositions ====================
+
+module StandInPositions where
+import Data.Kind ( Type )
+import Macrame
+e :: Macro (Expr -> Exprr)
+e = Macro
+t :: Macro (Ty -> Tyy)
+t = Macro
+d :: Macro Declss
+d = Macro
+p1 x = suspendedMacroUse
+p2 :: Int -> Int
+p2 x
+  = y
+  where
+      y = suspendedMacroUse
+p3 = \ z -> suspendedMacroUse
+p4 = (suspendedMacroUse `seq`)
+p5
+  = do suspendedMacroUse
+       pure () ::
+      Maybe ()
+p6 x
+  | suspendedMacroUse = x
+  | otherwise = x
+p7 (suspendedMacroUse -> n) = n
+p8 = [| suspendedMacroUse |]
+p9 = case suspendedMacroUse of () -> 1 :: Int
+p10 = [d| q = suspendedMacroUse |]
+{-# ANN p1 (suspendedMacroUse) #-}
+q1 :: SuspendedMacroUse -> Int
+q1 _ = 1
+data Q2 = Q2 (SuspendedMacroUse)
+newtype Q3 = Q3 (SuspendedMacroUse)
+type Q4 = SuspendedMacroUse
+class C a where
+  m1 :: a -> SuspendedMacroUse
+instance C (SuspendedMacroUse)
+q5 = id @(SuspendedMacroUse)
+type Q6 :: SuspendedMacroUse
+data Q6
+newtype Q7
+  = Q7 Int
+  deriving (Show) via (SuspendedMacroUse)
+q8 = \ (x :: SuspendedMacroUse) -> x
+data G where G :: SuspendedMacroUse -> G
+type family F a where
+  F Int = SuspendedMacroUse
+{-# SPECIALISE q9 :: SuspendedMacroUse -> SuspendedMacroUse #-}
+q9 :: a -> a
+q9 = id
+data T8
+  = T8
+  deriving (SuspendedMacroUse)
+q11 :: SuspendedMacroUse => Int
+q11 = 1
+q10 = [d| |]

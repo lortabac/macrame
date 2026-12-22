@@ -11,17 +11,16 @@ import Data.IORef (IORef)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import GHC.Parser.Annotation (LocatedN)
-import GHC.Types.Name.Occurrence (OccName, isDataOcc, occNameString)
+import GHC.Types.Name.Occurrence (OccName, isDataOcc)
 import GHC.Types.Name.Reader (RdrName (..))
 import GHC.Types.SrcLoc (GenLocated (..))
 import Macrame.Internal.Check (MacroLookup (..))
 import Macrame.Internal.Clause (Definition (..), Group (..))
-import Macrame.Internal.Load (fetch, importedSort)
+import Macrame.Internal.Load (fetch, importedSort, listsMacro, unreadableMacro)
 import Macrame.Internal.Resolve (Resolved (..), Segment, resolveAt)
 import Macrame.Internal.Scope (Entity (..), Resolution (..), asValue, entities, resolve)
 import Macrame.Internal.Signature (Macros (..), ReadyMacro (..), Verdict (..))
 import Macrame.Internal.Stub (descOfEntity)
-import Macrame.Internal.Table (Stored (..), StoredMacro (..))
 import Macrame.Internal.Tags (TagContext (..), TagTable (..), recordUsedName)
 
 -- | Look up a macro name in the scope of a segment. The name is
@@ -42,6 +41,12 @@ import Macrame.Internal.Tags (TagContext (..), TagTable (..), recordUsedName)
 -- - if the table has no clauses for it, it is not a macro: a value
 --   defined as another macro (@alias = swap@) has the type of one;
 -- - else it is a macro.
+--
+-- An imported value whose type does not read as a sort is not a macro,
+-- unless its signature names a type the plugin can't read and its table
+-- lists it, or it has no table: then that is the error. One whose
+-- signature names a type of this module with a name not in scope is
+-- suspended.
 --
 -- Known limit: a macro whose signature has no clauses has no value,
 -- so it is not in scope.
@@ -74,9 +79,9 @@ macroLookup cx ref ms groups held seg (L l r) = do
                   pure $ case stored of
                     Nothing -> NoTableIn e.home
                     Just t
-                      | any (\m -> m.name == occNameString e.occ) t.macros -> IsMacro e s
+                      | listsMacro t e -> IsMacro e s
                       | otherwise -> NotMacro
-            Unreadable _ -> pure NotMacro
+            Unreadable ds -> unreadableMacro cx ref e ds
             Blocked _ -> pure (MacroHeld e.occ)
   where
     local e

@@ -23,6 +23,7 @@ module Macrame.Internal.References
     DefinedName (..),
     NameClass (..),
     definedBy,
+    definedNameOf,
 
     -- * Resolving a body
     ResolveEnv (..),
@@ -549,10 +550,13 @@ data NameClass = ValueOrField | Constructor | Type
 
 -- | The names some declarations define at top level.
 definedBy :: ([LHsDecl GhcPs] -> [OccName]) -> [LHsDecl GhcPs] -> Set DefinedName
-definedBy defined ds =
-  Set.fromList [DefinedName (spellingOf o) (classOf o) | o <- defined ds]
+definedBy defined ds = Set.fromList (map definedNameOf (defined ds))
+
+-- | A name, as a defined name: its spelling and kind.
+definedNameOf :: OccName -> DefinedName
+definedNameOf o = DefinedName (spellingOf o) classOf
   where
-    classOf o
+    classOf
       | isDataOcc o = Constructor
       | isTcOcc o = Type
       | otherwise = ValueOrField

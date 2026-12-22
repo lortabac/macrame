@@ -44,10 +44,20 @@ import Data.Set qualified as Set
 import Data.Type.Equality ((:~:) (..))
 import Data.Typeable (eqT)
 import GHC.Data.FastString (LexicalFastString (..))
+import GHC.Data.Strict qualified as Strict
 import GHC.Driver.DynFlags (DynFlags, xopt)
-import GHC.Hs (GhcPs, LHsDecl, LHsExpr, LHsType)
+import GHC.Hs
+  ( GhcPs,
+    HsExpr (..),
+    HsType (..),
+    LHsDecl,
+    LHsExpr,
+    LHsType,
+    noExtField,
+  )
 import GHC.LanguageExtensions qualified as LangExt
-import GHC.Parser.Annotation (LocatedN, getLocA, noAnnSrcSpan)
+import GHC.Parser.Annotation (LocatedN, getLocA, noAnn, noAnnSrcSpan)
+import GHC.Types.Basic (PromotionFlag (..))
 import GHC.Types.Name.Occurrence
   ( OccName,
     fieldOcc_maybe,
@@ -139,7 +149,7 @@ import Macrame.Internal.Regroup (Origin (..), Sourced (..), regroupDecls)
 import Macrame.Internal.Resolve (Resolved)
 import Macrame.Internal.Scope (Entity (..), definedNames, toGlobal)
 import Macrame.Internal.Sort (Result (..))
-import Macrame.Internal.Stub (descOfEntity)
+import Macrame.Internal.Stub (descOfEntity, standInType, standInValue)
 import Macrame.Internal.Term
   ( Bound (..),
     Code,
@@ -278,11 +288,13 @@ method binders of an instance, field labels written in code in a
 construction or pattern. A label that a
 variable supplies is still judged as a name. The warning is at the
 use, with the first use that defines the name. The types the lines
-of the module define also refine UnknownType: see 'generatedType'.
+of the module define also refine UnknownType and ResolutionMismatch:
+see 'generatedType'.
 
-Some uses can't be expanded: one of a macro whose clauses were not
-read. Meeting one anywhere abandons the whole outermost use: it is left
-as written, with no message, and GHC reports the expand it can't find.
+Some uses can't be expanded: one of a macro that is not in the table
+(suspended, or with errors of its own). Meeting one anywhere abandons
+the whole outermost use, with no message: it gets a stand-in (see
+Note [Stand-ins]).
 
 A use of a declaration macro is a line. Its declarations go in place
 of the line, in order: a line in a body is a hole, and the writer puts
@@ -459,18 +471,22 @@ data Rewritten = Rewritten
     -- | The names of this module's clauses to check for capture after
     -- renaming. See Note [Captured names] in "Macrame.Internal.Capture".
     recorded :: [Recorded],
-    -- | The types the lines of the module define, each with the first
-    -- line in the source that does, to refine t'UnknownType'. Lines
-    -- inside a quotation don't count.
-    generated :: Map LexicalFastString SrcSpan
+    -- | The names the lines of the module define at top level, each
+    -- with the first line in the source that does, to refine
+    -- t'UnknownType' and t'ResolutionMismatch'. Lines inside a quotation
+    -- don't count.
+    generated :: Map DefinedName SrcSpan,
+    -- | Where stand-ins are. See Note [Stand-ins].
+    standIns :: [SrcSpan]
   }
 
 -- | Expand the outermost uses given, and put the results in the
--- declarations. A use that can't be expanded is left alone. The uses
--- written in field types of the declarations descOf reads go first.
--- See Note [Expansion].
-expandModule :: ExpandEnv -> [Sorted] -> [LHsDecl GhcPs] -> Rewritten
-expandModule env uses ds =
+-- declarations. The held uses (the set) and the uses that can't be
+-- expanded get stand-ins. The uses written in field types of the
+-- declarations descOf reads go first. See Note [Expansion] and
+-- Note [Stand-ins].
+expandModule :: ExpandEnv -> [Sorted] -> Set RealSrcSpan -> [LHsDecl GhcPs] -> Rewritten
+expandModule env uses held ds =
   Rewritten
     { decls = rewrite replacements ds,
       diagnostics =
@@ -483,7 +499,8 @@ expandModule env uses ds =
           ++ mismatches,
       resolved = concatMap (\(_, x) -> x.resolved) expanded,
       recorded = concatMap (\(_, x) -> x.ownLandings) expanded,
-      generated
+      generated,
+      standIns = [RealSrcSpan r Strict.Nothing | r <- Set.toList standIns]
     }
   where
     fieldSpans =
@@ -502,12 +519,16 @@ expandModule env uses ds =
     expanded = first ++ [(s, expandUse env failed s) | s <- others]
     outcomes = [(s, x.outcome) | (s, x) <- expanded]
     undescribed = [(o, d) | (_, BadDeclaration o d) <- outcomes]
+    abandoned =
+      Set.fromList [r | (s, Abandoned) <- outcomes, RealSrcSpan r _ <- [s.term.at]]
+    standIns = held <> abandoned
     replacements =
       Map.fromList
         [ (r, replacement s (erase x))
         | (s, Done x) <- outcomes,
           RealSrcSpan r _ <- [s.term.at]
         ]
+        <> Map.fromSet (const StandIn) standIns
     -- The uses that expanded: the field uses, then the others in module
     -- order. Field uses are types, not lines, so the first line that
     -- defines a name is the first in the source. Only uses define
@@ -526,11 +547,10 @@ expandModule env uses ds =
     generated =
       Map.fromListWith
         (\_ old -> old)
-        [ (d.spelling, v.at)
+        [ (d, v.at)
         | v <- roots,
           Nothing <- [scope v],
-          d <- Set.toList v.expanded.defined,
-          d.nameClass == Type
+          d <- Set.toList v.expanded.defined
         ]
     -- See Note [Expansion].
     mismatches =
@@ -571,12 +591,12 @@ scope r = listToMaybe [q | q <- r.enclosing, all (q `isSubspanOf`) r.enclosing]
 -- | An t'UnknownType' for a type that a line of this module generates,
 -- with the line. The map has the types the lines generate. A
 -- name written with another module's name is never refined.
-generatedType :: ModuleName -> Map LexicalFastString SrcSpan -> Diagnostic -> Diagnostic
+generatedType :: ModuleName -> Map DefinedName SrcSpan -> Diagnostic -> Diagnostic
 generatedType here gen d = case d of
   UnknownType p
     | NotDeclared <- p.reason,
       ours p.name,
-      Just at <- Map.lookup (spellingOf (rdrNameOcc p.name)) gen ->
+      Just at <- Map.lookup (DefinedName (spellingOf (rdrNameOcc p.name)) Type) gen ->
         UnknownType
           MkUnknownType
             { reported = p.reported,
@@ -600,6 +620,60 @@ spellingOf = LexicalFastString . occNameFS
 
 -- * Rewriting
 
+{- Note [Stand-ins]
+
+A use that is not expanded gets a stand-in: the value suspendedMacroUse
+in an expression, the type SuspendedMacroUse in a type (both private,
+in Macrame.Internal.Sorts, written as original names like the stub's
+constructor), nothing for a line. Three kinds of use get one:
+
+- a held use: it expands or names a suspended macro (see
+  Note [Suspension] in "Macrame.Internal.Signature");
+- a use whose check was blocked: a tag whose shape names something GHC
+  will reject, or an imported macro whose signature names a type of
+  this module with such a field;
+- an abandoned use: expansion met a macro that is not in the table (a
+  suspended one, reached through the description of a type whose field
+  type holds a held use).
+
+Every one of them involves a suspended macro. A macro is suspended only
+for a name not in scope or ambiguous, and GHC's renamer usually reports
+that (the exceptions are below). So the module usually stops at the
+renamer, and only the renamer sees a stand-in. It accepts them wherever a use can stand, kind positions
+without DataKinds, deriving clauses, contexts and the whole head of an
+instance included: a named type is accepted in a kind where () is not.
+GHC prints no warnings for a module with errors, so a stand-in that
+drops the arguments gives no unused-variable warning. A dropped line
+defines nothing, so GHC may report references to the types it would
+have defined; references to its values are deferred to the
+typechecker, which never runs.
+
+Wrong kinds and cycles of synonyms are the plugin's own errors, not
+suspensions: GHC would typecheck the declarations before the bad
+signature and report the stand-ins in them (a field with a deriving
+clause, two instance heads of one class, deriving via). The names that
+caused a suspension are compared with GHC at their group after
+renaming, or at the last group of a segment where an expansion
+generates a splice (Note [Checking with GHC] and
+Note [Generated splices] in "Macrame.Internal.Resolve"). If the module
+still typechecks, the typechecker hook reports any name the plugin
+found ambiguous: GHC's group saw fewer candidates than the plugin's
+segment, so nothing reported it. Then, if a stand-in is left, it
+reports the stand-in (SuspendedUseCompiled): a stand-in is never
+compiled silently.
+
+Limits:
+
+- a splice around a stand-in can run before GHC reports the name: when
+  GHC resolves the name (a type a line of the module generates), or
+  when the splice is in a type, class or instance declaration, which
+  GHC renames before signatures. The stand-in is run, and GHC reports
+  that instead of the name;
+- a use before a generated splice is in an earlier group of its
+  segment, which GHC typechecks before the names are compared: if the
+  typechecker rejects the stand-in, GHC's error comes first.
+-}
+
 -- | A use's result, as syntax.
 data Replacement
   = -- | For a use in an expression.
@@ -608,6 +682,9 @@ data Replacement
     AsTy (LHsType GhcPs)
   | -- | For a line.
     AsDecls [LHsDecl GhcPs]
+  | -- | For a use that is not expanded: the private value or type,
+    -- nothing for a line. See Note [Stand-ins].
+    StandIn
 
 -- | The result of a use, written where the use was. Parenthesised
 -- unless an atom, so any result stands as one term.
@@ -620,21 +697,23 @@ replacement s x = case s.result of
   where
     failed = pprPanic "Macrame.Internal.Expand.replacement" (pprTerm x)
 
--- | Put the results in place of the uses, by the use's location. Any
--- other use is left as written, with what is inside it. A line's
--- declarations are not rewritten again: they hold no use. Each list
--- of declarations is regrouped.
+-- | Put the results and the stand-ins in place of the uses, by the
+-- use's location. Any other use is left as written, with what is
+-- inside it. A line's declarations are not rewritten again: they hold
+-- no use. Each list of declarations is regrouped.
 rewrite :: forall a. (Data a) => Map RealSrcSpan Replacement -> a -> a
 rewrite rs x
   | Just Refl <- eqT @a @[LHsDecl GhcPs] = regroupDecls (concatMap decl x)
   | Just Refl <- eqT @a @(LHsExpr GhcPs) = case exprUse x of
       Just u -> case lookupAt u.at of
         Just (AsExpr e) -> e
+        Just StandIn -> standInExpr u.at
         _ -> x
       Nothing -> gmapT (rewrite rs) x
   | Just Refl <- eqT @a @(LHsType GhcPs) = case typeUse x of
       Just u -> case lookupAt u.at of
         Just (AsTy ty) -> ty
+        Just StandIn -> standInTy u.at
         _ -> x
       Nothing -> gmapT (rewrite rs) x
   | noSyntaxInside x = x
@@ -645,7 +724,18 @@ rewrite rs x
       UnhelpfulSpan _ -> Nothing
     decl d = case lookupAt . (.at) =<< lineUse d of
       Just (AsDecls ds) -> map (Sourced Generated) ds
+      Just StandIn -> []
       _ -> [Sourced Written (rewrite rs d)]
+
+-- | The stand-in for a use in an expression, at the use. See
+-- Note [Stand-ins].
+standInExpr :: SrcSpan -> LHsExpr GhcPs
+standInExpr at = L (noAnnSrcSpan at) (HsVar noExtField (L (noAnnSrcSpan at) standInValue))
+
+-- | The stand-in for a use in a type, at the use.
+standInTy :: SrcSpan -> LHsType GhcPs
+standInTy at =
+  L (noAnnSrcSpan at) (HsTyVar noAnn NotPromoted (L (noAnnSrcSpan at) standInType))
 
 -- * Internal
 

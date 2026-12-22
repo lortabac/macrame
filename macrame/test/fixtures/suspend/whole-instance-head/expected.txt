@@ -1,0 +1,11 @@
+WholeInstanceHead.hs:7:19: error: [GHC-76037]
+    Not in scope: type constructor or class ‘Tyy’
+    Suggested fix: Perhaps use ‘Ty’ (imported from Macrame)
+
+==================== Macrame: expansion of WholeInstanceHead ====================
+
+module WholeInstanceHead where
+import Macrame
+t :: Macro (Ty -> Tyy)
+t = Macro
+instance SuspendedMacroUse

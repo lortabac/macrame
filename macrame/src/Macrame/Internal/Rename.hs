@@ -93,9 +93,6 @@ segment 1 looks up all three; the group of segment 3 looks up 3 again.
 If segment 2 never gets a group, it keeps the result of segment 1's
 group, which has the same scope as far as GHC can tell.
 
-Segments at or after a line left as written are not looked up: GHC
-fails on the line anyway.
-
 A binder of an instance (a method, its signature, an associated type)
 is looked up among the members of the instance's class, as GHC does.
 When the class is not found where the body is written (it is

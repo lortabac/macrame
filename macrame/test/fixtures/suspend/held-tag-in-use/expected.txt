@@ -1,0 +1,17 @@
+HeldTagInUse.hs:7:17: error: [GHC-76037]
+    Not in scope: type constructor or class ‘Feild’
+    Suggested fix: Perhaps use ‘Field’ (imported from Macrame)
+
+==================== Macrame: expansion of HeldTagInUse ====================
+
+module HeldTagInUse where
+import Macrame
+data Meta = Opt Feild
+swap :: Macro ((Expr, Expr) -> Expr)
+swap = Macro
+z :: (Int, Int)
+z = suspendedMacroUse
+z2 :: (Int, Int)
+z2 = suspendedMacroUse
+ok :: (Int, Int)
+ok = (2, 1)

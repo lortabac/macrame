@@ -87,6 +87,7 @@ module Macrame.Internal.Diagnostic
     AmbiguousTag (..),
     ResolutionMismatch (..),
     ResolutionProblem (..),
+    Unseen (..),
     Disagreement (..),
     Answer (..),
     GhcAnswer (..),
@@ -128,6 +129,9 @@ module Macrame.Internal.Diagnostic
     GeneratingLine (..),
     MetadataOperatorInScope (..),
     OperatorSource (..),
+
+    -- * Stand-ins
+    SuspendedUseCompiled (..),
 
     -- * Options
     BadPluginOption (..),
@@ -182,7 +186,9 @@ data Diagnostic
     MissingMacroSignature MissingMacroSignature
   | -- | A signature with a type that is neither a sort nor a @data@ or
     -- @newtype@, with a @forall@ or a context, with an arrow outside the
-    -- top of a @Macro (...)@, or that is not a @Macro ...@.
+    -- top of a @Macro (...)@, or that is not a @Macro ...@. Also wrong
+    -- kinds, a synonym in a cycle, synonyms too large to unfold, and a
+    -- type the plugin can't read.
     MalformedSignature MalformedSignature
   | -- | A bad name binding: not @Placeholder = name expression@, cyclic,
     -- a name bound twice, or an uppercase string placeholder.
@@ -204,7 +210,8 @@ data Diagnostic
     QuotationInMacro QuotationInMacro
   | -- | @expand@ not applied to a name.
     MalformedExpand MalformedExpand
-  | -- | A name where a macro is needed that is not one.
+  | -- | A name where a macro is needed that is not one, or an imported
+    -- macro whose signature the plugin can't read.
     UnknownMacro UnknownMacro
   | -- | A name where a macro is needed that refers to two macros.
     AmbiguousMacro AmbiguousMacro
@@ -266,6 +273,9 @@ data Diagnostic
   | -- | Warning: an operator @:\@@ in scope, which macros read as
     -- metadata.
     MetadataOperatorInScope MetadataOperatorInScope
+  | -- | A stand-in for a use of a suspended macro survived a clean
+    -- typecheck. A bug in Macrame.
+    SuspendedUseCompiled SuspendedUseCompiled
   | -- | A bad @-fplugin-opt=Macrame:...@.
     BadPluginOption BadPluginOption
 
@@ -413,6 +423,17 @@ data SignatureProblem
   | -- | A type (shown) that no sort can be, like a type literal or a
     -- promoted constructor.
     NotASortType Shown
+  | -- | A type (shown) with the wrong kind, like @Macro Expr Expr@.
+    WrongKind Shown
+  | -- | A type synonym in a cycle.
+    CyclicSynonym RdrName
+  | -- | The signature's type synonyms take too many steps to unfold.
+    TooLarge
+  | -- | A type the plugin could not load. A bug in Macrame.
+    Unloadable RdrName
+  | -- | A type of the module being compiled that its source does not
+    -- declare: a splice or an expansion defines it.
+    NotInSource Global
 
 newtype MalformedNameBinding = MkMalformedNameBinding {problem :: BindingProblem}
 
@@ -563,6 +584,12 @@ data ShapeProblem
   | -- | Only an abstract type is in scope, through a @{-# SOURCE #-}@
     -- import.
     ThroughSourceImport
+  | -- | A field whose type (shown) has the wrong kind.
+    FieldWrongKind Shown
+  | -- | A field whose type uses a type synonym in a cycle.
+    FieldCyclicSynonym RdrName
+  | -- | The synonyms of a field take too many steps to unfold.
+    FieldTooLarge
 
 data QuotationInMacro = MkQuotationInMacro {at :: SrcSpan, problem :: QuotationProblem}
 
@@ -592,6 +619,12 @@ data UnknownReason
   | -- | A macro of a module that has no macro table: compiled without
     -- the plugin, or without code generation in an earlier run.
     NoTable ModuleName
+  | -- | An imported macro whose signature names a type that could not
+    -- be loaded. A bug in Macrame.
+    SortUnreadable RdrName
+  | -- | An imported macro whose signature names a type of the module
+    -- being compiled that its source does not declare.
+    TypeNotInSource Global
 
 -- | Where a name not in scope was written.
 data UnknownPlace
@@ -732,10 +765,22 @@ data ResolutionProblem
     Disagreement Disagreement
   | -- | The plugin found nothing, GHC found one thing. Code the plugin
     -- can't see defines it.
-    UnseenDefinition
+    UnseenDefinition Unseen
   | -- | GHC finds the name ambiguous between these, and they include
     -- all the plugin found.
     UnseenCandidates Alternatives
+  | -- | The plugin found the name ambiguous between these, and nothing
+    -- reported it: GHC's group saw fewer candidates than the plugin's
+    -- segment.
+    UnreportedAmbiguity Alternatives
+
+-- | Whether a line of the module generates a name the plugin did not
+-- see.
+data Unseen
+  = -- | The use at this location generates it.
+    GeneratedAt SrcSpan
+  | -- | Something else: a splice, or another plugin.
+    NotGenerated
 
 -- | Both answers. The plugin found something.
 data Disagreement = MkDisagreement {plugin :: Answer, ghc :: GhcAnswer}
@@ -967,6 +1012,11 @@ data MetadataOperatorInScope = MkMetadataOperatorInScope
 -- | Where the operator @:\@@ comes from.
 data OperatorSource = DefinedIn ModuleName | ImportedFrom ModuleName
 
+-- Stand-ins
+
+-- | Where the use is.
+newtype SuspendedUseCompiled = MkSuspendedUseCompiled {at :: SrcSpan}
+
 -- Options
 
 -- | Reported at line 1, column 1 of the module.
@@ -1038,6 +1088,7 @@ location d = case d of
   UnusedMacroLocal p -> p.at
   GeneratedNameMismatch p -> p.at
   MetadataOperatorInScope p -> p.at
+  SuspendedUseCompiled p -> p.at
   BadPluginOption p -> p.at
 
 -- | How bad a diagnostic is.
@@ -1103,4 +1154,5 @@ level d = case d of
   MacroCycle _ -> Error
   MacroExpansionTooDeep _ -> Error
   MacroExpansionTooLarge _ -> Error
+  SuspendedUseCompiled _ -> Error
   BadPluginOption _ -> Error

@@ -1,0 +1,26 @@
+Amb.hs:10:13: error: [GHC-87543]
+    Ambiguous occurrence ‘Thing’.
+    It could refer to
+       either ‘Lib.Thing’,
+              imported from ‘Lib’ at Amb.hs:5:1-10
+              (and originally defined at Lib.hs:3:1-18),
+           or ‘Amb.Thing’, defined at Amb.hs:8:1.
+
+==================== Macrame: expansion of Lib ====================
+
+module Lib (
+        Thing(..)
+    ) where
+data Thing = Thing
+==================== Macrame: expansion of Amb ====================
+
+module Amb where
+import Lib
+import Macrame
+data Thing = MkThing
+m :: Macro (Thing -> Expr)
+m = Macro
+x :: Int
+x = suspendedMacroUse
+y :: SuspendedMacroUse -> Int
+y _ = 1

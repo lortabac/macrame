@@ -1,0 +1,18 @@
+KindPositions.hs:9:19: error: [GHC-76037]
+    Not in scope: type constructor or class ‘Tyy’
+    Suggested fix: Perhaps use ‘Ty’ (imported from Macrame)
+
+==================== Macrame: expansion of KindPositions ====================
+
+module KindPositions where
+import Data.Kind ( Type )
+import Macrame
+t :: Macro (Ty -> Tyy)
+t = Macro
+type Q :: SuspendedMacroUse
+data Q
+data R (a :: SuspendedMacroUse) = R
+f :: forall (a :: SuspendedMacroUse). Int
+f = 1
+data Pr (a :: k) = Pr
+type W = Pr @(SuspendedMacroUse) Int

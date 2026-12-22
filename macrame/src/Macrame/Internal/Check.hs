@@ -280,6 +280,9 @@ data MacroLookup
     ThroughSource
   | -- | A macro of a module that has no macro table.
     NoTableIn Module
+  | -- | An imported macro whose signature the plugin can't read, and
+    -- why.
+    MacroUnreadable UnknownReason
 
 -- | What the name after descOf turned out to be.
 data TypeLookup
@@ -765,6 +768,7 @@ named env place at r = Compose (judge <$> env.macro (L (noAnnSrcSpan at) r))
       NotMacro -> unknown NotAMacro
       ThroughSource -> unknown OnlyThroughSource
       NoTableIn m -> unknown (NoTable (moduleName m))
+      MacroUnreadable reason -> unknown reason
       MacroAmbiguous e es ->
         Unreadable
           ( AmbiguousMacro

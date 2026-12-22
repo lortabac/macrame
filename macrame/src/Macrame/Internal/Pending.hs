@@ -22,9 +22,10 @@ import Data.Set (Set)
 import GHC.Data.FastString (FastString)
 import GHC.Types.Name.Reader (RdrName)
 import GHC.Types.SourceFile (HscSource)
-import GHC.Types.SrcLoc (RealSrcSpan)
+import GHC.Types.SrcLoc (RealSrcSpan, SrcSpan)
 import GHC.Unit.Module (Module)
 import Macrame.Internal.Capture (Recorded)
+import Macrame.Internal.References (DefinedName)
 import Macrame.Internal.Resolve (Groups, Resolved, Segment)
 import Macrame.Internal.Scope (Entity)
 import Macrame.Internal.Table (Stored, StoredResolution, WrittenSpace)
@@ -66,6 +67,19 @@ data Pending = Pending
     splices :: [RealSrcSpan],
     -- | Names not yet compared with GHC.
     resolved :: [Resolved],
+    -- | The names the plugin found ambiguous in signatures and in the
+    -- local declarations they and tags lead to. Each one suspends a
+    -- macro, so GHC should report it. If the module still typechecks,
+    -- the typechecker hook reports it. See Note [Stand-ins] in
+    -- "Macrame.Internal.Expand".
+    ambiguous :: [Resolved],
+    -- | The names the lines of the module define, each with the first
+    -- line that does: a name GHC finds and the plugin did not may come
+    -- from one.
+    generated :: Map DefinedName SrcSpan,
+    -- | Where stand-ins are: the typechecker hook reports any that
+    -- survived. See Note [Stand-ins] in "Macrame.Internal.Expand".
+    standIns :: [SrcSpan],
     -- | Where the comparison is.
     groups :: Groups,
     -- | This module's macro table, written to the interface, or kept

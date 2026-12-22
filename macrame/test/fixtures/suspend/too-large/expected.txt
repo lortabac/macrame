@@ -1,0 +1,2 @@
+TooLarge.hs:9:9: error:
+    [Macrame] The signature of 'deep' is too large to read: unfolding its type synonyms takes too many steps

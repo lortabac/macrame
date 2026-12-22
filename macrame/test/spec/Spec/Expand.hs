@@ -22,7 +22,6 @@ import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Typeable (cast)
-import GHC.Data.FastString (LexicalFastString (..), fsLit)
 import GHC.Hs
   ( GhcPs,
     HsDecl (..),
@@ -120,6 +119,7 @@ import Macrame.Internal.Reader
     readExprUse,
     readTypeUse,
   )
+import Macrame.Internal.References (definedNameOf)
 import Macrame.Internal.Report (message)
 import Macrame.Internal.Resolve (Resolved (..), Segment (..))
 import Macrame.Internal.Scope (Entity (..), Resolution (..), toGlobal)
@@ -688,6 +688,7 @@ expandTests tc =
     ++ typeTests tc
     ++ errorTests tc
     ++ abandonTests tc
+    ++ standInTests tc
     ++ lineTests tc
     ++ locationTests tc
     ++ cycleTests tc
@@ -981,6 +982,35 @@ errorTests tc =
     litM = ["macro lit 1 = True"]
     noClause = "No clause of 'lit' matches its arguments"
 
+-- | Uses that are not expanded get stand-ins. See Note [Stand-ins] in
+-- "Macrame.Internal.Expand".
+standInTests :: Toolchain -> [Test]
+standInTests tc =
+  -- A line in a quotation is dropped too: see the fixture
+  -- suspend/stand-in-positions. This harness checks it as an expression.
+  [ expandTest "stand-ins: held uses" $ do
+      r <- setup tc ["x = expand double 1", "y :: expand pairT Int", "expand counter a"]
+      pure $
+        r >>= \s -> do
+          let held = Set.fromList [p | u <- s.uses, RealSrcSpan p _ <- [u.term.at]]
+              w = expandModule s.env [] held s.decls
+              shown = map oneLine w.decls
+          expect (length s.uses == 3) ("got " ++ show (length s.uses) ++ " uses")
+          expect ("x = suspendedMacroUse" `elem` shown) ("got " ++ show shown)
+          expect ("y :: SuspendedMacroUse" `elem` shown) ("got " ++ show shown)
+          expect (not (any ("expand" `isInfixOf`) shown)) ("got " ++ show shown)
+          expect (null w.diagnostics) "a diagnostic"
+          expect (length w.standIns == 3) ("got " ++ show (length w.standIns)),
+    expandTest "stand-ins: an abandoned use" $ do
+      r <- setup tc ["x = expand imp 1"]
+      pure $
+        r >>= \s -> do
+          let w = expandModule s.env s.uses mempty s.decls
+              shown = map oneLine w.decls
+          expect ("x = suspendedMacroUse" `elem` shown) ("got " ++ show shown)
+          expect (length w.standIns == 1) ("got " ++ show (length w.standIns))
+  ]
+
 abandonTests :: Toolchain -> [Test]
 abandonTests tc =
   [ gives tc "an imported macro" ["x = expand imp 1"] "abandoned",
@@ -1143,7 +1173,7 @@ lineTests tc =
       pure $
         r >>= \s -> do
           expect (map (.result) s.uses == [ReturnsDecls]) "not a line"
-          let w = expandModule s.env s.uses s.decls
+          let w = expandModule s.env s.uses mempty s.decls
               shown = map oneLine w.decls
           expect (null w.diagnostics) "a diagnostic"
           expect ("a = 1" `elem` shown) ("got " ++ show shown)
@@ -1329,7 +1359,7 @@ limitTests tc =
           )
       pure $
         r >>= \s ->
-          let w = expandModule s.env s.uses s.decls
+          let w = expandModule s.env s.uses mempty s.decls
            in expect (null w.diagnostics) ("got " ++ messages' w.diagnostics),
     givesWith
       tc
@@ -1399,7 +1429,7 @@ limitTests tc =
     expandTest "two errors in one use give one diagnostic" $ do
       r <- setup tc (litM ++ pair2M ++ ["x = expand pair2 (expand lit 2) (expand lit 3)"])
       pure $
-        r >>= \s -> case (expandModule s.env s.uses s.decls).diagnostics of
+        r >>= \s -> case (expandModule s.env s.uses mempty s.decls).diagnostics of
           [d] ->
             let g = oneMessage d
                 want =
@@ -1540,7 +1570,7 @@ descOfTests tc =
           ]
       pure $
         r >>= \s ->
-          let w = expandModule s.env s.uses s.decls
+          let w = expandModule s.env s.uses mempty s.decls
               shown = map oneLine w.decls
            in do
                 let errors = unwords (map oneMessage w.diagnostics)
@@ -1611,7 +1641,7 @@ descOfTests tc =
       r <- setup tc [wrapM, "data Color = Red | Green", "x = expand wrapK Color"]
       pure $
         r >>= \s ->
-          let w = expandModule s.env s.uses s.decls
+          let w = expandModule s.env s.uses mempty s.decls
               shown = [(oneLine n.name, spanText n.at) | n <- w.resolved]
            in expect (shown == [("Color", "Test.hs:4:18-22")]) ("got " ++ show shown),
     givesTerm
@@ -1851,7 +1881,7 @@ moduleGivesWith tc limits n ls want = expandTest n $ do
   r <- setupWith tc limits ls
   pure $
     r >>= \s ->
-      let found = map oneMessage (expandModule s.env s.uses s.decls).diagnostics
+      let found = map oneMessage (expandModule s.env s.uses mempty s.decls).diagnostics
        in expect (found == want) ("got " ++ show found)
 
 -- | Every span in a term: its own and its identifiers'. Tags are left
@@ -1898,7 +1928,7 @@ generatedTypeTests =
         }
     unknown reported name reason = UnknownType MkUnknownType {reported, name, reason}
     notDeclared n = unknown (AtName at) n NotDeclared
-    generated = Map.singleton (LexicalFastString (fsLit "Gen")) noSrcSpan
+    generated = Map.singleton (definedNameOf (mkTcOcc "Gen")) noSrcSpan
     refines n d want = Test ("expand: generated type: " ++ n) . pure $
       case generatedType (mkModuleName "Test") generated d of
         UnknownType p -> case (p.reason, want) of

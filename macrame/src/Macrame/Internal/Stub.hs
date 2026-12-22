@@ -6,6 +6,8 @@ module Macrame.Internal.Stub
   ( -- * Stubs
     stub,
     macroConstructor,
+    standInType,
+    standInValue,
     sortsModule,
     descOfEntity,
   )
@@ -15,7 +17,7 @@ import Data.Proxy (Proxy (..))
 import Data.Typeable (tyConModule, tyConPackage, typeRep, typeRepTyCon)
 import GHC.Hs (GhcPs, HsDecl (..), HsExpr (..), LHsDecl, noExtField)
 import GHC.Parser.Annotation (LocatedN, noAnnSrcSpan)
-import GHC.Types.Name.Occurrence (mkDataOcc, mkVarOcc)
+import GHC.Types.Name.Occurrence (mkDataOcc, mkTcOcc, mkVarOcc)
 import GHC.Types.Name.Reader (RdrName (..))
 import GHC.Types.SrcLoc (GenLocated (..), SrcSpan)
 import GHC.Unit.Module (Module, mkModule, mkModuleName, moduleUnit, stringToUnit)
@@ -43,6 +45,10 @@ scope and every export list, so the user's module need not import
 anything for it, and Macrame can export the type without the
 constructor.
 
+The stand-ins for uses of suspended macros are original names of the
+same module, for the same reasons: see Note [Stand-ins] in
+"Macrame.Internal.Expand".
+
 The unit and module come from Typeable, so they are the ones of the
 macrame library the plugin was built with.
 
@@ -55,6 +61,15 @@ entity, and reads a declaration in place of a clause.
 -- Note [Stubs].
 macroConstructor :: RdrName
 macroConstructor = Orig sortsModule (mkDataOcc "Macro")
+
+-- | The type 'Sorts.SuspendedMacroUse', as an original name. See
+-- Note [Stand-ins] in "Macrame.Internal.Expand".
+standInType :: RdrName
+standInType = Orig sortsModule (mkTcOcc "SuspendedMacroUse")
+
+-- | The value 'Sorts.suspendedMacroUse', as an original name.
+standInValue :: RdrName
+standInValue = Orig sortsModule (mkVarOcc "suspendedMacroUse")
 
 -- | The module that defines the sorts, "Macrame.Internal.Sorts", in
 -- the macrame library the plugin was built with.

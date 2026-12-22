@@ -17,11 +17,11 @@ module Macrame.Internal.Resolve
     Groups (..),
     startGroups,
     nextGroup,
+    lastGroup,
 
     -- * Splices left after expansion
-    Leftover (..),
-    leftover,
-    comparable,
+    GeneratedSplices (..),
+    generatedSplices,
 
     -- * Resolving
     Resolved (..),
@@ -44,7 +44,7 @@ import Data.Data (Data, gmapQ)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe, isJust, isNothing, listToMaybe, mapMaybe)
+import Data.Maybe (fromMaybe, listToMaybe, mapMaybe)
 import Data.Set qualified as Set
 import Data.Typeable (cast)
 import GHC.Data.FastString (FastString)
@@ -108,6 +108,7 @@ import Macrame.Internal.Diagnostic
     GhcAnswer (..),
     ResolutionMismatch (..),
     ResolutionProblem (..),
+    Unseen,
   )
 import Macrame.Internal.Scope
   ( Avail (..),
@@ -149,9 +150,9 @@ which counts as after the splice. A group with no position in the file
 is an empty one (a module that starts with a splice, or a splice that
 generates nothing): it takes the next segment not yet compared, unless
 the last segment compared has groups left, from splices an expansion
-generated (see Note [Lines left as written]). So the names inside a
-first splice are compared in the empty group before it, whose
-environment has the imports only.
+generated (see Note [Generated splices]). So the names inside a first
+splice are compared in the empty group before it, whose environment
+has the imports only.
 
 A name written inside a top-level splice belongs to the segment before
 it: GHC renames the splice with the earlier groups only.
@@ -172,8 +173,8 @@ Limits:
 - a splice with no real position (one another plugin added) still cuts
   a segment, but is not counted, so later segment numbers are off;
 - a splice that an expansion generates cuts a group for GHC, but not a
-  segment: the names of its segment are not compared (see
-  Note [Lines left as written]);
+  segment: the names of its segment are compared at its last group
+  (see Note [Generated splices]);
 - positions compare by file first, so with LINE pragmas (code from
   alex or happy) a name can get the wrong segment.
 -}
@@ -311,67 +312,58 @@ realSpans x = case cast x of
   Just (UnhelpfulSpan _) -> []
   Nothing -> concat (gmapQ realSpans x)
 
-{- Note [Lines left as written]
+{- Note [Generated splices]
 
 After expansion, the module can still have top-level splices that are
-not among the module's own splices. The plugin's segments don't know
-them, but GHC cuts its groups there, so the names around them can't be
-compared. Two kinds:
+not among the module's own splices: splices an expansion generated (a
+body with a splice line). The plugin's segments don't know them, but
+GHC cuts its groups there.
 
-- A line left as written: a use not expanded (suspended, or not
-  expandable yet). GHC fails on the line: without TemplateHaskell a
-  top-level splice is rejected; with it, GHC renames the group before
-  the line, then can't run the line as a splice. The plugin resolved
-  that segment's names with the whole segment in scope, which GHC's
-  group lacks. So no name is compared from that segment on: GHC's
-  error is the one to see.
-- A splice an expansion generated (a body with a splice line). It
-  carries the use's location, so it lies in the use's segment k, and
-  GHC cuts there. Both GHC groups map to k: the first lacks the names
-  defined after the use, the second finds nothing left. So the names of
-  segment k are not compared. The group after the generated splice can
-  be empty, when the splice gives nothing and a real splice follows:
-  it still maps to k, so each generated splice of k counts one group
-  more for k. The group after the next real splice gives k+1.
+Such a splice carries the use's location, so it lies in the use's
+segment k, and GHC cuts there. Both GHC groups map to k: the first
+lacks the names defined after the use, the second finds nothing left.
+So the names of segment k are compared at its last group, which holds
+all of k and nothing after it. The group after the generated splice can
+be empty, when the splice gives nothing and a real splice follows: it
+still maps to k, so each generated splice of k counts one group more
+for k. The group after the next real splice gives k+1.
 
-Corner: with TemplateHaskell on and some other expand in scope, a line
-left as written could run as a splice and compile. Its segment's names
-then go unchecked.
+Gap: a use before the generated splice is in an earlier group of k,
+which GHC typechecks before the last group is renamed. If it holds a
+stand-in that GHC's typechecker rejects, GHC's error comes first.
+
+A name written before the generated splice is resolved with all of k in
+scope, while GHC's group sees only part of k. So the plugin can find it
+ambiguous, and suspend a macro, where GHC sees one candidate and
+reports nothing; at the last group GHC agrees that it is ambiguous.
+Then the typechecker hook reports the name: see Note [Stand-ins] in
+"Macrame.Internal.Expand".
+
+A line that is a use never survives expansion: it is expanded or
+replaced by a stand-in (see Note [Stand-ins] in
+"Macrame.Internal.Expand").
 -}
 
 -- | The top-level splices of the expanded declarations that are not
--- the module's own. See Note [Lines left as written].
-data Leftover = Leftover
-  { -- | The segment of each line left as written.
-    written :: [Segment],
-    -- | The segment of each splice an expansion generated.
-    generated :: [Segment]
+-- the module's own: an expansion generated them. See
+-- Note [Generated splices].
+newtype GeneratedSplices = GeneratedSplices
+  { -- | The segment of each one.
+    segments :: [Segment]
   }
 
--- | The splices left in the expanded declarations, with the module's
--- own splices.
-leftover :: [RealSrcSpan] -> [LHsDecl GhcPs] -> Leftover
-leftover splices decls =
-  Leftover
-    { written = [k | (d, k) <- extra, isJust (lineUse d)],
-      generated = [k | (d, k) <- extra, isNothing (lineUse d)]
-    }
-  where
-    extra =
-      [ (d, segmentOf splices at)
-      | d <- decls,
-        SpliceD _ _ <- [unLoc d],
-        let at = getLocA d,
-        RealSrcSpan s _ <- [at],
-        s `notElem` splices
-      ]
-
--- | Drop the names that GHC's groups can't answer for. See
--- Note [Lines left as written].
-comparable :: Leftover -> [Resolved] -> [Resolved]
-comparable l = filter keep
-  where
-    keep r = all (r.segment <) l.written && r.segment `notElem` l.generated
+-- | The splices an expansion generated, from the expanded declarations
+-- and the module's own splices.
+generatedSplices :: [RealSrcSpan] -> [LHsDecl GhcPs] -> GeneratedSplices
+generatedSplices splices decls =
+  GeneratedSplices
+    [ segmentOf splices at
+    | d <- decls,
+      SpliceD _ _ <- [unLoc d],
+      let at = getLocA d,
+      RealSrcSpan s _ <- [at],
+      s `notElem` splices
+    ]
 
 -- | Where the comparison is: the last segment compared, and how many
 -- groups more each segment gets from generated splices. See
@@ -379,9 +371,9 @@ comparable l = filter keep
 data Groups = Groups {compared :: Maybe Segment, more :: Map.Map Segment Int}
 
 -- | Nothing compared yet.
-startGroups :: Leftover -> Groups
-startGroups l =
-  Groups {compared = Nothing, more = Map.fromListWith (+) [(k, 1) | k <- l.generated]}
+startGroups :: GeneratedSplices -> Groups
+startGroups g =
+  Groups {compared = Nothing, more = Map.fromListWith (+) [(k, 1) | k <- g.segments]}
 
 -- | The segment a group compares, from its position if it has one. See
 -- Note [Checking with GHC].
@@ -397,6 +389,12 @@ nextGroup found g = (k, Groups {compared = Just k, more})
     more
       | Just k == g.compared = Map.adjust (subtract 1) k g.more
       | otherwise = g.more
+
+-- | Whether the group just compared is the last of its segment: no
+-- generated splice is left to cut another. The groups are those after
+-- 'nextGroup'. See Note [Generated splices].
+lastGroup :: Segment -> Groups -> Bool
+lastGroup k g = Map.findWithDefault 0 k g.more == 0
 
 -- Resolving
 
@@ -502,16 +500,21 @@ The fallback is compared only when GHC misses the type spelling too.
 So a written name gets at most one message.
 -}
 
--- | Compare the plugin's answer with GHC's. See
+-- | Compare the plugin's answer with GHC's. The function says whether
+-- a line of the module generates what GHC found for a spelling. See
 -- Note [Checking with GHC] and Note [Fallback spellings].
-compareWith :: ModuleName -> GlobalRdrEnv -> Resolved -> Maybe Diagnostic
-compareWith m env r = mismatch <$> judgeNames typeAnswers dataAnswers
+compareWith ::
+  ModuleName ->
+  (RdrName -> Entity -> Unseen) ->
+  GlobalRdrEnv ->
+  Resolved ->
+  Maybe Diagnostic
+compareWith m unseen env r = mismatch <$> judgeNames unseen typeAnswers dataAnswers
   where
-    typeAnswers =
-      Answers {plugin = entities r.found, ghc = entities (lookupGhc env r.name)}
-    dataAnswers =
-      (\f -> Answers {plugin = entities f.found, ghc = entities (lookupGhc env f.name)})
-        <$> r.fallback
+    answers n found =
+      Answers {name = n, plugin = entities found, ghc = entities (lookupGhc env n)}
+    typeAnswers = answers r.name r.found
+    dataAnswers = (\f -> answers f.name f.found) <$> r.fallback
     mismatch j = case j of
       AboutType p -> problem r.name p
       AboutFallback p -> problem (maybe r.name (.name) r.fallback) p
@@ -520,7 +523,7 @@ compareWith m env r = mismatch <$> judgeNames typeAnswers dataAnswers
         MkResolutionMismatch {at = r.at, name = n, inModule = m, problem = p}
 
 -- | What the plugin and GHC found for one spelling.
-data Answers = Answers {plugin :: [Entity], ghc :: [Entity]}
+data Answers = Answers {name :: RdrName, plugin :: [Entity], ghc :: [Entity]}
 
 -- | A difference, and which spelling it is about.
 data Judged
@@ -530,18 +533,19 @@ data Judged
 
 -- | Judge a name from the answers for its spelling, and for its
 -- fallback spelling if it has one. See Note [Fallback spellings].
-judgeNames :: Answers -> Maybe Answers -> Maybe Judged
-judgeNames t fallback = case (t.ghc, fallback) of
-  ([], Just d) -> AboutFallback <$> classify d.plugin d.ghc
-  _ -> AboutType <$> classify t.plugin t.ghc
+judgeNames :: (RdrName -> Entity -> Unseen) -> Answers -> Maybe Answers -> Maybe Judged
+judgeNames unseen t fallback = case (t.ghc, fallback) of
+  ([], Just d) -> AboutFallback <$> classify (unseen d.name) d.plugin d.ghc
+  _ -> AboutType <$> classify (unseen t.name) t.plugin t.ghc
 
--- | How the plugin's entities and GHC's differ, if they do. See
--- Note [Checking with GHC].
-classify :: [Entity] -> [Entity] -> Maybe ResolutionProblem
-classify ours theirs = case ours of
+-- | How the plugin's entities and GHC's differ, if they do. The
+-- function says whether a line of the module generates GHC's one
+-- entity. See Note [Checking with GHC].
+classify :: (Entity -> Unseen) -> [Entity] -> [Entity] -> Maybe ResolutionProblem
+classify unseen ours theirs = case ours of
   [] -> case theirs of
     [] -> Nothing
-    [_] -> Just UnseenDefinition
+    [g] -> Just (UnseenDefinition (unseen g))
     g : h : more -> Just (UnseenCandidates (alternatives g h more))
   p : ps
     | Set.fromList ours == Set.fromList theirs -> Nothing

@@ -2,7 +2,7 @@
 
 module GeneratedSpliceEmpty where
 import Macrame
-withSplice :: Macro (Con -> Decls)
+withSplice :: Macro Decls
 withSplice = Macro
 tagged :: Macro (Expr -> Expr)
 tagged = Macro

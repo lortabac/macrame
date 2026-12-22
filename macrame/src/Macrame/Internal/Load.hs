@@ -8,6 +8,8 @@ module Macrame.Internal.Load
   ( -- * Tables
     fetch,
     importedSort,
+    listsMacro,
+    unreadableMacro,
 
     -- * Macros
     Need (..),
@@ -32,7 +34,7 @@ import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (isJust, listToMaybe, maybeToList)
+import Data.Maybe (isJust, listToMaybe, mapMaybe, maybeToList)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import GHC.Data.FastString (fsLit)
@@ -77,9 +79,11 @@ import Macrame.Internal.Compat
   )
 import Macrame.Internal.Diagnostic
   ( Diagnostic (..),
+    MalformedSignature (..),
     Shown (..),
+    SignatureProblem (..),
     UnknownMacro (..),
-    UnknownReason (NoTable),
+    UnknownReason (NoTable, SortUnreadable, TypeNotInSource),
   )
 import Macrame.Internal.Expand (Clause (..), Clauses (..), Table, bindingSpans)
 import Macrame.Internal.Names
@@ -135,6 +139,7 @@ import Macrame.Internal.Tags
     fetched,
     learnType,
     learned,
+    localDeclaredOf,
     tagAnchor,
     tagLookupWith,
   )
@@ -289,7 +294,7 @@ interfaceOf env m = do
 importedSort :: TagContext -> IORef TagTable -> Entity -> IO (Verdict MacroSort)
 importedSort cx ref e = do
   t <- readIORef ref
-  i <- importedMacroSort cx.env t.known e
+  i <- importedMacroSort cx.env (localDeclaredOf cx) t.known e
   learned ref i.known
   pure i.verdict
 
@@ -634,21 +639,45 @@ storedMacro ::
 storedMacro cx ref res (L l r) = case res (L l (asValue r)) of
   Found e | e == descOfEntity -> do
     v <- importedSort cx ref e
-    pure $ case v of
-      Readable s -> IsMacro e s
-      Unreadable _ -> NotMacro
-      Blocked _ -> MacroHeld e.occ
+    case v of
+      Readable s -> pure (IsMacro e s)
+      Unreadable ds -> unreadableMacro cx ref e ds
+      Blocked _ -> pure (MacroHeld e.occ)
   Found e -> do
     stored <- fetch cx.env ref e.home
     case stored of
       Nothing -> pure (NoTableIn e.home)
       Just _ -> do
         v <- importedSort cx ref e
-        pure $ case v of
-          Readable s -> IsMacro e s
-          Unreadable _ -> NotMacro
-          Blocked _ -> MacroHeld e.occ
+        case v of
+          Readable s -> pure (IsMacro e s)
+          Unreadable ds -> unreadableMacro cx ref e ds
+          Blocked _ -> pure (MacroHeld e.occ)
   _ -> pure MacroNotInScope
+
+-- | Whether a table has clauses for a macro of its module.
+listsMacro :: Stored -> Entity -> Bool
+listsMacro t e = any (\m -> m.name == occNameString e.occ) t.macros
+
+-- | An imported value whose sort doesn't read. Its signature can name a
+-- type the plugin can't load, or one of the module being compiled that
+-- the source does not declare: that is the error, if the value is a
+-- macro, or if its module has no table to tell. Else it is not a
+-- macro.
+unreadableMacro ::
+  TagContext -> IORef TagTable -> Entity -> NonEmpty Diagnostic -> IO MacroLookup
+unreadableMacro cx ref e ds = case mapMaybe unreadable (toList ds) of
+  [] -> pure NotMacro
+  r : _ -> do
+    stored <- fetch cx.env ref e.home
+    pure $ if maybe True (`listsMacro` e) stored then MacroUnreadable r else NotMacro
+  where
+    unreadable d = case d of
+      MalformedSignature p -> case p.problem of
+        Unloadable n -> Just (SortUnreadable n)
+        NotInSource g -> Just (TypeNotInSource g)
+        _ -> Nothing
+      _ -> Nothing
 
 -- * Dependencies
 

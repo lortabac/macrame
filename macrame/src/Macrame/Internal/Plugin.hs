@@ -44,7 +44,7 @@ import GHC.Tc.Types (TcGblEnv (..), TcM)
 import GHC.Tc.Utils.Monad (getTopEnv, updTcRef)
 import GHC.Types.Error (MessageClass (..), isEmptyMessages)
 import GHC.Types.Name.Occurrence (OccName, occNameString)
-import GHC.Types.Name.Reader (RdrName)
+import GHC.Types.Name.Reader (RdrName (..), rdrNameOcc)
 import GHC.Types.Name.Set (extendNameSetList)
 import GHC.Types.SrcLoc
   ( GenLocated (..),
@@ -84,12 +84,18 @@ import Macrame.Internal.Coverage (Coverage (..))
 import Macrame.Internal.Describe (describeModule, typeArriving)
 import Macrame.Internal.Description (Description)
 import Macrame.Internal.Diagnostic
-  ( BadPluginOption (..),
+  ( Alternatives (..),
+    BadPluginOption (..),
     Diagnostic (..),
+    ResolutionMismatch (..),
+    ResolutionProblem (UnreportedAmbiguity),
+    SuspendedUseCompiled (..),
     UnknownType (..),
     UnknownTypeReason (..),
+    Unseen (GeneratedAt),
     isError,
   )
+import Macrame.Internal.Diagnostic qualified as Diagnostic
 import Macrame.Internal.Expand
   ( Clause (..),
     Clauses (..),
@@ -118,18 +124,24 @@ import Macrame.Internal.Pending
     recall,
     remember,
   )
-import Macrame.Internal.References (Candidate (..), candidates, exclusionsOf)
+import Macrame.Internal.References
+  ( Candidate (..),
+    DefinedName,
+    candidates,
+    definedNameOf,
+    exclusionsOf,
+  )
 import Macrame.Internal.Rename (importedGREs, lookUpGroup, markUsed)
 import Macrame.Internal.Report (addToParsed, addToRenamed)
 import Macrame.Internal.Resolve
-  ( Leftover (..),
+  ( Fallback (..),
     Resolved (..),
     Segment,
     Split (..),
-    comparable,
     compareWith,
+    generatedSplices,
     groupSegment,
-    leftover,
+    lastGroup,
     nextGroup,
     resolveAll,
     segmentOf,
@@ -138,13 +150,14 @@ import Macrame.Internal.Resolve
     uniqueNames,
   )
 import Macrame.Internal.Scan (Owned (..), scan)
-import Macrame.Internal.Scope (Entity (..), Resolution (..))
+import Macrame.Internal.Scope (Entity (..), Resolution (..), toGlobal)
 import Macrame.Internal.Signature
   ( Macros (..),
     Reading (..),
     ReadyMacro (..),
     SuspendedMacro (..),
     readModule,
+    recorded,
   )
 import Macrame.Internal.Stub (descOfEntity)
 import Macrame.Internal.Suspend (Edge (..), clauseEdges, closure, heldUses)
@@ -301,6 +314,7 @@ macros ms opts result = do
           then describeModule cx ref (bySpan checked.uses)
           else pure Map.empty
       table <- readIORef ref
+      let learnedNames = recorded table.known []
       pure . Just $
         Parts
           { heads,
@@ -314,8 +328,13 @@ macros ms opts result = do
             used,
             checked,
             suspended,
-            heldUseSpans = held,
-            resolved = reverse (map (.resolved) table.resolved),
+            heldUseSpans = held ++ checked.held,
+            -- The local declarations learned after reading, through tags
+            -- in heads, bodies and uses: their names are compared too,
+            -- so a stand-in is never compiled silently. See
+            -- Note [Stand-ins] in "Macrame.Internal.Expand".
+            resolved = reverse (map (.resolved) table.resolved) ++ learnedNames,
+            learnedNames,
             usedNames = reverse [n.resolved | n <- table.resolved, MarkedUsed <- [n.use]],
             loaded,
             dependsOn = table.tables <> homeTypes env before,
@@ -363,10 +382,11 @@ macros ms opts result = do
       -- Expansion's own errors stop the module too.
       rewritten
         | any isError (filter (not . deferred) checkDiagnostics) = Nothing
-        | otherwise = Just (expandModule expansionEnv uses collection.decls)
+        | otherwise = Just (expandModule expansionEnv uses heldSet collection.decls)
+      heldSet = Set.fromList [r | RealSrcSpan r _ <- held]
       ds =
         map
-          (generatedType (moduleName ms.ms_mod) (maybe Map.empty (.generated) rewritten))
+          (generatedType (moduleName ms.ms_mod) generated)
           checkDiagnostics
           ++ maybe [] (.diagnostics) rewritten
       expanded = m {hsmodDecls = maybe collection.decls (.decls) rewritten}
@@ -387,7 +407,16 @@ macros ms opts result = do
       local p = clauseTable ms.ms_mod source p.bodies.macros
       source = (\b -> lexemeToString b (len b)) <$> ms.ms_hspp_buf
       uses = maybe [] (.checked.uses) parts
-      left = leftover split.splices expanded.hsmodDecls
+      generated = maybe Map.empty (.generated) rewritten
+      -- Only the names that can suspend a macro: those of signatures,
+      -- and of the local declarations that signatures and tags lead to.
+      -- An ambiguous tag, macro name or descOf type is the plugin's own
+      -- error, and a name of resolve-all suspends nothing.
+      ambiguous =
+        filter
+          (isJust . ambiguity (moduleName ms.ms_mod))
+          (uniqueNames (maybe [] (.resolved) reading ++ maybe [] (.learnedNames) parts))
+      generatedHere = generatedSplices split.splices expanded.hsmodDecls
   if any isError ds
     then do
       liftIO (forget key)
@@ -401,8 +430,11 @@ macros ms opts result = do
           Pending
             { file,
               splices = split.splices,
-              resolved = comparable left resolved,
-              groups = startGroups left,
+              resolved,
+              ambiguous,
+              generated,
+              standIns = maybe [] (.standIns) rewritten,
+              groups = startGroups generatedHere,
               table = storedTable ms parts,
               firstGroup =
                 Just
@@ -414,8 +446,7 @@ macros ms opts result = do
               lookups =
                 [ lk
                 | Just p <- [parts],
-                  lk <- bodyLookups (typeArgumentsOf ms.ms_hspp_opts) binders split p,
-                  all (lk.segment <) left.written
+                  lk <- bodyLookups (typeArgumentsOf ms.ms_hspp_opts) binders split p
                 ],
               ownGroup = Set.empty,
               references = Map.empty,
@@ -494,10 +525,15 @@ data Parts = Parts
     checked :: CheckedUses,
     -- | Every suspended macro, after spreading.
     suspended :: Set OccName,
-    -- | The outermost uses that involve a suspended macro.
+    -- | The outermost uses that involve a suspended macro, and those
+    -- whose check was blocked. They get stand-ins, and the diagnostics
+    -- the scan found in them are dropped.
     heldUseSpans :: [SrcSpan],
     -- | Every name resolved, to compare with GHC.
     resolved :: [Resolved],
+    -- | The names of the local declarations learned after reading,
+    -- through tags.
+    learnedNames :: [Resolved],
     -- | The macro names and tags, to mark.
     usedNames :: [Resolved],
     -- | The macros of other modules, read.
@@ -615,19 +651,21 @@ renamed opts env group = do
       if null p.resolved && null p.lookups
         then do
           liftIO (remember key p)
-          check opts env [] ops
+          check opts env p.generated [] ops
         else do
           -- An empty group has no segment: see Note [Checking with GHC].
           let found = p.file >>= \f -> groupSegment f p.splices group
               (k, groups) = nextGroup found p.groups
-              (now, later) = partition (\r -> r.segment == k) p.resolved
+              -- See Note [Generated splices] in "Macrame.Internal.Resolve".
+              ready r = r.segment == k && lastGroup k groups
+              (now, later) = partition ready p.resolved
               (p', gres) = lookUpGroup env.tcg_rdr_env k p {resolved = later, groups}
               checked
                 | null p'.ownLandings = Captures {errors = [], kept = []}
                 | otherwise = captured p'.references p'.ownLandings group
           markUsed env gres
           liftIO (remember key p' {ownLandings = checked.kept})
-          check opts env now (checked.errors ++ ops)
+          check opts env p.generated now (checked.errors ++ ops)
   pure (env, group)
 
 -- | At the first group: keep names alive, mark imports, and warn about
@@ -665,9 +703,11 @@ GHC fails on a file that does not exist. Coarse: any change to such a
 module recompiles the user.
 -}
 
--- | Compare the names whose segment never got a group, add the macro
--- table and the dependencies, and drop the module's state. See
--- Note [Macro tables] in "Macrame.Internal.Table" and
+-- | Compare the names whose segment never got its last group, then
+-- report any ambiguous name nothing reported, then any stand-in left:
+-- see Note [Stand-ins] in "Macrame.Internal.Expand".
+-- Add the macro table and the dependencies, and drop the module's
+-- state. See Note [Macro tables] in "Macrame.Internal.Table" and
 -- Note [Table dependencies].
 --
 -- Without code generation, the last steps keep the table in memory and
@@ -682,7 +722,13 @@ typechecked opts ms env = do
   case pending of
     Nothing -> pure env
     Just p -> do
-      check opts env p.resolved []
+      -- Errors stop here: an ambiguous name is reported only if no
+      -- comparison failed, and the stand-ins only if nothing else was.
+      check opts env p.generated p.resolved []
+      let unreported = mapMaybe (ambiguity (moduleName env.tcg_mod)) p.ambiguous
+      check opts env p.generated [] unreported
+      let survived = map (SuspendedUseCompiled . MkSuspendedUseCompiled) p.standIns
+      check opts env p.generated [] survived
       updTcRef env.tcg_dependent_files (p.dependencies ++)
       -- GHC drops the annotation without code. If it ever keeps it,
       -- the annotation wins.
@@ -694,13 +740,58 @@ typechecked opts ms env = do
           exposeKept env'
 
 -- | Compare names with GHC's environment and report the differences,
--- with the other errors given.
-check :: [CommandLineOption] -> TcGblEnv -> [Resolved] -> [Diagnostic] -> TcM ()
-check opts env rs others = do
+-- with the other errors given. The map has the names the lines of the
+-- module define. Any error stops the module.
+check ::
+  [CommandLineOption] ->
+  TcGblEnv ->
+  Map DefinedName SrcSpan ->
+  [Resolved] ->
+  [Diagnostic] ->
+  TcM ()
+check opts env generated rs others = do
   dflags <- getDynFlags
   addToRenamed
     (initDiagOpts dflags)
     -- Bad options were reported when parsing, and then nothing is
     -- pending: this never falls back.
     (fromRight defaultOptions (parseOptions opts))
-    (mapMaybe (compareWith (moduleName env.tcg_mod) env.tcg_rdr_env) rs ++ others)
+    (mapMaybe (compareWith (moduleName here) unseen env.tcg_rdr_env) rs ++ others)
+  where
+    here = env.tcg_mod
+    unseen = generatedBy generated here
+
+-- | A name the plugin found ambiguous, reported with the candidates it
+-- found. GHC reports such a name in a signature, unless its group saw
+-- fewer candidates than the plugin's segment: see
+-- Note [Generated splices] in "Macrame.Internal.Resolve".
+ambiguity :: ModuleName -> Resolved -> Maybe Diagnostic
+ambiguity m r = case (r.found, r.fallback) of
+  (Ambiguous e es, _) -> Just (reported r.name e es)
+  (NotInScope, Just Fallback {name, found = Ambiguous e es}) -> Just (reported name e es)
+  _ -> Nothing
+  where
+    reported n e es =
+      ResolutionMismatch
+        MkResolutionMismatch
+          { at = r.at,
+            name = n,
+            inModule = m,
+            problem = UnreportedAmbiguity (Alternatives (toGlobal e) (fmap toGlobal es))
+          }
+
+-- | Whether a line of the module generates what GHC found, for a name
+-- the plugin did not find. A name written with another module's name
+-- never counts.
+generatedBy :: Map DefinedName SrcSpan -> Module -> RdrName -> Entity -> Unseen
+generatedBy generated here n g
+  | g.home == here,
+    ours,
+    Just at <- Map.lookup (definedNameOf (rdrNameOcc n)) generated =
+      GeneratedAt at
+  | otherwise = Diagnostic.NotGenerated
+  where
+    ours = case n of
+      Unqual _ -> True
+      Qual m _ -> m == moduleName here
+      _ -> False

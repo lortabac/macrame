@@ -1,0 +1,16 @@
+InSplice.hs:10:21: error: [GHC-76037]
+    Not in scope: type constructor or class ‘Exprr’
+    Suggested fix: Perhaps use ‘Expr’ (imported from Macrame)
+
+==================== Macrame: expansion of InSplice ====================
+
+module InSplice where
+import Language.Haskell.TH
+import Macrame
+e :: Macro (Expr -> Exprr)
+e = Macro
+mk :: Int -> Q [Dec]
+mk _ = pure []
+y0 = $(litE (integerL (suspendedMacroUse)))
+$(mk (suspendedMacroUse))
+y = $(litE (integerL (suspendedMacroUse)))
