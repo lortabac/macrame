@@ -18,6 +18,7 @@ module Macrame.Internal.Resolve
     startGroups,
     nextGroup,
     lastGroup,
+    seenAt,
 
     -- * Splices left after expansion
     GeneratedSplices (..),
@@ -26,6 +27,7 @@ module Macrame.Internal.Resolve
     -- * Resolving
     Resolved (..),
     Fallback (..),
+    suspends,
     resolveAt,
     uniqueNames,
     resolveAll,
@@ -336,7 +338,8 @@ A name written before the generated splice is resolved with all of k in
 scope, while GHC's group sees only part of k. So the plugin can find it
 ambiguous, and suspend a macro, where GHC sees one candidate and
 reports nothing; at the last group GHC agrees that it is ambiguous.
-Then the typechecker hook reports the name: see Note [Stand-ins] in
+Then the plugin reports the name: before a splice that holds a stand-in
+runs, or in the typechecker hook. See Note [Stand-ins] in
 "Macrame.Internal.Expand".
 
 A line that is a use never survives expansion: it is expanded or
@@ -347,9 +350,11 @@ replaced by a stand-in (see Note [Stand-ins] in
 -- | The top-level splices of the expanded declarations that are not
 -- the module's own: an expansion generated them. See
 -- Note [Generated splices].
-newtype GeneratedSplices = GeneratedSplices
+data GeneratedSplices = GeneratedSplices
   { -- | The segment of each one.
-    segments :: [Segment]
+    segments :: [Segment],
+    -- | Where each one is: GHC cuts its groups there.
+    spans :: [RealSrcSpan]
   }
 
 -- | The splices an expansion generated, from the expanded declarations
@@ -357,13 +362,18 @@ newtype GeneratedSplices = GeneratedSplices
 generatedSplices :: [RealSrcSpan] -> [LHsDecl GhcPs] -> GeneratedSplices
 generatedSplices splices decls =
   GeneratedSplices
-    [ segmentOf splices at
-    | d <- decls,
-      SpliceD _ _ <- [unLoc d],
-      let at = getLocA d,
-      RealSrcSpan s _ <- [at],
-      s `notElem` splices
-    ]
+    { segments = [segmentOf splices at | (at, _) <- found],
+      spans = map snd found
+    }
+  where
+    found =
+      [ (at, s)
+      | d <- decls,
+        SpliceD _ _ <- [unLoc d],
+        let at = getLocA d,
+        RealSrcSpan s _ <- [at],
+        s `notElem` splices
+      ]
 
 -- | Where the comparison is: the last segment compared, and how many
 -- groups more each segment gets from generated splices. See
@@ -390,6 +400,16 @@ nextGroup found g = (k, Groups {compared = Just k, more})
       | Just k == g.compared = Map.adjust (subtract 1) k g.more
       | otherwise = g.more
 
+-- | The names GHC has seen when a splice at the given place runs: those
+-- of its declaration group and the earlier ones. The splices given cut
+-- the groups: the module's own and those expansions generated. If no
+-- name is left, all of them: a type of this module that an imported
+-- macro names can be declared later.
+seenAt :: [RealSrcSpan] -> SrcSpan -> [Resolved] -> [Resolved]
+seenAt cuts at rs = if null seen then rs else seen
+  where
+    seen = [r | r <- rs, segmentOf cuts r.at <= segmentOf cuts at]
+
 -- | Whether the group just compared is the last of its segment: no
 -- generated splice is left to cut another. The groups are those after
 -- 'nextGroup'. See Note [Generated splices].
@@ -414,6 +434,17 @@ data Resolved = MkResolved
 
 -- | A type name looked up again as a data constructor.
 data Fallback = Fallback {name :: RdrName, found :: Resolution}
+
+-- | Whether the plugin found nothing, or several entities, for a name
+-- and its fallback spelling: in a signature, such a name suspends a
+-- macro.
+suspends :: Resolved -> Bool
+suspends r = case (r.found, r.fallback) of
+  (Ambiguous _ _, _) -> True
+  (NotInScope, Nothing) -> True
+  (NotInScope, Just Fallback {found = NotInScope}) -> True
+  (NotInScope, Just Fallback {found = Ambiguous _ _}) -> True
+  _ -> False
 
 -- | Resolve a name in the scope of a segment. No fallback.
 resolveAt :: NonEmpty Scope -> Segment -> LocatedN RdrName -> Resolved

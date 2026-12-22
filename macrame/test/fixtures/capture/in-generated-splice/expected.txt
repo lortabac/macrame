@@ -1,0 +1,14 @@
+InGeneratedSplice.hs:15:1: error:
+    [Macrame] The name 'sum' from a clause lands inside the scope of a local variable of the same name, bound at InGeneratedSplice.hs:15:17
+        sum  (InGeneratedSplice.hs:8:18)
+      in the expansion of InGeneratedSplice.gen, used at InGeneratedSplice.hs:15:1
+
+==================== Macrame: expansion of InGeneratedSplice ====================
+
+module InGeneratedSplice where
+import Macrame
+sumOf :: Macro (Expr -> Expr)
+sumOf = Macro
+gen :: Macro (Expr -> Decls)
+gen = Macro
+pure (const [] (let sum = length in (sum [(1 :: Int), 2])))

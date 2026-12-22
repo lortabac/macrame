@@ -1,3 +1,8 @@
+InTopLevelSplice.hs:11:39: error:
+    [Macrame] The name 'sum' from a clause lands inside the scope of a local variable of the same name, bound at InTopLevelSplice.hs:11:7
+        sum  (InTopLevelSplice.hs:9:18)
+      in the expansion of InTopLevelSplice.sumOf, used at InTopLevelSplice.hs:11:39
+
 ==================== Macrame: expansion of InTopLevelSplice ====================
 
 module InTopLevelSplice where

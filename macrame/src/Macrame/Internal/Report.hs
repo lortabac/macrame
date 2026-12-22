@@ -639,12 +639,19 @@ message d = case d of
               <+> text "brings an operator ':@' into scope, which macros read as metadata"
       )
       [turnOff WarnMetadataOperator]
-  SuspendedUseCompiled _ ->
-    lines'
-      ( text "This use of a suspended macro was compiled: nothing reported the name"
-          <+> text "that suspended the macro"
-      )
-      [bugNote]
+  SuspendedUseCompiled p -> case p.caught of
+    AfterTypechecking ->
+      lines'
+        ( text "This use of a suspended macro was compiled: nothing reported the name"
+            <+> text "that suspended the macro"
+        )
+        [bugNote]
+    BeforeSplice ->
+      lines'
+        ( text "This use of a suspended macro is in a splice that GHC is about to run:"
+            <+> text "nothing reported the name that suspended the macro"
+        )
+        [bugNote]
   BadPluginOption p -> line (optionError p.problem)
   where
     expanded e first = lines' first (clauseLine e ++ chainLines e)

@@ -1,7 +1,6 @@
 {-# LANGUAGE TemplateHaskell #-}
 
--- A known limit: a use inside a top-level splice is not checked for
--- capture.
+-- A local inside a top-level splice captures a name of the body.
 module InTopLevelSplice where
 
 import Macrame

@@ -1,0 +1,12 @@
+InTopLevelSpliceNoCode.hs:12:39: error:
+    [Macrame] The name 'sum' from a clause lands inside the scope of a local variable of the same name, bound at InTopLevelSpliceNoCode.hs:12:7
+        sum  (InTopLevelSpliceNoCode.hs:10:18)
+      in the expansion of InTopLevelSpliceNoCode.sumOf, used at InTopLevelSpliceNoCode.hs:12:39
+
+==================== Macrame: expansion of InTopLevelSpliceNoCode ====================
+
+module InTopLevelSpliceNoCode where
+import Macrame
+sumOf :: Macro (Expr -> Expr)
+sumOf = Macro
+$(let sum = length in pure (const [] ((sum [(1 :: Int), 2]))))

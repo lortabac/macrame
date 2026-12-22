@@ -1,7 +1,7 @@
 {-# LANGUAGE TemplateHaskell #-}
--- A known limit: GHC renames instance declarations before signatures,
--- so it runs the splice around the stand-in before it reports Exprr,
--- and the stand-in is run.
+-- GHC renames instance declarations before signatures, so it would run
+-- the splice around the stand-in before it reports Exprr. The plugin
+-- reports Exprr first, with GHC's message.
 module SpliceInInstance where
 
 import Language.Haskell.TH

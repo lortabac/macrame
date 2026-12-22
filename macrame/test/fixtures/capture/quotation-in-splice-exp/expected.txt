@@ -1,0 +1,4 @@
+QuotationInSpliceExp.hs:11:22: error:
+    [Macrame] The name 'sum' from a clause lands inside the scope of a local variable of the same name, bound at QuotationInSpliceExp.hs:11:15
+        sum  (QuotationInSpliceExp.hs:9:18)
+      in the expansion of QuotationInSpliceExp.sumOf, used at QuotationInSpliceExp.hs:11:22

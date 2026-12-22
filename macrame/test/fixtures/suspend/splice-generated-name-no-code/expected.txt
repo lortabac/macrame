@@ -1,0 +1,16 @@
+SpliceGeneratedNameNoCode.hs:13:13: error:
+    [Macrame] Macros cannot use 'Gen': the use at SpliceGeneratedNameNoCode.hs:16:1 generates it
+        A macro signature or a shape can only name types that the source of module 'SpliceGeneratedNameNoCode' defines or imports, not a type a macro generates.
+
+==================== Macrame: expansion of SpliceGeneratedNameNoCode ====================
+
+module SpliceGeneratedNameNoCode where
+import Language.Haskell.TH ( integerL, litE )
+import Macrame
+mkGen :: Macro (Con -> Decls)
+mkGen = Macro
+m :: Macro (Gen -> Expr)
+m = Macro
+data Gen = Gen
+y :: Integer
+y = $(litE (integerL (suspendedMacroUse)))

@@ -65,14 +65,15 @@ data Pending = Pending
     file :: Maybe FastString,
     -- | The top-level splices.
     splices :: [RealSrcSpan],
+    -- | The top-level splices an expansion generated.
+    generatedSpliceSpans :: [RealSrcSpan],
     -- | Names not yet compared with GHC.
     resolved :: [Resolved],
-    -- | The names the plugin found ambiguous in signatures and in the
-    -- local declarations they and tags lead to. Each one suspends a
-    -- macro, so GHC should report it. If the module still typechecks,
-    -- the typechecker hook reports it. See Note [Stand-ins] in
-    -- "Macrame.Internal.Expand".
-    ambiguous :: [Resolved],
+    -- | The names that suspend macros: those of signatures, and of the
+    -- local declarations that signatures and tags lead to, that the
+    -- plugin found not in scope or ambiguous. GHC should report each
+    -- one. See Note [Stand-ins] in "Macrame.Internal.Expand".
+    suspending :: [Resolved],
     -- | The names the lines of the module define, each with the first
     -- line that does: a name GHC finds and the plugin did not may come
     -- from one.

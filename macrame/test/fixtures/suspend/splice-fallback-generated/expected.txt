@@ -1,0 +1,3 @@
+SpliceFallbackGen.hs:15:13: error:
+    [Macrame] Macros cannot use 'Gen': the use at SpliceFallbackGen.hs:13:1 generates it
+        A macro signature or a shape can only name types that the source of module 'SpliceFallbackGen' defines or imports, not a type a macro generates.

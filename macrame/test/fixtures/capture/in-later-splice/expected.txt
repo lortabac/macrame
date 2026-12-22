@@ -1,0 +1,9 @@
+InLaterSplice.hs:15:54: error:
+    [Macrame] The name 'sum' from a clause lands inside the scope of a local variable of the same name, bound at InLaterSplice.hs:15:11
+        sum  (InLaterSplice.hs:10:18)
+      in the expansion of InLaterSplice.sumOf, used at InLaterSplice.hs:15:54
+
+InLaterSplice.hs:18:20: error:
+    [Macrame] The name 'sum' from a clause lands inside the scope of a local variable of the same name, bound at InLaterSplice.hs:18:9
+        sum  (InLaterSplice.hs:10:18)
+      in the expansion of InLaterSplice.sumOf, used at InLaterSplice.hs:18:20

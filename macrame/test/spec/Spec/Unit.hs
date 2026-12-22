@@ -37,7 +37,19 @@ import GHC.Types.Name.Occurrence
     occNameString,
   )
 import GHC.Types.Name.Reader (RdrName (..), mkRdrQual, mkRdrUnqual, rdrNameOcc)
-import GHC.Types.SrcLoc (GenLocated (..), mkSrcLoc, mkSrcSpan, noSrcSpan, unLoc)
+import GHC.Types.SrcLoc
+  ( GenLocated (..),
+    RealSrcSpan,
+    SrcSpan (..),
+    mkRealSrcLoc,
+    mkRealSrcSpan,
+    mkSrcLoc,
+    mkSrcSpan,
+    noSrcSpan,
+    realSrcSpanStart,
+    srcLocLine,
+    unLoc,
+  )
 import GHC.Unit.Module
   ( Module,
     mkModule,
@@ -109,9 +121,11 @@ import Macrame.Internal.Resolve
     lastGroup,
     nextGroup,
     resolveAt,
+    seenAt,
     segmentOf,
     segments,
     startGroups,
+    suspends,
   )
 import Macrame.Internal.Scope
   ( Avail (..),
@@ -713,10 +727,45 @@ resolveTests =
         (Just (Disagreement _), Just (Disagreement _), Just (Disagreement _)) -> Passed
         _ -> FailedWith "wrong reason",
     Test "resolve: a type variable never resolves" . pure $
-      expect (entities (resolve (importScope [spec "A" True Nothing]) tyVar)) []
+      expect (entities (resolve (importScope [spec "A" True Nothing]) tyVar)) [],
+    pureTest "suspends: not in scope" $ suspends (named NotInScope Nothing),
+    pureTest "suspends: ambiguous" $ suspends (named (Ambiguous aT (aC :| [])) Nothing),
+    pureTest "suspends: not when found" $ not (suspends (named (Found aT) Nothing)),
+    pureTest "suspends: not when the fallback is found" $
+      not (suspends (named NotInScope (Just (fallback (Found aC))))),
+    pureTest "suspends: the fallback is not in scope" $
+      suspends (named NotInScope (Just (fallback NotInScope))),
+    pureTest "suspends: the fallback is ambiguous" $
+      suspends (named NotInScope (Just (fallback (Ambiguous aC (aD :| []))))),
+    -- Cuts at lines 10 and 20.
+    pureTest "seenAt: the names of the splice's group and earlier ones" $
+      lineOf (seenAt cuts (place 15 1) [nameAt 5 1, nameAt 12 1, nameAt 25 1]) == [5, 12],
+    pureTest "seenAt: all names when none is seen" $
+      lineOf (seenAt cuts (place 5 1) [nameAt 25 1]) == [25],
+    pureTest "seenAt: a name inside a cut is before it" $
+      lineOf (seenAt cuts (place 8 1) [nameAt 10 5, nameAt 12 1]) == [10]
   ]
   where
     unseen = const NotGenerated
+    pureTest n ok = Test n (pure (if ok then Passed else FailedWith "failed"))
+    named found fb = namedAt noSrcSpan found fb
+    namedAt at found fb =
+      MkResolved
+        { name = mkRdrUnqual (mkTcOcc "T"),
+          at,
+          segment = Segment 1,
+          found,
+          fallback = fb
+        }
+    fallback found = Fallback {name = mkRdrUnqual (mkDataOcc "T"), found}
+    loc l c = mkRealSrcLoc (fsLit "Test.hs") l c
+    cut :: Int -> RealSrcSpan
+    cut l = mkRealSrcSpan (loc l 1) (loc l 20)
+    cuts = [cut 10, cut 20]
+    place :: Int -> Int -> SrcSpan
+    place l c = let p = mkSrcLoc (fsLit "Test.hs") l c in mkSrcSpan p p
+    nameAt l c = namedAt (place l c) NotInScope Nothing
+    lineOf rs = [srcLocLine (realSrcSpanStart s) | r <- rs, RealSrcSpan s _ <- [r.at]]
     tyVar = mkRdrUnqual (mkTyVarOcc "a")
     expect got want
       | got == want = Passed
@@ -897,6 +946,11 @@ syntaxTests toolchain =
       let splices = take 1 (segments m.hsmodDecls).splices
           got = generatedSplices splices m.hsmodDecls
        in if got.segments == [Segment 2] then Passed else FailedWith "wrong segments",
+    parsed "generated splices: the span of each one" generatedText $ \m ->
+      let splices = take 1 (segments m.hsmodDecls).splices
+          got = generatedSplices splices m.hsmodDecls
+          lines' = map (srcLocLine . realSrcSpanStart) got.spans
+       in if lines' == [5] then Passed else FailedWith ("got " ++ show lines'),
     parsed "generated splices: none" stagedText $ \m ->
       let split = segments m.hsmodDecls
           got = generatedSplices split.splices m.hsmodDecls
@@ -967,7 +1021,9 @@ syntaxTests toolchain =
     -- The segments the groups compare, and whether each is the last
     -- of its segment.
     runGroups generated found =
-      let start = startGroups (GeneratedSplices (map Segment generated))
+      let start =
+            startGroups
+              GeneratedSplices {segments = map Segment generated, spans = []}
           step (ks, g) f =
             let (k, g') = nextGroup (Segment <$> f) g in (ks ++ [(k, lastGroup k g')], g')
        in fst (foldl step ([], start) found)

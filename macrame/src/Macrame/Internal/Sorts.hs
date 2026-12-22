@@ -89,8 +89,8 @@ data Constr
 data DataDesc = DataDesc Con [Constr]
 
 -- | Stands for a use of a suspended macro in a type, once the plugin
--- has replaced the use. The module almost always fails before GHC
--- typechecks or runs it: see Note [Stand-ins] in
+-- has replaced the use. The module fails before GHC typechecks it or
+-- runs a splice around it: see Note [Stand-ins] in
 -- "Macrame.Internal.Expand".
 data SuspendedMacroUse
 

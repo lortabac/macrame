@@ -1,0 +1,2 @@
+SpliceBootA.hs:14:12: error: [GHC-76037]
+    Not in scope: type constructor or class ‘Feild’

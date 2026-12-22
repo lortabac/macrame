@@ -656,19 +656,17 @@ caused a suspension are compared with GHC at their group after
 renaming, or at the last group of a segment where an expansion
 generates a splice (Note [Checking with GHC] and
 Note [Generated splices] in "Macrame.Internal.Resolve"). If the module
-still typechecks, the typechecker hook reports any name the plugin
-found ambiguous: GHC's group saw fewer candidates than the plugin's
-segment, so nothing reported it. Then, if a stand-in is left, it
+still typechecks, the typechecker hook reports any suspending name the
+plugin found ambiguous: GHC's group saw fewer candidates than the
+plugin's segment, so nothing reported it. Then, if a stand-in is left, it
 reports the stand-in (SuspendedUseCompiled): a stand-in is never
 compiled silently.
 
 Limits:
 
-- a splice around a stand-in can run before GHC reports the name: when
-  GHC resolves the name (a type a line of the module generates), or
-  when the splice is in a type, class or instance declaration, which
-  GHC renames before signatures. The stand-in is run, and GHC reports
-  that instead of the name;
+- a splice around a stand-in could run before GHC reports the name. The
+  splice hook reports the names first and stops the module: see
+  Note [Splices] in "Macrame.Internal.Plugin";
 - a use before a generated splice is in an earlier group of its
   segment, which GHC typechecks before the names are compared: if the
   typechecker rejects the stand-in, GHC's error comes first.

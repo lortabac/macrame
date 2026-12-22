@@ -1,0 +1,7 @@
+==================== Macrame: expansion of SpliceNotCaptured ====================
+
+module SpliceNotCaptured where
+import Macrame
+ap :: Macro (Expr -> Expr)
+ap = Macro
+pure (const [] (((\ sum -> sum) (sum [(1 :: Int)]))))
