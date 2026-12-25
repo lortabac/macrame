@@ -1,0 +1,13 @@
+==================== Macrame: expansion of ExampleFieldTypeOf ====================
+
+module ExampleFieldTypeOf where
+import Macrame
+data RecordDesc = Record Con [Field]
+user :: Macro RecordDesc
+user = Macro
+fieldTypeOf :: Macro (RecordDesc -> Var -> Ty)
+fieldTypeOf = Macro
+typeIn :: Macro ([Field] -> Var -> Ty)
+typeIn = Macro
+x :: Int
+x = 3

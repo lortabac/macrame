@@ -3979,17 +3979,17 @@ open questions; they are listed in section 13.
 
 The mechanisms the plugin relies on have been tried in the two spikes
 (section 14), with the exceptions listed here. Twelve items are
-listed. Items 3, 5, 6, 7, 8, 9, 10 and 12 are settled; item 11 is
-settled except its first claim. Of the items that remain, items 1, 2
-and 4 need an implementation; item 11 can be settled with the spikes:
+listed. Items 1, 3, 5, 6, 7, 8, 9, 10 and 12 are settled; item 4 is
+settled except its last claim, and item 11 except its first. Of the
+items that remain, item 2 needs an implementation; item 11 can be
+settled with the spikes:
 
-1. **The expansion rules and the sort rules themselves.** Everything
-   marked "(verified)" about syntax means that it parses. No macro has
-   ever been expanded, and no clause checked, by an implementation of
-   these rules: the first spike rewrites its uses with hardcoded
-   rewrites, to test the mechanisms around expansion. The stated
-   expansions were derived by hand, and the examples of
-   this document were checked against the sort rules by hand.
+1. **The expansion rules and the sort rules themselves.** Settled by
+   the implementation: the plugin expands macros and checks clauses and
+   uses by these rules. Every example of sections 1 and 3–10 that
+   should compile is a fixture, or a part of one, and compiles on every
+   supported GHC; the expansions the fixtures show are those stated in
+   this document, up to fresh names and parentheses **(verified)**.
 2. **The cost of parsing stored clauses again** on a large project
    (section 14). That it works is established; how much time it takes
    is not.

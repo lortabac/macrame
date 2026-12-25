@@ -1,0 +1,18 @@
+==================== Macrame: expansion of ExampleParser ====================
+
+module ExampleParser where
+import Macrame
+data FieldMeta = Optional | Key Str | Default Expr
+parser :: Macro (Field -> Expr)
+parser = Macro
+optionalField :: String -> String
+optionalField f = f ++ "?"
+requiredField :: String -> String
+requiredField f = f
+userName, userAge :: String
+userName = "name"
+userAge = "age"
+parsers :: [String]
+parsers
+  = [(requiredField userName), (optionalField userAge),
+     (requiredField userAge)]

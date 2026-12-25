@@ -1,0 +1,16 @@
+==================== Macrame: expansion of ExampleFieldTypes ====================
+
+module ExampleFieldTypes where
+import Macrame
+data FieldMeta = Optional
+fieldType :: Macro (Field -> Ty)
+fieldType = Macro
+fieldTypes :: Macro ([Field] -> [Ty])
+fieldTypes = Macro
+positional :: Macro (Con -> [Field] -> Decls)
+positional = Macro
+data Point
+  = Point Int (Maybe Int)
+  deriving (Show, Eq)
+origin :: Point
+origin = Point 0 Nothing

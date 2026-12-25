@@ -1,0 +1,13 @@
+==================== Macrame: expansion of ExampleTypeDesc ====================
+
+module ExampleTypeDesc where
+import Macrame
+data TypeDesc = Record Con [Field] | Sum Con [Constr]
+declare :: Macro (TypeDesc -> Decls)
+declare = Macro
+data User = User {userName :: String}
+data Color = Red | Green
+ada :: User
+ada = User {userName = "Ada"}
+red :: Color
+red = Red

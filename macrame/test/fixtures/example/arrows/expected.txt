@@ -1,0 +1,17 @@
+==================== Macrame: expansion of ExampleArrows ====================
+
+module ExampleArrows where
+import Macrame
+data SumDesc = Sum Con [Constr]
+arrows :: Macro SumDesc
+arrows = Macro
+boxes :: Macro SumDesc
+boxes = Macro
+sumType :: Macro (SumDesc -> Decls)
+sumType = Macro
+data Shape = Arrow (Int -> Int)
+data Box = Full (Maybe Int) | Empty
+inc :: Shape
+inc = Arrow (+ 1)
+full :: Box
+full = Full (Just 1)

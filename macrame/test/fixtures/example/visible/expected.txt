@@ -1,0 +1,12 @@
+==================== Macrame: expansion of ExampleVisible ====================
+
+module ExampleVisible where
+import Macrame
+data Visibility = Hidden
+visible :: Macro ([Field] -> [Field])
+visible = Macro
+record :: Macro (Con -> [Field] -> Decls)
+record = Macro
+data User = User {userName :: String, userAge :: Int}
+ada :: User
+ada = User {userName = "Ada", userAge = 36}
