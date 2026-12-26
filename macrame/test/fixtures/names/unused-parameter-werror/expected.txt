@@ -1,9 +1,6 @@
 UnusedParameter.hs:7:12: error: [-Wunused-matches, Werror=unused-matches]
     [Macrame] The head variable 'a' is not used in its clause
 
-UnusedParameter.hs:14:10: error: [-Wunused-matches, Werror=unused-matches]
-    [Macrame] The head variable 'x' is not used in its clause
-
 UnusedParameter.hs:20:5: error: [-Wunused-matches, Werror=unused-matches]
     [Macrame] The placeholder 'p' is not used in its clause
 

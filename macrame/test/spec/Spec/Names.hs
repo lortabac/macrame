@@ -85,6 +85,7 @@ import Spec.Parse (parseModuleText)
 import Spec.Pattern
   ( conS,
     expr,
+    field,
     listOf,
     lookups,
     macroSort,
@@ -755,10 +756,42 @@ unusedTests tc =
       ["2:9 " ++ headVar "T"],
     unused
       tc
-      "a repeated variable, once at its first place"
+      "a repeated variable is a test, so it is used"
       [expr, expr]
       ["macro m x x = 1"]
-      ["2:9 " ++ headVar "x"]
+      [],
+    unused tc "a variable three times" [expr, expr, expr] ["macro m x x x = 1"] [],
+    unused
+      tc
+      "a repeated variable in a nested pattern"
+      [listOf expr, expr]
+      ["macro m [x] x = 1"]
+      [],
+    unused tc "a repeated uppercase variable" [conS, conS] ["macro m T T = 1"] [],
+    unused
+      tc
+      "a repeated type variable"
+      [field, field]
+      ["macro m (a :: t) (b :: t) = a b"]
+      [],
+    unused
+      tc
+      "a repeated variable next to an unused one"
+      [expr, expr, expr]
+      ["macro m x y x = 1"]
+      ["2:11 " ++ headVar "y"],
+    unused
+      tc
+      "x and _x are different names"
+      [expr, expr]
+      ["macro m x _x = 1"]
+      ["2:9 " ++ headVar "x"],
+    unused
+      tc
+      "x and _x are different names, x repeated"
+      [expr, expr, expr]
+      ["macro m x _x x = 1"]
+      []
   ]
   where
     headVar v = "The head variable '" ++ v ++ "' is not used in its clause"

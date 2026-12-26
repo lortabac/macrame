@@ -146,7 +146,8 @@ variable spelled macro or expand is reported by the walk of the
 module, so it is read here as any other.
 
 A variable may appear twice: then both places must have the same
-sort, and matching tests that both terms are the same.
+sort, and matching tests that both terms are the same. That test is a
+use: such a variable is never reported as unused.
 -}
 
 -- * Patterns
