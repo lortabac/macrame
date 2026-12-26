@@ -1,0 +1,10 @@
+==================== Macrame: expansion of ExampleDescofKind ====================
+
+module ExampleDescofKind where
+import Data.Kind ( Type )
+import Macrame
+data W :: Type -> Type
+count :: Macro (DataDesc -> Expr)
+count = Macro
+none :: Int
+none = (0 :: Int)

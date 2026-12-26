@@ -1,0 +1,109 @@
+==================== Macrame: expansion of Examples.Json.Consumers ====================
+
+module Examples.Json.Consumers (
+        record, deriveToJSON, deriveFromJSON, fieldNames, derive, asRecord,
+        jsonFor
+    ) where
+import Examples.Json.Shapes ( FieldMeta(..), RecordDesc(..) )
+import Examples.Json.Value
+import Macrame
+record :: Macro (RecordDesc -> Decls)
+record = Macro
+recordFields :: Macro ([Field] -> [Field])
+recordFields = Macro
+fieldType :: Macro (Field -> Ty)
+fieldType = Macro
+deriveToJSON :: Macro (RecordDesc -> Decls)
+deriveToJSON = Macro
+deriveFromJSON :: Macro (RecordDesc -> Decls)
+deriveFromJSON = Macro
+apply :: Macro (Expr -> [Expr] -> Expr)
+apply = Macro
+parseField :: Macro (Con -> Expr -> Field -> Expr)
+parseField = Macro
+jsonKey :: Macro (Con -> Var -> Str)
+jsonKey = Macro
+fieldNames :: Macro (RecordDesc -> Expr)
+fieldNames = Macro
+derive ::
+  Macro (Macro RecordDesc -> [Macro (RecordDesc -> Decls)] -> Decls)
+derive = Macro
+asRecord :: Macro (DataDesc -> RecordDesc)
+asRecord = Macro
+jsonFor :: Macro (Con -> Decls)
+jsonFor = Macro
+==================== Macrame: expansion of Examples.Json.User ====================
+
+module Examples.Json.User (
+        User(..), user, columns
+    ) where
+import Examples.Json.Consumers
+import Examples.Json.Shapes ( FieldMeta(..), RecordDesc(..) )
+import Examples.Json.Value ( Text )
+import Macrame ( Macro )
+user :: Macro RecordDesc
+user = Macro
+data User
+  = User {userName :: Text, userAge :: Maybe Int}
+  deriving (Show, Eq)
+instance ToJSON User where
+  toJSON _v%1
+    = object ["name" .= userName _v%1, "age" .= userAge _v%1]
+instance FromJSON User where
+  parseJSON
+    = withObject
+        "User"
+        (\ _o%1
+           -> (((pure User) <*> (_o%1 .: "name")) <*> (_o%1 .:? "age")))
+columns :: [String]
+columns = ["userName", "userAge"]
+==================== Macrame: expansion of Examples.Json.Existing ====================
+
+module Examples.Json.Existing (
+        User(..), Account(..)
+    ) where
+import Examples.Json.Consumers
+    ( asRecord, deriveFromJSON, deriveToJSON, jsonFor )
+import Examples.Json.Value ( Text )
+import Macrame ( descOf )
+data User
+  = User {userName :: Text, userAge :: Int}
+  deriving (Show, Eq)
+instance ToJSON User where
+  toJSON _v%1
+    = object ["name" .= userName _v%1, "age" .= userAge _v%1]
+instance FromJSON User where
+  parseJSON
+    = withObject
+        "User"
+        (\ _o%1
+           -> (((pure User) <*> (_o%1 .: "name")) <*> (_o%1 .: "age")))
+instance ToJSON Account where
+  toJSON _v%1 = object ["id" .= accountId _v%1]
+instance FromJSON Account where
+  parseJSON
+    = withObject
+        "Account" (\ _o%2 -> ((pure Account) <*> (_o%2 .: "id")))
+data Account
+  = Account {accountId :: Int}
+  deriving (Show, Eq)
+==================== Macrame: expansion of Examples.Json.Derived ====================
+
+module Examples.Json.Derived (
+        User(..)
+    ) where
+import Examples.Json.Consumers
+    ( derive, deriveFromJSON, deriveToJSON, record )
+import Examples.Json.User ( user )
+data User
+  = User {userName :: Text, userAge :: Maybe Int}
+  deriving (Show, Eq)
+instance ToJSON User where
+  toJSON _v%1
+    = object ["name" .= userName _v%1, "age" .= userAge _v%1]
+instance FromJSON User where
+  parseJSON
+    = withObject
+        "User"
+        (\ _o%2
+           -> (((pure User) <*> (_o%2 .: "name")) <*> (_o%2 .:? "age")))

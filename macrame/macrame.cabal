@@ -113,10 +113,17 @@ test-suite spec
 test-suite examples
   import:         shared
   type:           exitcode-stdio-1.0
-  hs-source-dirs: test/examples
+  -- The JSON example is also the fixture example/json.
+  hs-source-dirs: test/examples test/fixtures/example/json
   main-is:        Main.hs
   other-modules:
     Examples.FirstSplice
+    Examples.Json.Consumers
+    Examples.Json.Derived
+    Examples.Json.Existing
+    Examples.Json.Shapes
+    Examples.Json.User
+    Examples.Json.Value
     Examples.Lib
     Examples.Shapes
     Examples.Sorts

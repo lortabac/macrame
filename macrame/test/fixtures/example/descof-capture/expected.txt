@@ -1,0 +1,9 @@
+==================== Macrame: expansion of ExampleDescofCapture ====================
+
+module ExampleDescofCapture where
+import Macrame
+data User = User {userName :: String, userAge :: Int}
+firstField :: Macro (DataDesc -> Expr)
+firstField = Macro
+f :: String -> String
+f userName = userName

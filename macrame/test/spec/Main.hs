@@ -132,13 +132,19 @@ renderingFixture tc root = do
       }
 
 -- | The plugin a fixture is compiled with: the real one, except for a
--- few fixtures that need a test plugin.
+-- few fixtures that need a test plugin. The library modules of
+-- example/json are compiled without it: they are plain helpers, a fake
+-- aeson and the shapes.
 pluginFor :: String -> Plugin
 pluginFor name = case name of
   "resolve/mismatch" -> definingPlugin
   "sorts/suspended-unseen" -> definingPlugin
   "resolve/leftover" -> leftoverPlugin
   "tables/no-plugin" -> skipping (mkModuleName "Lib") plugin
+  "example/json" ->
+    skipping
+      (mkModuleName "Examples.Json.Shapes")
+      (skipping (mkModuleName "Examples.Json.Value") plugin)
   "descof/compared-with-ghc" -> removingPlugin (mkTcOcc "Gen")
   "descof/compared-with-ghc-variable" -> removingPlugin (mkTcOcc "Gen")
   "descof/compared-with-ghc-built-name" -> removingPlugin (mkTcOcc "Gen")

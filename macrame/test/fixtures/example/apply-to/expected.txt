@@ -1,0 +1,10 @@
+==================== Macrame: expansion of ExampleApplyTo ====================
+
+module ExampleApplyTo where
+import Macrame
+swap :: Macro ((Expr, Expr) -> Expr)
+swap = Macro
+applyTo :: Macro (a -> Macro (a -> b) -> b)
+applyTo = Macro
+y :: (Int, Int)
+y = (2, 1)

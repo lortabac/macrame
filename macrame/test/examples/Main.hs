@@ -1,6 +1,10 @@
 module Main (main, answer, double) where
 
 import Control.Monad (unless)
+import Examples.Json.Derived qualified as Derived
+import Examples.Json.Existing qualified as Existing
+import Examples.Json.User qualified as User
+import Examples.Json.Value (FromJSON (..), Key (..), ToJSON (..), Value (..), parse)
 import Examples.Lib
   ( allOf,
     constructorList,
@@ -39,7 +43,23 @@ main = do
           && (Circle 2).radius == 2
           && Empty /= Circle 0
           && expand distinctCount "abca" == 3
+          && json
   unless ok exitFailure
+
+-- | The JSON examples: values encode to the expected JSON and decode
+-- back.
+json :: Bool
+json =
+  roundTrip (User.User "Ada" (Just 36)) [name "Ada", (Key "age", Number 36)]
+    && roundTrip (User.User "Bob" Nothing) [name "Bob", (Key "age", Null)]
+    && User.columns == ["userName", "userAge"]
+    && roundTrip (Derived.User "Cy" (Just 1)) [name "Cy", (Key "age", Number 1)]
+    && roundTrip (Existing.User "Di" 2) [name "Di", (Key "age", Number 2)]
+    && roundTrip (Existing.Account 7) [(Key "id", Number 7)]
+    && parse parseJSON (Object [name "Ed"]) == Right (User.User "Ed" Nothing)
+  where
+    name s = (Key "name", String s)
+    roundTrip v o = toJSON v == Object o && parse parseJSON (Object o) == Right v
 
 -- A type and a function, generated.
 expand named Ping pingName "ping"

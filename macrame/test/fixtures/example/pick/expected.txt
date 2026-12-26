@@ -1,0 +1,10 @@
+==================== Macrame: expansion of ExamplePick ====================
+
+module ExamplePick where
+import Macrame
+pick :: Macro ((Expr, Expr) -> Expr)
+pick = Macro
+x :: Int
+x = 1
+y :: Int
+y = (negate) x

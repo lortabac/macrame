@@ -1,0 +1,11 @@
+==================== Macrame: expansion of ExampleCases ====================
+
+module ExampleCases where
+import Macrame
+cases :: Macro (Var -> [Con] -> Decls)
+cases = Macro
+data Color = Red | Green | Blue
+describe :: Color -> String
+describe Red = "Red"
+describe Green = "Green"
+describe _ = "other"
