@@ -2,9 +2,6 @@ ExampleSame.hs:8:1: warning: [-Wincomplete-patterns]
     [Macrame] The clauses of 'same' do not cover every argument its signature allows
         not matched: _ _
 
-ExampleSame.hs:8:12: warning: [-Wunused-matches]
-    [Macrame] The head variable 'x' is not used in its clause
-
 ExampleSame.hs:14:6: error:
     [Macrame] No clause of 'same' matches its arguments
       in the expansion of ExampleSame.same, used at ExampleSame.hs:14:6

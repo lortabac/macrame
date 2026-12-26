@@ -752,12 +752,18 @@ reservedWords =
 
 -- * Unused parameters
 
--- | UnusedMacroParameter for each head variable (at its first place, in
--- head order) and placeholder (in source order) that neither the body
--- nor a name expression uses. Names that start with @_@ are left out.
+-- | UnusedMacroParameter for each head variable written once in the head
+-- (in head order) and placeholder (in source order) that neither the
+-- body nor a name expression uses. A head variable written more than
+-- once is a test, which counts as a use. Names that start with @_@ are
+-- left out.
 unusedParameters :: [Variable] -> NameBindings -> Body -> [Diagnostic]
 unusedParameters occurrences (NameBindings bs) body =
-  [unused v.name HeadVariable | v <- firstPlaces Set.empty occurrences, idle v.name]
+  [ unused v.name HeadVariable
+  | v <- occurrences,
+    idle v.name,
+    not (Set.member (spellingOf v.name) repeated)
+  ]
     ++ [ unused nb.placeholder Placeholder
        | nb <- sortBy (\x y -> leftmost_smallest x.at y.at) bs,
          idle nb.placeholder
@@ -767,13 +773,9 @@ unusedParameters occurrences (NameBindings bs) body =
     idle n =
       not (Set.member (spellingOf n) used)
         && take 1 (occNameString (rdrNameOcc (unLoc n))) /= "_"
-    firstPlaces seen vs = case vs of
-      [] -> []
-      v : rest
-        | Set.member s seen -> firstPlaces seen rest
-        | otherwise -> v : firstPlaces (Set.insert s seen) rest
-        where
-          s = spellingOf v.name
+    repeated =
+      Map.keysSet . Map.filter (> 1) $
+        Map.fromListWith (+) [(spellingOf v.name, 1 :: Int) | v <- occurrences]
     unused n k =
       UnusedMacroParameter
         MkUnusedMacroParameter {at = getLocA n, name = unLoc n, kind = k}

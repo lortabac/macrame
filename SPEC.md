@@ -254,7 +254,7 @@ parser groups them into one binding and does not check arities)**.
 - A variable bound in the head and used nowhere in its clause, neither
   in the body, the qualifiers of its loops included, nor in the `where`
   part, is a warning (`UnusedMacroParameter`), unless its name starts
-  with `_`.
+  with `_` or it occurs more than once in the head (a test, section 5).
 
 ### Signatures
 
@@ -1266,7 +1266,8 @@ identifiers. In `r.field` (record dot syntax) and `#field` (a label),
 GHC stores the name as a piece of text, and a head variable or
 placeholder written there is not replaced. Use `field r`. A head
 variable or placeholder written only there is unused, and reported as
-such (`UnusedMacroParameter`).
+such (`UnusedMacroParameter`), unless it is repeated in the head
+(section 3).
 
 Everywhere else, substitution reaches every identifier of a body. That
 includes the names in pragmas, such as `{-# INLINE name #-}` and
@@ -3165,7 +3166,7 @@ Warnings:
 | Name | Condition |
 |---|---|
 | `IncompleteMacroClauses` | The clauses of a macro do not cover every argument that its signature allows (section 5). |
-| `UnusedMacroParameter` | A head variable, placeholder or loop variable used nowhere in its clause: neither in the body, the qualifiers of its loops included, nor in the `where` part. Not reported if its name starts with `_`. |
+| `UnusedMacroParameter` | A head variable, placeholder or loop variable used nowhere in its clause: neither in the body, the qualifiers of its loops included, nor in the `where` part. Not reported if its name starts with `_`, or if it is a head variable that occurs more than once in the head (a test). |
 | `UnusedMacroLocal` | A local binder of a body that the body never uses. Reported when the macro is defined. Not reported if its name starts with `_`, nor for a binder that keeps its name (section 6). |
 | `GeneratedNameMismatch` | A name lands as a reference, was resolved to an entity in the module where it was written, and another outermost use of the using module generates a top-level definition with the same spelling in the same name space (section 11). |
 | `MetadataOperatorInScope` | A module compiled with the plugin defines an operator `:@`, or one of its imports brings one into scope without a qualifier (section 5). Reported at each definition and at each such import, only if the module gets past renaming and type checking, or if `-Werror` makes the warning an error. |
