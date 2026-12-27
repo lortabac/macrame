@@ -1,0 +1,13 @@
+==================== Macrame: expansion of CoreShapes ====================
+
+module CoreShapes where
+import Macrame
+import Macrame.Shapes
+user :: Macro RecordDesc
+user = Macro
+optionals :: Macro (RecordDesc -> Expr)
+optionals = Macro
+names :: Macro ([Field] -> Expr)
+names = Macro
+userOptionals :: [String]
+userOptionals = ["userAge"]

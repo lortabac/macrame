@@ -1,2 +1,5 @@
-packages: macrame/
+packages:
+  macrame/
+  macrame-base/
+
 tests: True

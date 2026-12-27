@@ -141,6 +141,10 @@ A module that defines or uses macros is compiled with the plugin, either
 for a whole component (`ghc-options: -fplugin=Macrame`) or per file
 (`{-# OPTIONS_GHC -fplugin=Macrame #-}`).
 
+The plugin is loaded from the package `macrame`, so a component that
+turns it on lists `macrame` among its dependencies, even if it only
+uses macros of other packages **(verified)**.
+
 A module compiled without the plugin can import a module that defines
 macros. It sees each macro as a value of type `Macro …`, which it can
 re-export and cannot expand (section 11).
@@ -3550,8 +3554,10 @@ macro table (section 12). This is the case of an interface written
 with `-fno-code -fwrite-interface` and read by a later run
 **(verified)**, and of HLS (section 13). Haddock is not affected: it
 checks the modules of a component in one process **(verified with
-`cabal haddock` on one component)**, and should read other packages
-from interfaces built with code generation.
+`cabal haddock` on one component)**, and reads the tables of other
+packages from their interfaces, built with code generation
+**(verified on the four compilers: `cabal haddock --haddock-tests` on
+the test suite of `macrame-base`)**.
 
 **Recompilation.** The plugin asks GHC to recompile a module when its
 options change and otherwise leaves the decision to GHC, so that
@@ -3982,11 +3988,9 @@ lists what was set aside on purpose.
 
 ### 15.1 To decide
 
-No decision about the language is open, apart from some names. What
-is left is deliberately left to the implementation:
+No decision about the language is open. What is left is deliberately
+left to the implementation:
 
-- **The names `Constr`, `PosCon` and `RecCon`** of the shape that
-  `Spread` requires (section 3) are provisional.
 - **The wording of sort errors.** Section 12 gives one example. A
   message should say what was required and what was found in the terms
   of the user's code, not only as two sorts.
@@ -4118,21 +4122,29 @@ settled with the spikes:
 ## 16. Packages
 
 The project is meant to live in one repository that holds several
-packages. This section records the intent; what each package contains
-is deliberately left open.
+packages. This section records the intent, and what the packages of
+this version contain.
 
 - **A core package**, `macrame`, holds the plugin, the module `Macrame`
   with the sorts (`Macro`, `Expr`, `Ty`, `Var`, `Con`, `Str`, `Decls`,
   `:::`, `Field`, `Constr`, `DataDesc`) and the built-in macro
-  `descOf`, and a library of general macros
-  that depend on nothing but `base`. Examples of what belongs there:
-  the names of a record's fields as strings, applying a function to a
-  list of arguments with `<*>` (the `apply` of section 9), and
-  possibly more advanced tools such as walking two records in step.
+  `descOf`, and the module `Macrame.Shapes` with the shapes and tags
+  that companions share (below).
+- **A base package**, `macrame-base`, holds general macros that need
+  nothing outside `base` and `macrame`, in the module `Macrame.Base`:
+  `apply` and `fieldNames` of section 9, and `asRecord`, which turns
+  the result of `descOf` into a `RecordDesc`. More advanced tools, such
+  as walking two records in step, may be added there. Its modules are
+  compiled with the plugin, so they cannot be in the core package: a
+  library cannot be compiled with a plugin that it defines itself. A
+  package that uses its macros depends on both packages. It needs
+  `macrame` for the plugin, since GHC loads a plugin only from a
+  package that the component depends on **(verified)**.
 - **Companion packages**, one per library they serve and named after
   it: `macrame-aeson`, `macrame-openapi3`, one for an optics library,
   and so on. Each depends on the
-  core package and on its library, and provides the consumers of
+  core package, on the base package if it uses its macros, and on its
+  library, and provides the consumers of
   descriptions (section 9) for that library, such as `deriveToJSON`,
   with the metadata tags those consumers understand.
   A user depends only on the companions they need.
@@ -4140,11 +4152,20 @@ is deliberately left open.
 For consumers from different packages to work on the same description,
 they must take the same shape, and a shape is a data type (section 3).
 The core package is therefore the place to declare the shapes that the
-companions agree on, such as the `RecordDesc` of section 9, and the
-metadata tags that several of them share, such as `Optional`. Each is
-documented by Haddock like any type. A tag that only one library
-understands is declared by its companion. Which shapes and tags those
-are is not specified here.
+companions agree on and the metadata tags that several of them share.
+They are in the module `Macrame.Shapes`, which is compiled without the
+plugin: the shape `RecordDesc` of section 9, and the type `FieldMeta`,
+which declares the tag `Optional`.
+
+```haskell
+data RecordDesc = Record Con [Field]
+
+data FieldMeta = Optional
+```
+
+Each is documented by Haddock like any type. A tag that only one
+library understands is declared by its companion. More shapes and tags
+are added when companions need them.
 
 A package that only declares shapes and tags need not use the plugin
 (section 3).

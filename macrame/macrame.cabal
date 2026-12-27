@@ -64,6 +64,7 @@ library
     Macrame.Internal.Uses
     Macrame.Internal.Walk
     Macrame.Internal.Writer
+    Macrame.Shapes
 
   build-depends:
     , containers
