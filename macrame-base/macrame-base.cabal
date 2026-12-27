@@ -1,0 +1,38 @@
+cabal-version: 3.0
+name:          macrame-base
+version:       0.1.0.0
+synopsis:      General macros that need nothing outside base and macrame
+license:       NONE
+build-type:    Simple
+tested-with:   GHC ==9.10.3 || ==9.12.2 || ==9.12.4 || ==9.14.1
+
+common shared
+  default-language:   GHC2021
+  default-extensions:
+    DuplicateRecordFields
+    NoFieldSelectors
+    OverloadedRecordDot
+
+  ghc-options:        -Wall
+  build-depends:      base >=4.20 && <4.23
+
+library
+  import:          shared
+  hs-source-dirs:  src
+  exposed-modules: Macrame.Base
+  ghc-options:     -fplugin=Macrame
+  build-depends:   macrame
+
+test-suite examples
+  import:         shared
+  type:           exitcode-stdio-1.0
+  hs-source-dirs: test/examples
+  main-is:        Main.hs
+  other-modules:
+    Examples.Apply
+    Examples.Fields
+
+  ghc-options:    -fplugin=Macrame
+  build-depends:
+    , macrame
+    , macrame-base

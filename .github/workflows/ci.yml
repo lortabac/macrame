@@ -72,10 +72,12 @@ jobs:
         timeout-minutes: 20
         run: cabal test all --test-show-details=direct
 
-      # Haddock checks modules without code generation.
+      # Haddock checks modules without code generation: every library
+      # and test suite. The macrame-base suite reads that package's
+      # macros from its installed interfaces.
       - name: Haddock
         timeout-minutes: 10
-        run: cabal haddock macrame:test:examples --haddock-tests
+        run: cabal haddock all --haddock-tests
 
   format:
     name: ormolu

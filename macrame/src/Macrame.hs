@@ -2,6 +2,8 @@
 --
 -- Turn it on with @-fplugin=Macrame@ and import the sorts from here
 -- to write macro signatures.
+--
+-- Shared shapes for descriptions are in "Macrame.Shapes".
 module Macrame
   ( -- * Plugin
     plugin,
