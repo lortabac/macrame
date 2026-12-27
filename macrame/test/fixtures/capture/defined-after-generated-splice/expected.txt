@@ -1,0 +1,16 @@
+DefinedAfterGeneratedSplice.hs:16:1: error:
+    [Macrame] The name 'mySum' from a clause lands inside the scope of a local variable of the same name, bound at DefinedAfterGeneratedSplice.hs:16:17
+        mySum  (DefinedAfterGeneratedSplice.hs:9:18)
+      in the expansion of DefinedAfterGeneratedSplice.gen, used at DefinedAfterGeneratedSplice.hs:16:1
+
+==================== Macrame: expansion of DefinedAfterGeneratedSplice ====================
+
+module DefinedAfterGeneratedSplice where
+import Macrame
+sumOf :: Macro (Expr -> Expr)
+sumOf = Macro
+gen :: Macro (Expr -> Decls)
+gen = Macro
+pure (const [] (let mySum = length in (mySum [(1 :: Int), 2])))
+mySum :: [Int] -> Int
+mySum = sum

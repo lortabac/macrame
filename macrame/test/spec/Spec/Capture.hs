@@ -15,7 +15,7 @@ import GHC.Types.Name.Reader (mkRdrUnqual)
 import GHC.Types.SrcLoc (RealSrcSpan, SrcSpan (..), mkRealSrcLoc, mkRealSrcSpan)
 import GHC.Types.Unique (mkUnique)
 import GHC.Unit.Module (mkModuleName)
-import Macrame.Internal.Capture (Captures (..), Recorded (..), capturesOf)
+import Macrame.Internal.Capture (Captures (..), Recorded (..), Waiting (..), capturesOf)
 import Macrame.Internal.Diagnostic
   ( ClauseLine (..),
     Diagnostic (..),
@@ -31,26 +31,74 @@ import Spec.Test (Test (..), Verdict (..))
 -- | All the tests.
 captureTests :: [Test]
 captureTests =
-  [ captures "a local of that spelling where it landed" atUse inScope [sumAtUse] (1, 0),
-    captures "not at another place" [(other, [local "sum" 1])] inScope [sumAtUse] (0, 1),
-    captures "not another spelling" [(use, [local "total" 1])] inScope [sumAtUse] (0, 1),
-    captures "not a name in scope nowhere" atUse (const False) [sumAtUse] (0, 1),
+  [ captures
+      "a local of that spelling where it landed"
+      atUse
+      inScope
+      []
+      [sumAtUse]
+      (1, 0, 0),
+    captures
+      "not at another place"
+      [(other, [local "sum" 1])]
+      inScope
+      []
+      [sumAtUse]
+      (0, 1, 0),
+    captures
+      "not another spelling"
+      [(use, [local "total" 1])]
+      inScope
+      []
+      [sumAtUse]
+      (0, 1, 0),
+    -- The record waits: a later group may find the name.
+    captures "not a name in scope nowhere" atUse (const False) [] [sumAtUse] (0, 0, 1),
     captures
       "only the captured record leaves"
       atUse
       inScope
+      []
       [sumAtUse, record "sum" other]
-      (1, 1),
+      (1, 1, 0),
     -- The check tells records apart by spelling and location only.
     captures
       "two records of one spelling at one location"
       atUse
       inScope
+      []
       [sumAtUse, sumAtUse {landing = (own "sum" use) {written = writtenAt 7}}]
-      (2, 0),
+      (2, 0, 0),
+    captures
+      "a waiting capture waits while its name is not in scope"
+      []
+      (const False)
+      waits
+      []
+      (0, 0, 1),
+    -- An old waiting record and a new match settle in the same call.
+    captures
+      "a waiting record and a new match, both in scope"
+      atUse
+      inScope
+      waitsAtOther
+      [sumAtUse]
+      (2, 0, 0),
+    captures
+      "a waiting record and a new match, both not in scope"
+      atUse
+      (const False)
+      waitsAtOther
+      [sumAtUse]
+      (0, 0, 2),
+    Test "capture: a waiting capture is reported once its name is in scope" . pure $
+      case capturesOf Map.empty inScope waits [] of
+        Captures {errors = [MacroNameCaptured p], kept = [], unsettled = []}
+          | p.binder == bindAt -> Passed
+        c -> FailedWith (show (length c.errors) ++ " errors"),
     Test "capture: the error says where the local is bound and quotes the name" . pure $
-      case capturesOf (Map.fromList atUse) inScope [sumAtUse] of
-        Captures {errors = [MacroNameCaptured p], kept = []}
+      case capturesOf (Map.fromList atUse) inScope [] [sumAtUse] of
+        Captures {errors = [MacroNameCaptured p], kept = [], unsettled = []}
           | p.binder == bindAt,
             Just l <- p.expansion.line,
             l.text == "sum",
@@ -62,13 +110,20 @@ captureTests =
     inScope = const True
     atUse = [(use, [local "sum" 1])]
     sumAtUse = record "sum" use
-    captures n locals ok rs (errors, left) =
+    waits = [Waiting {record = sumAtUse, binder = local "sum" 1}]
+    waitsAtOther = [Waiting {record = record "sum" other, binder = local "sum" 2}]
+    captures n locals ok ws rs (errors, left, waiting) =
       Test ("capture: " ++ n) . pure $
-        let c = capturesOf (Map.fromList locals) ok rs
-            ds = c.errors
-            rest = c.kept
-            counts = show (length ds) ++ " errors, " ++ show (length rest) ++ " kept"
-         in if (length ds, length rest) == (errors, left)
+        let c = capturesOf (Map.fromList locals) ok ws rs
+            got = (length c.errors, length c.kept, length c.unsettled)
+            counts =
+              show (length c.errors)
+                ++ " errors, "
+                ++ show (length c.kept)
+                ++ " kept, "
+                ++ show (length c.unsettled)
+                ++ " waiting"
+         in if got == (errors, left, waiting)
               then Passed
               else FailedWith counts
 

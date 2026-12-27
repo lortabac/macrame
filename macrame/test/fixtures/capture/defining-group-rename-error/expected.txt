@@ -1,0 +1,16 @@
+DefiningGroupRenameError.hs:22:19: error: [GHC-76037]
+    Not in scope: type constructor or class ‘NotAType’
+
+==================== Macrame: expansion of DefiningGroupRenameError ====================
+
+module DefiningGroupRenameError where
+import Macrame
+sumOf :: Macro (Expr -> Expr)
+sumOf = Macro
+gen :: Macro Decls
+gen = Macro
+g :: Int
+g = let mySum = length in (mySum [(1 :: Int), 2])
+pure []
+mySum :: [Int] -> NotAType
+mySum = sum

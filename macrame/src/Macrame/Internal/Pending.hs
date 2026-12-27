@@ -24,7 +24,7 @@ import GHC.Types.Name.Reader (RdrName)
 import GHC.Types.SourceFile (HscSource)
 import GHC.Types.SrcLoc (RealSrcSpan, SrcSpan)
 import GHC.Unit.Module (Module)
-import Macrame.Internal.Capture (Recorded)
+import Macrame.Internal.Capture (Recorded, Waiting)
 import Macrame.Internal.References (DefinedName)
 import Macrame.Internal.Resolve (Groups, Resolved, Segment)
 import Macrame.Internal.Scope (Entity)
@@ -101,7 +101,11 @@ data Pending = Pending
     references :: Map ClauseRef (Map (String, WrittenSpace) StoredResolution),
     -- | Names of this module's clauses to check for capture. See
     -- Note [Captured names] in "Macrame.Internal.Capture".
-    ownLandings :: [Recorded]
+    ownLandings :: [Recorded],
+    -- | Names of this module's clauses that GHC resolved to a local
+    -- before the lookups found them at the top level. See
+    -- Note [Captured names] in "Macrame.Internal.Capture".
+    waiting :: [Waiting]
   }
 
 -- | What the renamer hook does at its first group only: that group's

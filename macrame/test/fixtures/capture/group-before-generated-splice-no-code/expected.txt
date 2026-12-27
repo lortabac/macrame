@@ -1,0 +1,18 @@
+GroupBeforeGeneratedSpliceNoCode.hs:18:27: error:
+    [Macrame] The name 'mySum' from a clause lands inside the scope of a local variable of the same name, bound at GroupBeforeGeneratedSpliceNoCode.hs:18:9
+        mySum  (GroupBeforeGeneratedSpliceNoCode.hs:10:18)
+      in the expansion of GroupBeforeGeneratedSpliceNoCode.sumOf, used at GroupBeforeGeneratedSpliceNoCode.hs:18:27
+
+==================== Macrame: expansion of GroupBeforeGeneratedSpliceNoCode ====================
+
+module GroupBeforeGeneratedSpliceNoCode where
+import Macrame
+sumOf :: Macro (Expr -> Expr)
+sumOf = Macro
+gen :: Macro Decls
+gen = Macro
+g :: Int
+g = let mySum = length in (mySum [(1 :: Int), 2])
+pure []
+mySum :: [Int] -> Int
+mySum = sum
