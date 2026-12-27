@@ -1,0 +1,11 @@
+==================== Macrame: expansion of NowhereAfterGeneratedSplice ====================
+
+module NowhereAfterGeneratedSplice where
+import Macrame
+sumOf :: Macro (Expr -> Expr)
+sumOf = Macro
+gen :: Macro Decls
+gen = Macro
+g :: Int
+g = let mySum = length in (mySum [(1 :: Int), 2])
+pure []

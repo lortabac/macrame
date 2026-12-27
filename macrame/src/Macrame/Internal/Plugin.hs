@@ -475,7 +475,8 @@ macros ms opts result = do
                 ],
               ownGroup = Set.empty,
               references = Map.empty,
-              ownLandings = maybe [] (.recorded) rewritten
+              ownLandings = maybe [] (.recorded) rewritten,
+              waiting = []
             }
       when opts.dumpExpansions $
         liftIO (dumpExpansion (hsc_logger env) (moduleName ms.ms_mod) expanded)
@@ -686,10 +687,12 @@ renamed opts env group = do
               (now, later) = partition ready p.resolved
               (p', gres) = lookUpGroup env.tcg_rdr_env k p {resolved = later, groups}
               checked
-                | null p'.ownLandings = Captures {errors = [], kept = []}
-                | otherwise = captured p'.references p'.ownLandings group
+                | null p'.ownLandings && null p'.waiting =
+                    Captures {errors = [], kept = [], unsettled = []}
+                | otherwise = captured p'.references p'.waiting p'.ownLandings group
           markUsed env gres
-          liftIO (remember key p' {ownLandings = checked.kept})
+          let p'' = p' {ownLandings = checked.kept, waiting = checked.unsettled}
+          liftIO (remember key p'')
           check opts env p.generated now (checked.errors ++ ops)
   pure (env, group)
 
@@ -782,7 +785,9 @@ in it are matched here, against the expression's local variables and
 those of its quotations, which GHC keeps renamed. See
 Note [Captured names] in "Macrame.Internal.Capture". Nested splices are
 left to their group. A nested splice in generated code carries its
-root's span, so the hook checks it as top-level: same single error.
+root's span, so the hook checks it as top-level: same single error. A
+record whose name is defined later in its segment waits: see
+Note [Captured names].
 
 Stand-ins: a splice can run before GHC reports the name that suspended
 a macro:
@@ -836,8 +841,8 @@ spliced opts e = do
       errors <-
         if matching
           then do
-            let c = capturedInSplice p.references p.ownLandings e
-            liftIO (remember key p {ownLandings = c.kept})
+            let c = capturedInSplice p.references p.waiting p.ownLandings e
+            liftIO (remember key p {ownLandings = c.kept, waiting = c.unsettled})
             pure c.errors
           else pure []
       if null inside

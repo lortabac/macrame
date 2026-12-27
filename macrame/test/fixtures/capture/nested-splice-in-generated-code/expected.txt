@@ -1,0 +1,20 @@
+NestedSpliceInGeneratedCode.hs:19:1: error:
+    [Macrame] The name 'mySum' from a clause lands inside the scope of a local variable of the same name, bound at NestedSpliceInGeneratedCode.hs:19:17
+        mySum  (NestedSpliceInGeneratedCode.hs:11:18)
+      in the expansion of NestedSpliceInGeneratedCode.gen, used at NestedSpliceInGeneratedCode.hs:19:1
+
+==================== Macrame: expansion of NestedSpliceInGeneratedCode ====================
+
+module NestedSpliceInGeneratedCode where
+import Language.Haskell.TH ( integerL, litE )
+import Macrame
+sumOf :: Macro (Expr -> Expr)
+sumOf = Macro
+gen :: Macro (Expr -> Decls)
+gen = Macro
+f :: Int
+f = $(const
+        (litE (integerL 1))
+        (let mySum = length in (mySum [(1 :: Int), 2])))
+mySum :: [Int] -> Int
+mySum = sum

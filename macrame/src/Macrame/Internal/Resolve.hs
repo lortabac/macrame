@@ -334,6 +334,9 @@ Gap: a use before the generated splice is in an earlier group of k,
 which GHC typechecks before the last group is renamed. If it holds a
 stand-in that GHC's typechecker rejects, GHC's error comes first.
 
+Captures have the same gap: see Note [Captured names] in
+"Macrame.Internal.Capture".
+
 A name written before the generated splice is resolved with all of k in
 scope, while GHC's group sees only part of k. So the plugin can find it
 ambiguous, and suspend a macro, where GHC sees one candidate and

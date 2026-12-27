@@ -10,6 +10,7 @@ module Macrame.Internal.Capture
 
     -- * Checking
     Captures (..),
+    Waiting (..),
     captured,
     capturedInSplice,
     localsInSplice,
@@ -63,9 +64,16 @@ a type or a field.
 At expansion, each such name that lands as a value is recorded, with the
 location its code gets: that of the root where its clause was
 instantiated. In the renamer hook, a local variable occurrence at that
-location with the same spelling is a capture, if the name was in scope
-at the top level where it was written. A name in scope nowhere is not
-an error.
+location with the same spelling is a capture, if the name is in scope
+at the top level where it was written: in the clause's segment, as the
+lookups of the bodies find it (see Note [Looking names up] in
+"Macrame.Internal.Rename"). A name in scope nowhere is not an error.
+
+A splice an expansion generates cuts a segment into groups, and GHC
+renames the code before it first. So a matched record whose name isn't
+found yet waits. It is reported at the first later group whose lookups
+find the name, and dropped if none does. A name once found stays found,
+so that is safe. Each record is reported once.
 
 Where it is reported: a name in code is recorded when its clause is
 instantiated, under that use's chain. A name alone is recorded where it
@@ -85,35 +93,45 @@ foreign name spelled like a clause name, give an extra error when one
 of them is captured. Names in code that is later dropped are still
 recorded, so they can add such an extra error too.
 
-Known misses: a clause name declared after a generated splice in the
-same segment is not looked up yet when GHC renames or runs the code
-before that splice, so a capture there is missed.
+Late errors: a capture that waits is reported only when GHC reaches the
+definition. A failed splice or a renaming error on the way stops the
+module, and the capture is not reported. A type error doesn't stop it,
+so both errors show.
 -}
 
 -- | A clause name recorded at expansion, with the chain of uses then,
 -- innermost first.
 data Recorded = Recorded {landing :: OwnLanding, chain :: [Frame]}
 
--- | The captures found, and the records left for later groups.
-data Captures = Captures {errors :: [Diagnostic], kept :: [Recorded]}
+-- | A record GHC resolved to a local variable, with that local, whose
+-- name the lookups had not found at the top level yet.
+data Waiting = Waiting {record :: Recorded, binder :: Name}
 
--- | Check the records against a renamed group. The map holds what the
--- clauses' names resolved to at the top level, in their segment. See
--- Note [Captured names].
+-- | The captures found, the records left for later groups, and the
+-- records still waiting for their name.
+data Captures = Captures
+  {errors :: [Diagnostic], kept :: [Recorded], unsettled :: [Waiting]}
+
+-- | Check the waiting records, then the records, against a renamed
+-- group. The map holds what the clauses' names resolved to at the top
+-- level, in their segment. See Note [Captured names].
 captured ::
   Map ClauseRef (Map (String, WrittenSpace) StoredResolution) ->
+  [Waiting] ->
   [Recorded] ->
   HsGroup GhcRn ->
   Captures
-captured refs rs g = capturesOf (localsIn g) (inTopScope refs) rs
+captured refs ws rs g = capturesOf (localsIn g) (inTopScope refs) ws rs
 
 -- | The same check, against a top-level splice about to run.
 capturedInSplice ::
   Map ClauseRef (Map (String, WrittenSpace) StoredResolution) ->
+  [Waiting] ->
   [Recorded] ->
   LHsExpr GhcTc ->
   Captures
-capturedInSplice refs rs e = capturesOf (localsInSplice e) (inTopScope refs) rs
+capturedInSplice refs ws rs e =
+  capturesOf (localsInSplice e) (inTopScope refs) ws rs
 
 -- | Whether a record's name is in scope at the top level where it was
 -- written.
@@ -166,16 +184,22 @@ localsInSplice e = Map.fromListWith (++) [(r, [n]) | (r, n) <- go Nothing e]
       RealSrcSpan r _ -> Just r
       UnhelpfulSpan _ -> Nothing
 
--- | Check records against the local variables, by location. The
--- function says whether a record's name is in scope at the top level
--- where it was written.
-capturesOf :: Map RealSrcSpan [Name] -> (Recorded -> Bool) -> [Recorded] -> Captures
-capturesOf locals inScope rs = Captures {errors, kept}
+-- | Check records against the local variables, by location. A record
+-- that matches a local waits, with the old waiting ones, until its name
+-- is in scope. The function says whether a record's name is in scope at
+-- the top level where it was written.
+capturesOf ::
+  Map RealSrcSpan [Name] -> (Recorded -> Bool) -> [Waiting] -> [Recorded] -> Captures
+capturesOf locals inScope ws rs = Captures {errors, kept, unsettled}
   where
-    (errors, kept) = partitionEithers (map one rs)
-    one r = case filter (sameName r.landing) (localsAt r.landing.landedIn) of
-      n : _ | inScope r -> Left (report r n)
-      _ -> Right r
+    (matched, kept) = partitionEithers (map match rs)
+    match r = case filter (sameName r.landing) (localsAt r.landing.landedIn) of
+      n : _ -> Left Waiting {record = r, binder = n}
+      [] -> Right r
+    (errors, unsettled) = partitionEithers (map settle (ws ++ matched))
+    settle w
+      | inScope w.record = Left (report w.record w.binder)
+      | otherwise = Right w
     localsAt at = Map.findWithDefault [] at locals
     sameName o n =
       isVarOcc (nameOccName n)

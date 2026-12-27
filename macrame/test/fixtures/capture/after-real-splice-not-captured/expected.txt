@@ -1,0 +1,14 @@
+==================== Macrame: expansion of AfterRealSpliceNotCaptured ====================
+
+module AfterRealSpliceNotCaptured where
+import Macrame
+sumOf :: Macro (Expr -> Expr)
+sumOf = Macro
+gen :: Macro Decls
+gen = Macro
+g :: Int
+g = let mySum = length in (mySum [(1 :: Int), 2])
+pure []
+$(pure [])
+mySum :: [Int] -> Int
+mySum = sum

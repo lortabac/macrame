@@ -1,0 +1,16 @@
+DefinedByGeneratedSpliceOutput.hs:18:1: error:
+    [Macrame] The name 'mySum' from a clause lands inside the scope of a local variable of the same name, bound at DefinedByGeneratedSpliceOutput.hs:18:17
+        mySum  (DefinedByGeneratedSpliceOutput.hs:10:18)
+      in the expansion of DefinedByGeneratedSpliceOutput.gen, used at DefinedByGeneratedSpliceOutput.hs:18:1
+
+==================== Macrame: expansion of DefinedByGeneratedSpliceOutput ====================
+
+module DefinedByGeneratedSpliceOutput where
+import Language.Haskell.TH ( mkName, normalB, valD, varE, varP )
+import Macrame
+sumOf :: Macro (Expr -> Expr)
+sumOf = Macro
+gen :: Macro (Expr -> Decls)
+gen = Macro
+pure (const [] (let mySum = length in (mySum [(1 :: Int), 2])))
+sequence [valD (varP (mkName "mySum")) (normalB (varE 'not)) []]

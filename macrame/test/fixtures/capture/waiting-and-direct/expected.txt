@@ -1,0 +1,25 @@
+WaitingAndDirect.hs:18:27: error:
+    [Macrame] The name 'mySum' from a clause lands inside the scope of a local variable of the same name, bound at WaitingAndDirect.hs:18:9
+        mySum  (WaitingAndDirect.hs:10:18)
+      in the expansion of WaitingAndDirect.sumOf, used at WaitingAndDirect.hs:18:27
+
+WaitingAndDirect.hs:26:27: error:
+    [Macrame] The name 'mySum' from a clause lands inside the scope of a local variable of the same name, bound at WaitingAndDirect.hs:26:9
+        mySum  (WaitingAndDirect.hs:10:18)
+      in the expansion of WaitingAndDirect.sumOf, used at WaitingAndDirect.hs:26:27
+
+==================== Macrame: expansion of WaitingAndDirect ====================
+
+module WaitingAndDirect where
+import Macrame
+sumOf :: Macro (Expr -> Expr)
+sumOf = Macro
+gen :: Macro Decls
+gen = Macro
+g :: Int
+g = let mySum = length in (mySum [(1 :: Int), 2])
+pure []
+mySum :: [Int] -> Int
+mySum = sum
+h :: Int
+h = let mySum = length in (mySum [(3 :: Int)])

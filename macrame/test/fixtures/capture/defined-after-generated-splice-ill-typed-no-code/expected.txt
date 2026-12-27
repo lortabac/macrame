@@ -1,0 +1,18 @@
+DefinedAfterGeneratedSpliceIllTypedNoCode.hs:18:45: error: [GHC-83865]
+    • Couldn't match expected type ‘Bool’ with actual type ‘[Bool]’
+    • In the first argument of ‘mySum’, namely ‘[True]’
+      In the expression: mySum [True]
+      In the second argument of ‘const’, namely
+        ‘(let mySum = not in (mySum [True]))’
+
+==================== Macrame: expansion of DefinedAfterGeneratedSpliceIllTypedNoCode ====================
+
+module DefinedAfterGeneratedSpliceIllTypedNoCode where
+import Macrame
+sumOf :: Macro (Expr -> Expr)
+sumOf = Macro
+gen :: Macro (Expr -> Decls)
+gen = Macro
+pure (const [] (let mySum = not in (mySum [True])))
+mySum :: [Int] -> Int
+mySum = sum
