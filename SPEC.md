@@ -2021,7 +2021,8 @@ pattern, stands for one variable pattern per name of the fresh list
   `\(Spread xs) -> …`), in a tuple or a list pattern, in a record
   pattern, in an infix constructor pattern, or directly under `!`, `~`, `@`, a
   view pattern or a signature. The head of a clause is not a pattern of the
-  body: `Spread` cannot be written there.
+  body: `Spread` there is a `ReservedName`, as any other use of the
+  word (above).
 - A pattern binding at the top level of a declaration body, or in a
   class or instance body, cannot hold a `Spread` (`MalformedSpread`).
   The names it binds are definitions of the using module, not local
