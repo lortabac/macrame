@@ -2019,7 +2019,7 @@ pattern, stands for one variable pattern per name of the fresh list
   a pattern synonym declaration.
 
 A fresh list is bound like a variable of the pattern where its
-`Spread` stands. Three rules, all checked when the macro is defined
+`Spread` stands. Four rules, all checked when the macro is defined
 (`FreshNameScope`):
 
 - A fresh list is the operand of at most one `Spread` in the clause.
@@ -2037,6 +2037,13 @@ A fresh list is bound like a variable of the pattern where its
   either. A fresh name that gets there as an `Expr`, through
   `[spread xs]` or through a macro, is not checked, like a local
   binder passed as an `Expr`: GHC reports what is wrong.
+- The qualifiers of a loop are outside the scope of the patterns
+  that the loop repeats: those of an `each` equation and that of an
+  `Each` alternative. The qualifiers run first and decide the
+  copies, and the pattern is part of each copy. So a qualifier
+  cannot read a fresh list that a pattern of its own loop binds:
+  `each f (C (Spread xs)) | x <- xs = e` is an error. A `let` that
+  makes the list reads nothing, and is allowed.
 
 ```haskell
 macro bad (PosCon C tys) =
@@ -3509,7 +3516,7 @@ Definitions. These are reported when the defining module is compiled:
 | `MalformedNameBinding` | A `where` item, or a `let` qualifier of a loop, that is neither `Placeholder = NameExpr` nor a fresh binding; a cyclic binding; a placeholder or a loop variable with the name of a head variable, or of another placeholder or loop variable in scope; a string placeholder that is uppercase; a fresh list with an uppercase name; `freshLocals` anywhere but at the top of a binding, or not applied to one operand; an operand of `freshLocals` that is not a head variable or a loop variable (section 7). |
 | `MalformedEach` | An `each` that is not in front of a comprehension or a prefix equation; a comprehension that stands as a line of a declaration body and whose element is not a signature `name :: Type`; an `Each` that is not the outermost word of a case alternative's pattern; an `Each` followed by several patterns whose first is not a constructor; a qualifier of a loop that is neither a generator nor a `let` of name bindings; an equation or alternative loop with no qualifier; a generator whose pattern can fail on an element of its list (section 7); a repeated equation or alternative with several guarded right-hand sides. |
 | `MalformedSpread` | A `spread` or `Spread` in a position that section 7 does not list, as a direct argument of an `expand`, or with a strictness mark or an `UNPACK` or `NOUNPACK` pragma on its field. In a pattern: a `Spread` anywhere but as an argument of a prefix constructor pattern; one in a pattern binding at the top level of a declaration body or in a class or instance body; one inside arrow notation, a Template Haskell splice or a pattern synonym declaration; one whose operand is not a bare word. |
-| `FreshNameScope` | A fresh list that is the operand of more than one `Spread`; one that a generator or a `spread` reads and that is the operand of no `Spread`; a generator over a fresh list, or a `spread` of one, written outside the scope of the pattern that binds it; a generator over a fresh list, a `spread` of one or a loop variable of sort `Local`, written inside arrow notation or a Template Haskell splice (section 7). |
+| `FreshNameScope` | A fresh list that is the operand of more than one `Spread`; one that a generator or a `spread` reads and that is the operand of no `Spread`; a generator over a fresh list, or a `spread` of one, written outside the scope of the pattern that binds it, or in a qualifier of the loop whose pattern binds it; a generator over a fresh list, a `spread` of one or a loop variable of sort `Local`, written inside arrow notation or a Template Haskell splice (section 7). |
 
 Definitions and uses. These are reported where the term is written: in
 a clause or a signature, when the defining module is compiled, or in
@@ -4288,7 +4295,8 @@ yet. These notes come from reading the code, not from trying.
   binding takes numbers from it.
 - The hygiene walk must not take the placeholder of the spread for a
   local binder. It already knows the scope of each pattern, which is
-  what the scope check needs.
+  what the scope check needs. The qualifiers of a loop stand where
+  guards do, and must not count as inside the loop's patterns.
 - A new leaf sort touches the sort checker, matching, the
   exhaustiveness check and the macro tables, a little each.
 - Substitution reaches inside arrow notation and splices, but the
