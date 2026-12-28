@@ -1328,7 +1328,7 @@ y = expand double (a + 1)     -- y = (a + 1) * 2
 A *local binder* of a body is a variable that the body binds inside an
 expression or a function definition: a lambda or function parameter, a
 variable of a `case` alternative, a `do` or comprehension binding, a
-name defined by a `let` or by the `where` block of a function.
+variable of a pattern guard, a name defined by a `let` or by the `where` block of a function.
 
 The following are never local binders:
 
@@ -1374,10 +1374,11 @@ macro mk = [d|
   the body are renamed as usual, including those inside an `expand`
   written under the form. A binder that the body uses as a type, as a
   required type argument, keeps its name too.
-- The rule does not look into a pattern synonym declaration. Its
-  variables keep their names, so a body gets no protection for them:
-  in `pattern P x <- C x where P x = f x e`, an `x` inside the
-  argument of `e` is captured.
+- The rule does not rename the variables of a pattern synonym
+  declaration, so a body gets no protection for them. In
+  `pattern P x <- C x where P x = f x e`, with `e` a head variable,
+  an `x` in its argument is captured. The binders inside an `expand`
+  written in the declaration are renamed as usual.
 - Type variables are not renamed in this version.
 - An identifier written in a type position is a type variable, never a
   local binder.
@@ -1995,8 +1996,8 @@ pattern, stands for one variable pattern per name of the fresh list
   pattern `C`.
 - The operand is a fresh list, written as a bare word. Any other bare
   word is `SortMismatch`: a variable or a placeholder of another
-  sort, or a name that is bound nowhere. Such a name is never read as
-  a pattern variable. An operand that is not a bare word is
+  sort, or a name that the clause does not bind. Such a name is never
+  read as a pattern variable. An operand that is not a bare word is
   `MalformedSpread`.
 - Each name is bound as a plain variable. There is no strictness
   mark, no type annotation and no sub-pattern per field.
@@ -2006,7 +2007,7 @@ pattern, stands for one variable pattern per name of the fresh list
   spreads can stand in one pattern, with two lists:
   `C (Spread xs) (Spread ys)`.
 - The pattern can stand in any pattern of the body whose variables
-  are local binders (section 6): in a case alternative, `\case` and
+  are local binders (section 6). For example: in a case alternative, `\case` and
   `\cases` included, a lambda, a function equation, a `let`, `where`
   or `do` binding, a generator of a Haskell comprehension, a pattern
   guard, and inside another pattern, as in
@@ -2018,7 +2019,7 @@ pattern, stands for one variable pattern per name of the fresh list
 - In any other place of a pattern, `Spread` is an error
   (`MalformedSpread`): as a function argument (`f (Spread xs) = …`,
   `\(Spread xs) -> …`), in a tuple or a list pattern, in a record
-  pattern, in an infix constructor pattern, or under `!`, `~`, `@`, a
+  pattern, in an infix constructor pattern, or directly under `!`, `~`, `@`, a
   view pattern or a signature. The head of a clause is not a pattern of the
   body: `Spread` cannot be written there.
 - A pattern binding at the top level of a declaration body, or in a
@@ -2035,8 +2036,8 @@ A fresh list is bound like a variable of the pattern where its
 
 - A fresh list is the operand of at most one `Spread` in the clause.
   The count is of what is written: a `Spread` inside a loop is one,
-  and its copies have scopes of their own. With a list made in the
-  `where` part, every copy binds the same names. That is harmless:
+  and its copies have scopes of their own. With a list made outside
+  the loop, every copy binds the same names. That is harmless:
   no copy is inside another. Two patterns in separate
   scopes could share a list without harm, but a limit of one
   `Spread` is simpler to explain and to check.
@@ -2051,8 +2052,8 @@ A fresh list is bound like a variable of the pattern where its
   `[spread xs]` or through a macro, is not checked, like a local
   binder passed as an `Expr`: GHC reports what is wrong.
 - The qualifiers of a loop are outside the scope of the patterns
-  that the loop repeats: those of an `each` equation and that of an
-  `Each` alternative. The qualifiers run first and decide the
+  that the loop repeats: the patterns of an `each` equation, the
+  pattern of an `Each` alternative. The qualifiers run first and decide the
   copies, and the pattern is part of each copy. So a qualifier
   cannot read a fresh list that a pattern of its own loop binds:
   `each f (C (Spread xs)) | x <- xs = e` is an error. A `let` that
@@ -4309,11 +4310,12 @@ yet. These notes come from reading the code, not from trying.
 - The hygiene walk must not take the placeholder of the spread for a
   local binder. It already knows the scope of each pattern, which is
   what the scope check needs. The qualifiers of a loop stand where
-  guards do, and must not count as inside the loop's patterns.
+  guards do, and the walk already reads them outside the loop's
+  patterns.
 - A new leaf sort touches the sort checker, matching, the
   exhaustiveness check and the macro tables, a little each.
-- Substitution reaches inside arrow notation and splices, but the
-  hygiene walk does not. So the refusals there need a check of their
+- Substitution reaches inside arrow notation, splices and pattern
+  synonym declarations, but the hygiene walk does not. So the refusals there need a check of their
   own.
 - For the sorts that a `spread` in code takes, the checker changes in
   four places: a spread site in opaque code; a spread in a list, a
