@@ -1993,9 +1993,11 @@ pattern, stands for one variable pattern per name of the fresh list
 
 - An empty list contributes nothing: `C (Spread xs)` is then the
   pattern `C`.
-- The operand is a fresh list, written as a bare word. A variable or
-  a placeholder of another sort is `SortMismatch`. An operand that is
-  not a bare word is `MalformedSpread`.
+- The operand is a fresh list, written as a bare word. Any other bare
+  word is `SortMismatch`: a variable or a placeholder of another
+  sort, or a name that is bound nowhere. Such a name is never read as
+  a pattern variable. An operand that is not a bare word is
+  `MalformedSpread`.
 - Each name is bound as a plain variable. There is no strictness
   mark, no type annotation and no sub-pattern per field.
 - The constructor is written in prefix form. It can be a fixed
@@ -2033,7 +2035,9 @@ A fresh list is bound like a variable of the pattern where its
 
 - A fresh list is the operand of at most one `Spread` in the clause.
   The count is of what is written: a `Spread` inside a loop is one,
-  and its copies have scopes of their own. Two patterns in separate
+  and its copies have scopes of their own. With a list made in the
+  `where` part, every copy binds the same names. That is harmless:
+  no copy is inside another. Two patterns in separate
   scopes could share a list without harm, but a limit of one
   `Spread` is simpler to explain and to check.
 - A fresh list that something reads, a generator or a `spread`, is
