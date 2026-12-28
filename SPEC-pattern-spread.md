@@ -3,8 +3,8 @@
 **Status:** proposal, not part of SPEC.md yet. Nothing is implemented
 and nothing here has been tried: the design was judged by reading
 SPEC.md and the current code. Section numbers refer to SPEC.md, except
-where "below" is said. The names `fresh`, `Local` and `FreshNameScope`
-are provisional.
+where "below" is said. The names `Local` and `FreshNameScope` are
+provisional.
 
 
 ## 1. Summary
@@ -16,7 +16,7 @@ also needs one new name per field, and nothing makes those.
 
 This proposal adds both:
 
-- `fresh list` makes one fresh name per element of a list;
+- `freshLocals list` makes one fresh name per element of a list;
 - `Spread xs`, as an argument of a constructor pattern, binds them.
 
 ```haskell
@@ -27,7 +27,7 @@ macro renderEqs f (PosCon C tys : cs) = [d|
   |]
   where
     label = show C
-    xs    = fresh tys
+    xs    = freshLocals tys
 
 -- for PosCon Rect [Double, Double], with f = renderShape:
 renderShape (Rect x1 x2) = unwords ("Rect" : [show x1, show x2])
@@ -36,17 +36,17 @@ renderShape (Rect x1 x2) = unwords ("Rect" : [show x1, show x2])
 (`x1` and `x2` stand for fresh names; below 3 says how they are
 spelled.)
 
-It also relaxes one rule that is already there: a `spread` in code
-accepts a list of any sort that a hole in its position accepts
-(below 4). So `C (spread xs)` rebuilds what `C (Spread xs)` took
-apart.
+It also relaxes one rule that is already there: where the elements of
+a `spread` are code, it accepts a list of any sort that a hole there
+accepts (below 4). So `C (spread xs)` rebuilds what `C (Spread xs)`
+took apart, and `[spread xs]` passes the names to another macro.
 
 The first version is small on purpose. Three limits keep it small, and
 each can be lifted later (below 7):
 
 - a fresh name stays in the clause that makes it;
 - `Spread` binds only in the arguments of a constructor pattern;
-- `fresh` gives names only, not names paired with the elements.
+- `freshLocals` gives names only, not names paired with the elements.
 
 
 ## 2. Fresh names
@@ -55,7 +55,7 @@ A new form of binding, in the `where` part of a clause and in a `let`
 qualifier of a loop (section 7):
 
 ```haskell
-xs = fresh list
+xs = freshLocals list
 ```
 
 - `list` is a head variable or a loop variable of a list sort `[S]`.
@@ -70,10 +70,10 @@ xs = fresh list
   `UnusedMacroParameter`.
 - Its value is a list of fresh names, one per element of `list`. An
   empty list gives an empty list.
-- `fresh` is not a Haskell function. Like `show`, it is allowed only
-  at the top of a binding, applied to one operand, and needs no import
-  (`MalformedNameBinding` otherwise). A fresh list cannot be used in a
-  name expression (`SortMismatch`).
+- `freshLocals` is not a Haskell function. Like `show`, it is allowed
+  only at the top of a binding, applied to one operand, and needs no
+  import (`MalformedNameBinding` otherwise). A fresh list cannot be
+  used in a name expression (`SortMismatch`).
 - Two bindings are two fresh lists, even with the same name, as in
   the `let`s of two loops that are not inside each other.
 - The binding is evaluated at each expansion, with the other name
@@ -95,8 +95,9 @@ xs = fresh list
 - be the list of a generator, `x <- xs`. The pattern is one that a
   leaf sort allows and that cannot fail: a variable, `_` or an
   as-pattern of those. The loop variable `x` has the sort `Local`;
-- be the operand of a `spread` in an expression (below 4), which puts
-  its names there as variables: `C (spread xs)`.
+- be the operand of a `spread` whose elements are expressions
+  (below 4), which puts its names there as variables: `C (spread xs)`
+  in code, `[spread xs]` in a list read against `[Expr]`.
 
 The last two *read* the list.
 
@@ -113,14 +114,16 @@ determines nothing, like an identifier (section 4), and is read
 against the sort that the other terms determine, which must be
 `Expr`. So a sort variable never stands for `Local`.
 
-A whole list is passed as an `[Expr]` with a comprehension:
+A whole list is passed as an `[Expr]` by spreading it into a list
+written out:
 
 ```haskell
-expand allEqual (each [ x | x <- xs ]) (each [ y | y <- ys ])
+expand allEqual [spread xs] [spread ys]
 ```
 
 A fresh list is not an `[Expr]`, since sorts are compared by equality
-(section 3), so it cannot be the argument itself.
+(section 3), so it cannot be the argument itself. `[spread xs]` is a
+new list, whose elements are read as code.
 
 
 ## 3. `Spread` in a pattern
@@ -184,7 +187,7 @@ defined (`FreshNameScope`):
 ```haskell
 macro bad (PosCon C tys) =
     (\(C (Spread xs)) -> 0, C (spread xs))   -- error: outside the lambda
-  where xs = fresh tys
+  where xs = freshLocals tys
 ```
 
 A fresh list that a pattern binds and nothing reads is allowed. It is
@@ -216,43 +219,54 @@ Haskell splice) have no effect on it. A fresh name cannot be bound or
 used inside arrow notation or a splice (above).
 
 
-## 4. `spread` in code takes what a hole takes
+## 4. `spread` takes what a hole takes
 
 Today each row of the table of spreads takes a list of one sort: a
 `spread` in an expression takes an `[Expr]`, and `f (spread vars)`
 with a `[Var]` is rejected, though a single `Var` can stand in an
 expression (section 6, the table of holes). The rule becomes:
 
-**A `spread` in code accepts a list of any sort that a hole in its
-position accepts.**
+**Where the elements of a `spread` are expressions or types, it
+accepts a list of any sort that a hole there accepts.**
 
 | Position | `xs` can be |
 |---|---|
 | Argument of an application, element of a list expression, component of a tuple expression | `[Expr]`, `[Var]`, `[Con]`, `[Str]`, `[Local]` |
+| Element of a list read against `[Expr]` | The same. |
 | Argument of a type, positional field of a constructor, component of a tuple type, element of a list in a type, `deriving` list, context | `[Ty]`, `[Var]`, `[Con]` |
+| Element of a list read against `[Ty]` | The same. |
 
 ```haskell
-f (C (Spread xs)) = C (spread xs)      -- rebuilds the value
-f (C (Spread xs)) = g (spread xs)      -- passes the fields to g
+f (C (Spread xs)) = C (spread xs)                  -- rebuilds the value
+f (C (Spread xs)) = g (spread xs)                  -- passes the fields to g
+f (C (Spread xs)) = expand m [spread xs]           -- passes them to a macro
 ```
 
 - Each element stands where the `spread` is, as a hole of its sort
   would (section 6). A lowercase name in a type is a type variable.
-- This is not a conversion. The list keeps its sort: a `[Var]` is
-  still not accepted where a term of sort `[Expr]` is required, as an
-  argument or as a body.
-- A list written out, a `:` chain or a comprehension, as the operand,
-  is read against the sort the row had before: `[Expr]` in an
-  expression, `[Ty]` in a type. Only a variable, a placeholder or an
-  `expand` can bring another sort. So with `vars` of sort `[Var]`,
-  `f a (spread vars)` is accepted, and `f (spread (a : vars))` and
-  `f (spread [a, spread vars])` are not: there `vars` stands in a
-  list of terms (question 1 of below 9).
+- This is not a conversion. The list keeps its sort: with `vars` of
+  sort `[Var]`, `expand m vars` is still rejected where `m` takes an
+  `[Expr]`, and so is `vars` as a body. `[spread vars]` is accepted:
+  it is a new list, whose elements are read as code, like
+  `each [ v | v <- vars ]` today.
+- In a list of terms, the rule holds only at `[Expr]` and `[Ty]`. A
+  list read against any other sort `[S]` takes exactly `[S]`, as
+  today: its elements are not code.
+- At a parameter of sort `[a]`, the variable is determined first, as
+  today (section 4). A `spread` determines it like any other term,
+  with the sort of its elements. So the first term decides, and the
+  rule applies after that: with `es` of sort `[Expr]`,
+  `[spread es, spread vars]` is accepted with `a` as `Expr`, and
+  `[spread vars, spread es]` is rejected with `a` as `Var`.
+- A list written out or a comprehension, as the operand, is read
+  against `[Expr]` or `[Ty]`. The tail of a `:` chain is not a
+  `spread`: it takes exactly the sort of the list, as today. Write
+  `[a, spread vars]`, not `a : vars`.
 - The other rows do not change: record fields take `[Field]`,
-  constructors `[Constr]`, a pattern `[Local]`, and an element of a
-  list read against `[S]` takes `[S]`.
+  constructors `[Constr]`, a pattern `[Local]`.
 - A `spread` of a fresh list reads it, so the scope rules apply
-  (above 3).
+  (above 3). So `[spread xs]` as the whole body of a clause is an
+  error: it is outside every pattern.
 - Nothing that is accepted today changes its meaning. Some uses that
   were `SortMismatch` are now accepted.
 
@@ -283,7 +297,7 @@ macro renderEqs f (PosCon C tys : cs) = [d|
   |]
   where
     label = show C
-    xs    = fresh tys
+    xs    = freshLocals tys
 macro renderEqs f (RecCon C fields : cs) = [d|
     f v@C{} = unwords (label : each [ show (field v) | (field :: _) <- fields ])
     expand renderEqs f cs
@@ -319,12 +333,12 @@ equalEqs :: Macro (Var -> [Constr] -> Decls)
 macro equalEqs _ [] = [d| |]
 macro equalEqs f (PosCon C tys : cs) = [d|
     f (C (Spread xs)) (C (Spread ys)) =
-      expand allEqual (each [ x | x <- xs ]) (each [ y | y <- ys ])
+      expand allEqual [spread xs] [spread ys]
     expand equalEqs f cs
   |]
   where
-    xs = fresh tys
-    ys = fresh tys
+    xs = freshLocals tys
+    ys = freshLocals tys
 
 allEqual :: Macro ([Expr] -> [Expr] -> Expr)
 macro allEqual [] []             = True
@@ -360,10 +374,10 @@ field. The helper walks the types and the names together.
 bumpEqs :: Macro (Var -> [Constr] -> Decls)
 macro bumpEqs _ [] = [d| |]
 macro bumpEqs f (PosCon C tys : cs) = [d|
-    f (C (Spread xs)) = C (spread (expand bumpAll tys (each [ x | x <- xs ])))
+    f (C (Spread xs)) = C (spread (expand bumpAll tys [spread xs]))
     expand bumpEqs f cs
   |]
-  where xs = fresh tys
+  where xs = freshLocals tys
 
 bumpAll :: Macro ([Ty] -> [Expr] -> [Expr])
 macro bumpAll [] []                = []
@@ -382,21 +396,18 @@ What the three show:
 - Reading the fields is direct. The generated code is what a person
   would write.
 - Walking two lists in step still needs a recursive helper. That
-  limit is not new (section 13), and it is why `fresh` does not have
-  to give pairs.
-- `each [ x | x <- xs ]` is written three times, each time to pass
-  the names to a macro as an `[Expr]`. The rule of above 4 does not
-  shorten these: it is about a `spread` in code, not about arguments.
-  Question 1 of below 9 is about them.
+  limit is not new (section 13), and it is why `freshLocals` does not
+  have to give pairs.
+- The names reach a helper as `[spread xs]`, by the rule of above 4.
 
 
 ## 6. Errors
 
 | Name | Condition |
 |---|---|
-| `MalformedNameBinding` | Also: a fresh list with an uppercase name; `fresh` anywhere but at the top of a binding, or not applied to one operand; an operand of `fresh` that is not a head variable or a loop variable. |
+| `MalformedNameBinding` | Also: a fresh list with an uppercase name; `freshLocals` anywhere but at the top of a binding, or not applied to one operand; an operand of `freshLocals` that is not a head variable or a loop variable. |
 | `MalformedSpread` | Also: a `Spread` in a pattern anywhere but as an argument of a prefix constructor pattern; one in a pattern binding at the top level of a declaration body or in a class or instance body; one inside arrow notation, a Template Haskell splice or a pattern synonym declaration; one whose operand is not a bare word. |
-| `SortMismatch` | Also: an operand of `fresh` that is not a list; an operand of a pattern `Spread` that is not a fresh list; a fresh list anywhere but as the operand of a pattern `Spread`, the list of a generator or the operand of a `spread` in an expression; a fresh name anywhere but in an expression, or at any sort but `Expr`. No longer: the operand of a `spread` in code whose elements have a sort that a hole in that position accepts (above 4). |
+| `SortMismatch` | Also: an operand of `freshLocals` that is not a list; an operand of a pattern `Spread` that is not a fresh list; a fresh list anywhere but as the operand of a pattern `Spread`, the list of a generator or the operand of a `spread` whose elements are expressions; a fresh name anywhere but in an expression, or at any sort but `Expr`. No longer: the operand of a `spread` whose elements are expressions or types, when a hole there accepts the sort of its elements (above 4). |
 | `FreshNameScope` (new) | A fresh list that is the operand of more than one `Spread`; one that a generator or a `spread` reads and that is the operand of no `Spread`; a generator over a fresh list, or a `spread` of one, written outside the scope of the pattern that binds it; a fresh name inside arrow notation or a Template Haskell splice. |
 
 All four are decided from the definition alone, so they are reported
@@ -417,10 +428,10 @@ it can name a renamed local binder today. It points at the use
 - **`Spread` in other patterns.** Function arguments, tuples, lists.
   Each needs its own rule for an empty list, as on the expression
   side. A function of n arguments can already be built by recursion.
-- **Names paired with the elements.** `fresh` could give each name
+- **Names paired with the elements.** `freshLocals` could give each name
   with the element it was made for. That is the general problem of
   two lists in step (section 13).
-- **A computed list after `fresh`.** The operand is a variable. A
+- **A computed list after `freshLocals`.** The operand is a variable. A
   list written out, an `expand` or a comprehension would put terms and
   uses in the `where` part, which holds only names today.
 - **Anything but a plain variable per field.** No strictness mark, no
@@ -445,7 +456,7 @@ it can name a renamed local binder today. It points at the use
   "Checking a use": the row for the operand of a `spread` says "the
   list sort required there", which becomes one of the sorts accepted
   there.
-- **Section 5**, repeated variables: a fresh name made by `fresh` is
+- **Section 5**, repeated variables: a fresh name made by `freshLocals` is
   identical only to itself, like one made by the hygiene rule.
 - **Section 6**: step 2 evaluates fresh bindings. "Reading a term
   against a sort": a fresh name is accepted only at `Expr`, a fresh
@@ -460,22 +471,25 @@ it can name a renamed local binder today. It points at the use
   new form, in the `where` part and in a `let` qualifier. A fresh
   list joins the forms of a generator's list. A subsection "Fresh
   names" after "Built names" (below 2); the new row and its rules
-  under "Spreading" (below 3); the sorts that the rows in code accept
-  (below 4), with "a term of another sort is `SortMismatch`" and
+  under "Spreading" (below 3); the sorts that the rows accept
+  (above 4), with "a term of another sort is `SortMismatch`" and
   "this is the only way a list reaches code" reworded to fit; "What
   does not repeat" says "anything in a pattern, but the arguments of
   a constructor".
 - **Section 3**, "Sorts are compared by equality": a note that a
-  `spread` in code follows the table of holes.
+  `spread` of expressions or types follows the table of holes.
+- **Section 6**, "Reading a term against a sort": the row `[S]` says
+  an element can be `spread xs` with `xs` of sort `[S]`; at `[Expr]`
+  and `[Ty]` it takes the sorts of above 4.
 - **Section 9**, "Limits that are not new": the first item goes. The
   second one stays.
 - **Section 11**: "a variable renamed by hygiene never counts" for
-  `MacroNameCaptured` covers the names of `fresh` too.
+  `MacroNameCaptured` covers the names of `freshLocals` too.
 - **Section 12**: the errors of below 6.
 - **Section 14**: the hygiene paragraph, and the macro tables, which
   store fresh bindings. The rejected alternative "Subsorting" says
   the table of holes covers names in code "and nothing more": it now
-  covers the operand of a `spread` in code too.
+  covers the operand of a `spread` too.
 - **Section 13**: "Spreading in a pattern" is replaced by the items of
   below 7. Section 15.1 no longer lists "no fresh variables per
   element".
@@ -483,23 +497,19 @@ it can name a renamed local binder today. It points at the use
   types. Which ones is not part of this proposal.
 
 
-## 9. Open questions
+## 9. Decisions taken
 
-1. **Should the rule of above 4 reach a list of terms too?** The last
-   row of the table of spreads, an element of a list read against
-   `[S]`, still takes exactly `[S]`. When `S` is `Expr` or `Ty`, each
-   element is code, where a hole of another sort is accepted. With
-   the same rule there, `expand allEqual [spread xs] [spread ys]`
-   would replace the two comprehensions, and mean the same. It goes
-   one step further than "a `spread` in code": the list is structure,
-   and only its elements are code. One thing to settle with it: at a
-   parameter of sort `[a]`, the first term decides `a` (section 4),
-   so `[spread es, spread vars]` and `[spread vars, spread es]` could
-   get different answers.
-2. **At most one `Spread` per fresh list.** Two patterns in separate
-   scopes could bind the same list without harm. One is simpler to
-   explain and to check. Is that enough?
-3. **The names**: `fresh`, `Local`, `FreshNameScope`.
+- A fresh list is bound by at most one `Spread`, though two patterns
+  in separate scopes could share one without harm. One is simpler to
+  explain and to check.
+- The rule of above 4 is the general one, for every sort a hole
+  accepts, not an exception for fresh lists. It reaches a list of
+  terms at `[Expr]` and `[Ty]`, so that names are passed to a macro
+  as `[spread xs]`.
+- The word is `freshLocals`, plural, since it gives a list.
+
+No question is open. The names `Local` and `FreshNameScope` are
+settled at implementation.
 
 
 ## 10. Implementation notes
@@ -521,11 +531,15 @@ From reading the code, not from trying.
 - Substitution reaches inside arrow notation and splices, but the
   hygiene walk does not. So the refusals of above 3 need a check of
   their own.
-- For the rule of above 4, the checker changes in two places: a
-  spread site in opaque code, and a spread in a list, a tuple or an
-  application read as a term in code. Both must give the same answer.
-  The spread in a list of terms stays strict. Expansion and the
-  writer already land and write each element by its position. No
-  fixture that exists changes; new ones are needed.
+- For the rule of above 4, the checker changes in three places: a
+  spread site in opaque code; a spread in a list, a tuple or an
+  application read as a term in code; and a spread in a list of terms
+  at `[Expr]` or `[Ty]`. The first two must give the same answer.
+  Expansion and the writer already land and write each element by its
+  position. One fixture changes: `listSort` in
+  `spread/sort-mismatch`, a `[Var]` spread into a list read against
+  `[Expr]`, is accepted.
+- To verify: that at a parameter of sort `[a]` a `spread` determines
+  the variable today as above 4 says.
 - To verify: that the word `Spread` in a pattern reaches the plugin
   the same way on every supported GHC.
