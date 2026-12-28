@@ -1997,8 +1997,14 @@ pattern, stands for one variable pattern per name of the fresh list
 - The operand is a fresh list, written as a bare word. Any other bare
   word is `SortMismatch`: a variable or a placeholder of another
   sort, or a name that the clause does not bind. Such a name is never
-  read as a pattern variable. An operand that is not a bare word is
-  `MalformedSpread`.
+  read as a pattern variable.
+- A bare word is an unqualified identifier, of either case. So
+  `Spread Xs` is `SortMismatch`: a fresh list is lowercase. An
+  operand that is not a bare word is `MalformedSpread`: `_`, a
+  qualified name, anything larger.
+- `Spread _` does not stand for the remaining fields: without a list,
+  the number of fields is not known. `C{}` ignores every field, and a
+  fresh list that nothing reads ignores some.
 - Each name is bound as a plain variable. There is no strictness
   mark, no type annotation and no sub-pattern per field.
 - The constructor is written in prefix form. It can be a fixed
@@ -3530,7 +3536,7 @@ Definitions. These are reported when the defining module is compiled:
 | `MalformedSignature` | A type in a signature that is neither a sort nor a `data` or `newtype` declaration: a class, a type family, a `forall`, a context, a function arrow anywhere but at the top of a `Macro (…)` (section 3); a signature that is not a `Macro …`; a type with the wrong kind, as `Macro Expr Expr` or `Expr Expr`; a type synonym in a cycle; a signature whose synonyms the plugin cannot unfold within its limits (section 14); or a type that the plugin could not load, which is a bug of the plugin and is reported as one. A data type that cannot be a shape is `MalformedShape`. |
 | `MalformedNameBinding` | A `where` item, or a `let` qualifier of a loop, that is neither `Placeholder = NameExpr` nor a fresh binding; a cyclic binding; a placeholder or a loop variable with the name of a head variable, or of another placeholder or loop variable in scope; a string placeholder that is uppercase; a fresh list with an uppercase name; `freshLocals` anywhere but at the top of a binding, or not applied to one operand; an operand of `freshLocals` that is not a head variable or a loop variable (section 7). |
 | `MalformedEach` | An `each` that is not in front of a comprehension or a prefix equation; a comprehension that stands as a line of a declaration body and whose element is not a signature `name :: Type`; an `Each` that is not the outermost word of a case alternative's pattern; an `Each` followed by several patterns whose first is not a constructor; a qualifier of a loop that is neither a generator nor a `let` of name bindings; an equation or alternative loop with no qualifier; a generator whose pattern can fail on an element of its list (section 7); a repeated equation or alternative with several guarded right-hand sides. |
-| `MalformedSpread` | A `spread` or `Spread` in a position that section 7 does not list, as a direct argument of an `expand`, or with a strictness mark or an `UNPACK` or `NOUNPACK` pragma on its field. In a pattern: a `Spread` anywhere but as an argument of a prefix constructor pattern; one in a pattern binding at the top level of a declaration body or in a class or instance body; one inside arrow notation, a Template Haskell splice or a pattern synonym declaration; one in the pattern of a generator of a loop; one whose operand is not a bare word. |
+| `MalformedSpread` | A `spread` or `Spread` in a position that section 7 does not list, as a direct argument of an `expand`, or with a strictness mark or an `UNPACK` or `NOUNPACK` pragma on its field. In a pattern: a `Spread` anywhere but as an argument of a prefix constructor pattern; one in a pattern binding at the top level of a declaration body or in a class or instance body; one inside arrow notation, a Template Haskell splice or a pattern synonym declaration; one in the pattern of a generator of a loop; one whose operand is not a bare word, that is, an unqualified identifier: `_`, a qualified name, anything larger. |
 | `FreshNameScope` | A fresh list that is the operand of more than one `Spread`; one that a generator or a `spread` reads and that is the operand of no `Spread`; a generator over a fresh list, or a `spread` of one, written outside the scope of the pattern that binds it, or in a qualifier of the loop whose pattern binds it; a generator over a fresh list, a `spread` of one or a loop variable of sort `Local`, written inside arrow notation or a Template Haskell splice (section 7). |
 
 Definitions and uses. These are reported where the term is written: in
@@ -4583,7 +4589,9 @@ be settled with the spikes:
     sections 7 and 9, are not fixtures. Until this is implemented, the plugin still
     rejects a `[Var]`, a `[Con]` or a `[Str]` spread into code. To
     verify first: that the word `Spread` in a pattern reaches the
-    plugin the same way on every supported GHC.
+    plugin the same way on every supported GHC. On 9.14.1 the
+    operands `_`, an uppercase word and a qualified name all parse;
+    the other compilers were not tried.
 
 ### 15.3 Set aside
 
