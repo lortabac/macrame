@@ -1374,6 +1374,10 @@ macro mk = [d|
   the body are renamed as usual, including those inside an `expand`
   written under the form. A binder that the body uses as a type, as a
   required type argument, keeps its name too.
+- The rule does not look into a pattern synonym declaration. Its
+  variables keep their names, so a body gets no protection for them:
+  in `pattern P x <- C x where P x = f x e`, an `x` inside the
+  argument of `e` is captured.
 - Type variables are not renamed in this version.
 - An identifier written in a type position is a type variable, never a
   local binder.
@@ -3697,8 +3701,8 @@ recorded errors:
 - **Renaming of type variables** bound in a body, and of the local
   binders that keep their names: those in scope where a record
   wildcard, arrow notation, a quasi-quote or a Template Haskell splice
-  is written, and a term variable that the body uses as a type
-  (section 6).
+  is written, a term variable that the body uses as a type, and the
+  variables of a pattern synonym declaration (section 6).
 - **`RebindableSyntax` with a local binder.** A literal or a `do`
   block that implicitly uses a local `fromInteger` or `>>=` of a body
   is not seen as a use, and the binder is renamed away from it.
