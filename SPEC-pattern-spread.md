@@ -241,10 +241,13 @@ f (C (Spread xs)) = g (spread xs)      -- passes the fields to g
 - This is not a conversion. The list keeps its sort: a `[Var]` is
   still not accepted where a term of sort `[Expr]` is required, as an
   argument or as a body.
-- A list written out or a comprehension, as the operand, is read
-  against the sort the row had before: `[Expr]` in an expression,
-  `[Ty]` in a type. Only a variable, a placeholder or an `expand` can
-  bring another sort.
+- A list written out, a `:` chain or a comprehension, as the operand,
+  is read against the sort the row had before: `[Expr]` in an
+  expression, `[Ty]` in a type. Only a variable, a placeholder or an
+  `expand` can bring another sort. So with `vars` of sort `[Var]`,
+  `f a (spread vars)` is accepted, and `f (spread (a : vars))` and
+  `f (spread [a, spread vars])` are not: there `vars` stands in a
+  list of terms (question 1 of below 9).
 - The other rows do not change: record fields take `[Field]`,
   constructors `[Constr]`, a pattern `[Local]`, and an element of a
   list read against `[S]` takes `[S]`.
@@ -439,6 +442,9 @@ it can name a renamed local binder today. It points at the use
   signature. "Checking a clause": step 2 checks fresh bindings too; a
   new step checks the scope of fresh lists.
 - **Section 4**, "Sort variables": a fresh name determines nothing.
+  "Checking a use": the row for the operand of a `spread` says "the
+  list sort required there", which becomes one of the sorts accepted
+  there.
 - **Section 5**, repeated variables: a fresh name made by `fresh` is
   identical only to itself, like one made by the hygiene rule.
 - **Section 6**: step 2 evaluates fresh bindings. "Reading a term
@@ -467,7 +473,9 @@ it can name a renamed local binder today. It points at the use
   `MacroNameCaptured` covers the names of `fresh` too.
 - **Section 12**: the errors of below 6.
 - **Section 14**: the hygiene paragraph, and the macro tables, which
-  store fresh bindings.
+  store fresh bindings. The rejected alternative "Subsorting" says
+  the table of holes covers names in code "and nothing more": it now
+  covers the operand of a `spread` in code too.
 - **Section 13**: "Spreading in a pattern" is replaced by the items of
   below 7. Section 15.1 no longer lists "no fresh variables per
   element".
@@ -484,7 +492,10 @@ it can name a renamed local binder today. It points at the use
    the same rule there, `expand allEqual [spread xs] [spread ys]`
    would replace the two comprehensions, and mean the same. It goes
    one step further than "a `spread` in code": the list is structure,
-   and only its elements are code.
+   and only its elements are code. One thing to settle with it: at a
+   parameter of sort `[a]`, the first term decides `a` (section 4),
+   so `[spread es, spread vars]` and `[spread vars, spread es]` could
+   get different answers.
 2. **At most one `Spread` per fresh list.** Two patterns in separate
    scopes could bind the same list without harm. One is simpler to
    explain and to check. Is that enough?
@@ -510,9 +521,11 @@ From reading the code, not from trying.
 - Substitution reaches inside arrow notation and splices, but the
   hygiene walk does not. So the refusals of above 3 need a check of
   their own.
-- For the rule of above 4, the checker accepts more sorts at a spread
-  site in code. The writer already writes each element in its
-  position. Fixtures that expect `SortMismatch` for a `[Var]` there
-  change.
+- For the rule of above 4, the checker changes in two places: a
+  spread site in opaque code, and a spread in a list, a tuple or an
+  application read as a term in code. Both must give the same answer.
+  The spread in a list of terms stays strict. Expansion and the
+  writer already land and write each element by its position. No
+  fixture that exists changes; new ones are needed.
 - To verify: that the word `Spread` in a pattern reaches the plugin
   the same way on every supported GHC.
