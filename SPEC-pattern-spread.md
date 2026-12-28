@@ -336,7 +336,10 @@ What the three show:
 - Walking two lists in step still needs a recursive helper. That
   limit is not new (section 13), and it is why `fresh` does not have
   to give pairs.
-- `each [ x | x <- xs ]` is written three times. See below 8.
+- `each [ x | x <- xs ]` is written three times, each time to pass
+  the names to a macro as an `[Expr]`. Question 1 of below 8 would
+  not shorten these: it is about a `spread` in code, not about
+  arguments.
 
 
 ## 5. Errors
