@@ -1,0 +1,14 @@
+NotAConversion.hs:11:32: error:
+    [Macrame] Wrong sort in the first argument of 'm'
+        expected: [Expr]
+        found:    'vars', a variable of sort [Var]
+
+NotAConversion.hs:14:23: error:
+    [Macrame] Wrong sort in the body of a clause of 'listBody'
+        expected: [Expr]
+        found:    'vars', a variable of sort [Var]
+
+NotAConversion.hs:17:23: error:
+    [Macrame] Wrong sort for 'vars'
+        expected: Expr, Var, Con or Str
+        found:    'vars', a variable of sort [Var]

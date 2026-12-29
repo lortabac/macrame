@@ -374,7 +374,13 @@ builders =
     \h -> mismatch h (ForName (var "x")),
     \h -> mismatch h InGeneratorList,
     \h -> termMismatch h InGeneratorList anyList (VariableTerm (shown "Expr")) "x",
-    \h -> mismatch h InSpreadList,
+    \h ->
+      termMismatch
+        h
+        InSpreadList
+        (sortsOr (map (List . Leaf) [ExprSort, VarSort, ConSort, StrSort]))
+        (VariableTerm (shown "[Ty]"))
+        "tys",
     \h -> mismatch h InNameExpressionOperand,
     \h -> mismatch h InPattern,
     \h -> mismatch h (InResult (var "allOf")),

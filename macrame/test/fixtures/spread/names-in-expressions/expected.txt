@@ -1,0 +1,47 @@
+==================== Macrame: expansion of NamesInExpressions ====================
+
+module NamesInExpressions where
+import Macrame
+data Color = Red | Blue
+one, two, three :: Int
+one = 1
+two = 2
+three = 3
+f :: a -> a -> a -> [a]
+f a b c = [a, b, c]
+vars :: Macro (Expr -> [Var] -> Expr)
+vars = Macro
+varsLambda :: Macro ([Var] -> Expr)
+varsLambda = Macro
+cons :: Macro (Expr -> [Con] -> Expr)
+cons = Macro
+consLambda :: Macro ([Con] -> Expr)
+consLambda = Macro
+strs :: Macro (Expr -> [Str] -> Expr)
+strs = Macro
+strsLambda :: Macro ([Str] -> Expr)
+strsLambda = Macro
+rows :: Macro ([[Var]] -> Expr)
+rows = Macro
+type Three a = ([a], [a], (a, a, a))
+v1 :: Three Int
+v1 = (f 1 two three, [1, two, three], (1, two, three))
+v2 :: Int -> Three Int
+v2
+  = (\ _x%1
+       -> (f _x%1 two three, [_x%1, two, three], (_x%1, two, three)))
+v3 :: (Int -> Int -> [Int], [Int], Int)
+v3 = (f 1, [1], 1)
+c1 :: Three Color
+c1 = (f Red Blue Red, [Red, Blue, Red], (Red, Blue, Red))
+c2 :: Color -> Three Color
+c2
+  = (\ _x%1
+       -> (f _x%1 Blue Red, [_x%1, Blue, Red], (_x%1, Blue, Red)))
+s1 :: Three String
+s1 = (f "a" "b" "c", ["a", "b", "c"], ("a", "b", "c"))
+s2 :: String -> Three String
+s2
+  = (\ _x%1 -> (f _x%1 "b" "c", [_x%1, "b", "c"], (_x%1, "b", "c")))
+r :: [[Int]]
+r = [f one two three, f three two one]

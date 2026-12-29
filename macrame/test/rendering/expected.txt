@@ -329,8 +329,8 @@ Empty.hs:95:1: error:
 
 Empty.hs:96:1: error:
     [Macrame] Wrong sort in the list of a spread
-        expected: [Expr]
-        found:    'xs', an expression
+        expected: [Expr], [Var], [Con] or [Str]
+        found:    'tys', a variable of sort [Ty]
 
 Empty.hs:97:1: error:
     [Macrame] Wrong sort in an operand of a name expression
