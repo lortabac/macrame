@@ -1,0 +1,22 @@
+==================== Macrame: expansion of Lib ====================
+
+module Lib (
+        outer, perElement
+    ) where
+import Macrame
+inner :: Macro (Expr -> Expr)
+inner = Macro
+outer :: Macro ([Ty] -> Expr)
+outer = Macro
+perElement :: Macro ([[Ty]] -> Expr)
+perElement = Macro
+==================== Macrame: expansion of App ====================
+
+module App where
+import Lib ( outer, perElement )
+two :: Int -> Bool -> (Int, Bool)
+two = (\ _a%1 -> (\ _b%4 -> (_a%1, _b%4)))
+copies :: [Int -> Bool -> (Int, Bool)]
+copies
+  = [\ _a%1 -> (\ _b%3 -> (_a%1, _b%3)),
+     \ _a%1 -> (\ _b%6 -> (_a%1, _b%6))]

@@ -768,3 +768,25 @@ Empty.hs:196:1: error:
     [Macrame] Wrong sort in the second argument of 'mkName'
         expected: Var
         found:    'o', a local binder of the body
+
+Empty.hs:197:1: error:
+    [Macrame] The fresh list 'Xs' must be lowercase
+
+Empty.hs:198:1: error:
+    [Macrame] 'freshLocals' can only stand at the top of a name binding
+
+Empty.hs:199:1: error:
+    [Macrame] 'freshLocals' must be applied to one operand, as in 'xs = freshLocals list'
+
+Empty.hs:200:1: error:
+    [Macrame] The operand of 'freshLocals' must be a head variable or a loop variable
+
+Empty.hs:201:1: error:
+    [Macrame] Wrong sort in an operand of a name expression
+        expected: Var, Con or Str
+        found:    'xs', a placeholder of sort [Local]
+
+Empty.hs:202:1: error:
+    [Macrame] Wrong sort in the operand of 'freshLocals'
+        expected: a list of any sort
+        found:    'e', a variable of sort Expr

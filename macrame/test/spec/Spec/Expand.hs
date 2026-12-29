@@ -250,6 +250,9 @@ sorts =
     ("prefixL", macroOf [listOf varS] expr),
     ("altL", macroOf [listOf conS] expr),
     ("letL", macroOf [listOf conS] expr),
+    ("freshOne", macroOf [listOf expr] expr),
+    ("freshEach", macroOf [listOf (listOf expr)] expr),
+    ("freshIn", exprToExpr),
     ("sigL", MacroSort {parameters = [listOf varS], result = ReturnsDecls})
   ]
 
@@ -697,6 +700,7 @@ expandTests tc =
     ++ generatedTypeTests
     ++ spreadTests tc
     ++ loopTests tc
+    ++ freshTests tc
     ++ normaliseTests
     ++ [typeLevelBinders tc, loopRoles tc]
 
@@ -1165,6 +1169,35 @@ loopTests tc =
     sigM = ["macro sigL vs = [d| each [v :: Int | v <- vs]; each v | v <- vs = 1 |]"]
     prefixM =
       ["macro prefixL vs = each [n | v <- vs, let n = show (dropPrefix \"get\" v)]"]
+
+-- | Nothing can use a fresh list yet, so these look at the numbers that
+-- the binders of a nested use get after it.
+freshTests :: Toolchain -> [Test]
+freshTests tc =
+  [ gives
+      tc
+      "a fresh list takes numbers after the binders of the body"
+      (freshInM ++ freshOneM ++ ["x = expand freshOne [p, q]"])
+      "\\ _a%1 -> (\\ _b%4 -> _b%4 _a%1)",
+    gives
+      tc
+      "a fresh list of nothing takes no number"
+      (freshInM ++ freshOneM ++ ["x = expand freshOne []"])
+      "\\ _a%1 -> (\\ _b%2 -> _b%2 _a%1)",
+    gives
+      tc
+      "a let is built once per element"
+      (freshInM ++ freshEachM ++ ["x = expand freshEach [[p], [q, r]]"])
+      "[\\ _a%1 -> (\\ _b%3 -> _b%3 _a%1), \\ _a%1 -> (\\ _b%6 -> _b%6 _a%1)]"
+  ]
+  where
+    freshInM = ["macro freshIn e = \\b -> b e"]
+    freshOneM =
+      ["macro freshOne es = \\a -> expand freshIn a", "  where _xs = freshLocals es"]
+    freshEachM =
+      [ "macro freshEach ess =",
+        "  each [\\a -> expand freshIn a | es <- ess, let _xs = freshLocals es]"
+      ]
 
 lineTests :: Toolchain -> [Test]
 lineTests tc =

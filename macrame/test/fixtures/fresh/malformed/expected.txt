@@ -1,0 +1,116 @@
+Malformed.hs:12:9: error:
+    [Macrame] The fresh list 'Xs' must be lowercase
+
+Malformed.hs:17:14: error:
+    [Macrame] 'freshLocals' must be applied to one operand, as in 'xs = freshLocals list'
+
+Malformed.hs:21:14: error:
+    [Macrame] 'freshLocals' must be applied to one operand, as in 'xs = freshLocals list'
+
+Malformed.hs:25:14: error:
+    [Macrame] 'freshLocals' must be applied to one operand, as in 'xs = freshLocals list'
+
+Malformed.hs:29:14: error:
+    [Macrame] 'freshLocals' must be applied to one operand, as in 'xs = freshLocals list'
+
+Malformed.hs:32:50: error:
+    [Macrame] 'freshLocals' must be applied to one operand, as in 'xs = freshLocals list'
+
+Malformed.hs:37:20: error:
+    [Macrame] 'freshLocals' can only stand at the top of a name binding
+
+Malformed.hs:41:19: error:
+    [Macrame] 'freshLocals' can only stand at the top of a name binding
+
+Malformed.hs:45:20: error:
+    [Macrame] 'freshLocals' can only stand at the top of a name binding
+
+Malformed.hs:49:24: error:
+    [Macrame] 'freshLocals' can only stand at the top of a name binding
+
+Malformed.hs:53:18: error:
+    [Macrame] 'freshLocals' can only stand at the top of a name binding
+
+Malformed.hs:60:22: error:
+    [Macrame] The operand of 'freshLocals' must be a head variable or a loop variable
+
+Malformed.hs:66:22: error:
+    [Macrame] The operand of 'freshLocals' must be a head variable or a loop variable
+
+Malformed.hs:70:26: error:
+    [Macrame] The operand of 'freshLocals' must be a head variable or a loop variable
+
+Malformed.hs:74:27: error:
+    [Macrame] The operand of 'freshLocals' must be a head variable or a loop variable
+
+Malformed.hs:78:27: error:
+    [Macrame] The operand of 'freshLocals' must be a head variable or a loop variable
+
+Malformed.hs:82:26: error:
+    [Macrame] The operand of 'freshLocals' must be a head variable or a loop variable
+
+Malformed.hs:86:26: error:
+    [Macrame] The operand of 'freshLocals' must be a head variable or a loop variable
+
+Malformed.hs:89:63: error:
+    [Macrame] The operand of 'freshLocals' must be a head variable or a loop variable
+
+Malformed.hs:94:26: error:
+    [Macrame] 'each' is reserved and cannot be used as an ordinary name in a macro clause
+
+Malformed.hs:99:26: error:
+    [Macrame] 'expand' must be applied to the name of a macro
+
+Malformed.hs:104:14: error:
+    [Macrame] A name binding must have the form 'Placeholder = name expression'
+
+Malformed.hs:108:14: error:
+    [Macrame] A name binding must have the form 'Placeholder = name expression'
+
+Malformed.hs:112:14: error:
+    [Macrame] A name binding must have the form 'Placeholder = name expression'
+
+Malformed.hs:116:13: error:
+    [Macrame] A name binding must have the form 'Placeholder = name expression'
+
+Malformed.hs:120:14: error:
+    [Macrame] A name binding must have the form 'Placeholder = name expression'
+
+Malformed.hs:124:13: error:
+    [Macrame] A name binding must have the form 'Placeholder = name expression'
+
+Malformed.hs:128:9: error:
+    [Macrame] A name binding must have the form 'Placeholder = name expression'
+
+Malformed.hs:132:9: error:
+    [Macrame] A name binding must have the form 'Placeholder = name expression'
+
+Malformed.hs:136:9: error:
+    [Macrame] A name binding must have the form 'Placeholder = name expression'
+
+Malformed.hs:141:5: error:
+    [Macrame] A name binding must have the form 'Placeholder = name expression'
+
+Malformed.hs:148:22: error:
+    [Macrame] The operand of 'freshLocals' must be a head variable or a loop variable
+
+Malformed.hs:154:26: error:
+    [Macrame] 'spread' is reserved and cannot be used as an ordinary name in a macro clause
+
+Malformed.hs:158:26: error:
+    [Macrame] 'Each' is reserved and cannot be used as an ordinary name in a macro clause
+
+Malformed.hs:162:26: error:
+    [Macrame] 'Spread' is reserved and cannot be used as an ordinary name in a macro clause
+
+Malformed.hs:167:9: error:
+    [Macrame] 'each' is reserved and cannot be bound in a macro clause
+
+Malformed.hs:171:9: error:
+    [Macrame] 'spread' is reserved and cannot be bound in a macro clause
+
+Malformed.hs:175:9: error:
+    [Macrame] 'Each' is reserved and cannot be bound in a macro clause
+
+Malformed.hs:179:9: error:
+    [Macrame] 'Spread' is reserved and cannot be bound in a macro clause

@@ -1,5 +1,5 @@
--- | The types of name bindings: placeholders and the name expressions
--- that give them a value. Types only, so terms can hold them.
+-- | The types of name bindings: placeholders and what gives them a
+-- value. Types only, so terms can hold them.
 --
 -- See Note [Name bindings] in "Macrame.Internal.Names".
 module Macrame.Internal.NameBinding
@@ -8,6 +8,8 @@ module Macrame.Internal.NameBinding
     nameBindings,
     noNameBindings,
     NameBinding (..),
+    BindingValue (..),
+    ComputedName (..),
     PlaceholderKind (..),
     PlaceholderUse (..),
 
@@ -39,14 +41,27 @@ noNameBindings = NameBindings []
 -- | One name binding.
 data NameBinding = NameBinding
   { placeholder :: LocatedN RdrName,
-    kind :: PlaceholderKind,
-    value :: NameExpr,
-    -- | Only a placeholder the body uses has its value checked as a name.
-    use :: PlaceholderUse,
+    value :: BindingValue,
     -- | The whole binding, for quoted lines.
     at :: SrcSpan,
     -- | The whole binding, printed, for when there is no source.
     written :: SDoc
+  }
+
+-- | What a binding gives its placeholder.
+data BindingValue
+  = -- | A name or a string.
+    Computed ComputedName
+  | -- | One fresh name per element of a list: a head variable or a
+    -- loop variable.
+    FreshList (LocatedN RdrName)
+
+-- | A name expression, and what its text becomes.
+data ComputedName = ComputedName
+  { kind :: PlaceholderKind,
+    expression :: NameExpr,
+    -- | Only a placeholder the body uses has its value checked as a name.
+    use :: PlaceholderUse
   }
 
 -- | What a placeholder stands for in the body.

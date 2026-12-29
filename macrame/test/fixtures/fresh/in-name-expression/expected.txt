@@ -1,0 +1,24 @@
+InNameExpression.hs:10:16: error:
+    [Macrame] Wrong sort in an operand of a name expression
+        expected: Var, Con or Str
+        found:    'xs', a placeholder of sort [Local]
+
+InNameExpression.hs:16:10: error:
+    [Macrame] Wrong sort in an operand of a name expression
+        expected: Var, Con or Str
+        found:    'xs', a placeholder of sort [Local]
+
+InNameExpression.hs:22:20: error:
+    [Macrame] Wrong sort in an operand of a name expression
+        expected: Var, Con or Str
+        found:    'xs', a placeholder of sort [Local]
+
+InNameExpression.hs:28:14: error:
+    [Macrame] Wrong sort in an operand of a name expression
+        expected: Var, Con or Str
+        found:    'xs', a placeholder of sort [Local]
+
+InNameExpression.hs:32:54: error:
+    [Macrame] Wrong sort in an operand of a name expression
+        expected: Var, Con or Str
+        found:    'xs', a placeholder of sort [Local]

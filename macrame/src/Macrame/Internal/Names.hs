@@ -8,6 +8,8 @@ module Macrame.Internal.Names
     nameBindings,
     noNameBindings,
     NameBinding (..),
+    BindingValue (..),
+    ComputedName (..),
     PlaceholderKind (..),
     PlaceholderUse (..),
     NameExpr (..),
@@ -29,6 +31,7 @@ module Macrame.Internal.Names
 
     -- * Building
     NameFailure (..),
+    Built (..),
     buildNames,
 
     -- * Unused parameters
@@ -51,6 +54,7 @@ import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
+import Data.Maybe (isNothing)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import GHC.Data.FastString (LexicalFastString (..), fsLit, unpackFS)
@@ -113,10 +117,13 @@ import Macrame.Internal.Diagnostic
     Cycle (..),
     Diagnostic (..),
     Expansion,
+    FreshLocalsMisuse (..),
+    LoopWord,
     LoopWordUse (..),
     MalformedMacroName (..),
     MalformedNameBinding (..),
     Mismatch (..),
+    MisusedFreshLocals (..),
     NameCase (..),
     NamePrefixMismatch (..),
     NameProblem (..),
@@ -130,12 +137,16 @@ import Macrame.Internal.Diagnostic
     SortProblem (..),
     TermKind (..),
     UnusedMacroParameter (..),
+    UppercaseFreshList (..),
     UppercaseString (..),
     location,
   )
+import Macrame.Internal.Hygiene (FreshCount (..), freshName)
 import Macrame.Internal.Match (Bindings)
 import Macrame.Internal.NameBinding
-  ( NameBinding (..),
+  ( BindingValue (..),
+    ComputedName (..),
+    NameBinding (..),
     NameBindings (..),
     NameExpr (..),
     NameForm (..),
@@ -146,8 +157,9 @@ import Macrame.Internal.NameBinding
   )
 import Macrame.Internal.Pattern (Variable (..))
 import Macrame.Internal.Reader (Variables)
-import Macrame.Internal.Report (sortsOr, termFound)
-import Macrame.Internal.Sort (Leaf (..), Sort (..), pprSort)
+import Macrame.Internal.Report (anyList, sortsOr, termFound)
+import Macrame.Internal.Sort (Leaf (..), Sort (Leaf), freshListSort, pprSort)
+import Macrame.Internal.Sort qualified as Sort
 import Macrame.Internal.Term
   ( IdentSource (..),
     Identifier (..),
@@ -179,13 +191,22 @@ Var or Con by the case of its spelling. The grammar of e:
 
 - "text";
 - a head variable of sort Var, Con or Str (else SortMismatch);
-- another placeholder of the same where part;
+- another placeholder of the same where part, of one of those sorts;
 - e1 ++ e2, capitalize e, uncapitalize e, dropPrefix p e, (e).
 
 The operation words count only in function position. 'show' below the
 top has its own message. A loop word (each, spread, Each, Spread) as an
 operand is ReservedName. Anything else is MalformedNameBinding at the
 part that is wrong.
+
+'xs = freshLocals list', at the top, makes a fresh list, of sort
+[Local]; it must be lowercase. The list is a head variable or a loop
+variable of any list sort. A name expression can't use a fresh list
+(SortMismatch). 'freshLocals' counts when it is applied. Alone, it is a
+variable or placeholder of that name, or an error if there is none. The
+name and the operand are checked with the form of the item, so a fresh
+binding with an error reads as a malformed item: a name for the other
+bindings, with no second error where they use it.
 
 A placeholder can't be named by a loop word either (ReservedName).
 
@@ -209,6 +230,11 @@ A name placeholder becomes an unqualified identifier, at the outermost
 use and written in the module being compiled, so it is resolved there.
 A string placeholder becomes a string literal.
 
+A fresh list becomes a list with one name per element of its operand,
+which gives only its length. The names are _xs%n, numbered on from the
+fresh names of the outermost use. The local binders of the body take
+their numbers first. The names are placed like the built ones.
+
 A let qualifier of a loop holds name bindings too, read the same way,
 with what the loop has in scope: head variables, loop variables, and
 the placeholders of the where part and of earlier lets. Those are built
@@ -230,7 +256,7 @@ data Scope = Scope
 data ScopeVariable = MkScopeVariable {kind :: ParameterKind, variable :: Variable}
 
 -- | A placeholder, of the @where@ part or of a loop's @let@, with its
--- sort: @Var@, @Con@ or @Str@.
+-- sort: @Var@, @Con@ or @Str@, or @[Local]@ for a fresh list.
 data Placeholder = MkPlaceholder {name :: LocatedN RdrName, sort :: Sort}
 
 -- | Nothing in scope.
@@ -273,12 +299,17 @@ allOf = foldr (\x acc -> uncurry (:) <$> both x acc) (Right [])
 -- | An item of the @where@ part that has the form of a binding.
 data Item = Item
   { placeholder :: LocatedN RdrName,
-    kind :: PlaceholderKind,
-    -- | The right side, @show@ taken off for a string placeholder.
-    rhs :: LHsExpr GhcPs,
+    value :: ItemValue,
     at :: SrcSpan,
     written :: SDoc
   }
+
+-- | The right side of an item with the form of a binding.
+data ItemValue
+  = -- | Not read yet, with @show@ taken off for a string placeholder.
+    NameItem PlaceholderKind (LHsExpr GhcPs)
+  | -- | @freshLocals e@, with its operand read.
+    FreshItem (LocatedN RdrName)
 
 -- | Read the @where@ part of a clause, with the clause's head
 -- variables. See Note [Name bindings].
@@ -294,20 +325,27 @@ readLetBindings ::
   Scope -> Set LexicalFastString -> HsLocalBinds GhcPs -> Checked ClauseNames
 readLetBindings outer used binds = either (Left . bySpan) Right $ do
   let written = whereItems binds
-      shaped = map item written
+      shaped = map (item outer) written
       -- The items with the form of a binding: the others are errors, but
       -- these are still read, so every error shows.
       items = [i | Right i <- shaped]
       -- A malformed binding's name is in scope too: no second error where
-      -- another binding uses it. It reads as a name until its sort is
-      -- known.
+      -- another binding uses it. All but a fresh list read as a name until
+      -- their sort is known. So does a name bound twice: the clash is its
+      -- only error.
       named =
-        Map.fromList
-          [ (spellingOf n, MkPlaceholder {name = n, sort = Leaf VarSort})
-          | Right b <- written,
+        Map.fromListWith
+          asName
+          [ (spellingOf n, MkPlaceholder {name = n, sort = provisional i})
+          | (Right b, i) <- zip written shaped,
             Just n <- [bound b]
           ]
-      scope = outer {placeholders = Map.union outer.placeholders named}
+      asName _ p = MkPlaceholder {name = p.name, sort = Leaf VarSort}
+      provisional i = case i of
+        Right Item {value = FreshItem _} -> freshListSort
+        _ -> Leaf VarSort
+      scope =
+        outer {placeholders = Map.unionWith (flip asName) outer.placeholders named}
       others =
         [d | Left ds <- shaped, d <- toList ds]
           ++ loopPlaceholders items
@@ -328,7 +366,7 @@ readLetBindings outer used binds = either (Left . bySpan) Right $ do
                   outer.placeholders
                   ( Map.fromList
                       [ ( spellingOf b.placeholder,
-                          MkPlaceholder {name = b.placeholder, sort = sortOf b.kind}
+                          MkPlaceholder {name = b.placeholder, sort = sortOf b.value}
                         )
                       | b <- bs
                       ]
@@ -356,9 +394,10 @@ bound (L _ b) = case b of
   PatBind {pat_lhs = L _ (ConPat _ n@(L _ (Unqual _)) _)} -> Just n
   _ -> Nothing
 
--- | An item with the form of a binding, or MalformedNameBinding at it.
-item :: Either SrcSpan (LHsBind GhcPs) -> Checked Item
-item i = case i of
+-- | An item with the form of a binding, or its errors. The operand of
+-- @freshLocals@ is read here, with what is in scope outside.
+item :: Scope -> Either SrcSpan (LHsBind GhcPs) -> Checked Item
+item outer i = case i of
   Left at -> notABinding at
   Right lb@(L _ b) -> case b of
     FunBind {fun_id = n@(L _ (Unqual o)), fun_matches = MG {mg_alts = L _ [L _ m]}}
@@ -367,22 +406,32 @@ item i = case i of
         null (matchPats m),
         FunRhs {mc_strictness = NoSrcStrict} <- m.m_ctxt,
         Just e <- simpleRhs m.m_grhss ->
-          withKind n e
+          withValue n e
     PatBind {pat_lhs = L _ (ConPat _ n@(L _ (Unqual o)) args), pat_rhs = g}
       | isDataOcc o,
         not (isSymOcc o),
         PrefixArgs [] <- conPatArgs args,
         Just e <- simpleRhs g ->
-          withKind n e
+          withValue n e
     _ -> notABinding (getLocA lb)
     where
-      withKind n e = case showArgument e of
-        Just x -> Right (made n StringPlaceholder x)
-        Nothing ->
-          Right (made n (NamePlaceholder (caseOf n)) e)
+      withValue n e
+        | Just xs <- freshOperands e =
+            (\((), x) -> made n (FreshItem x)) <$> both (freshCase n) (oneOperand e xs)
+        | Just x <- showArgument e = Right (made n (NameItem StringPlaceholder x))
+        | otherwise = Right (made n (NameItem (NamePlaceholder (caseOf n)) e))
       caseOf n = if isUpperName n then Uppercase else Lowercase
-      made n k e =
-        Item {placeholder = n, kind = k, rhs = e, at = getLocA lb, written = ppr lb}
+      made n v = Item {placeholder = n, value = v, at = getLocA lb, written = ppr lb}
+      -- A loop word has its own error.
+      freshCase n
+        | isUpperName n,
+          isNothing (loopWordOf (unLoc n)) =
+            malformed $
+              UppercaseFreshList MkUppercaseFreshList {at = getLocA n, name = unLoc n}
+        | otherwise = Right ()
+      oneOperand e xs = case xs of
+        x :| [] -> readFreshOperand outer x
+        _ -> misused (getLocA e) FreshNotOneOperand
 
 -- | Errors in source order.
 bySpan :: NonEmpty Diagnostic -> NonEmpty Diagnostic
@@ -403,7 +452,7 @@ uppercaseStrings items =
   [ malformedAt
       (UppercaseString MkUppercaseString {at = getLocA n, name = unLoc n})
   | i <- items,
-    StringPlaceholder <- [i.kind],
+    NameItem StringPlaceholder _ <- [i.value],
     let n = i.placeholder,
     isUpperName n
   ]
@@ -421,22 +470,60 @@ showArgument le = case unLoc le of
   HsApp _ (L _ (HsVar _ (L _ f))) x | isWord "show" f -> Just x
   _ -> Nothing
 
+-- | The operands of @freshLocals e ..@, maybe in parentheses.
+freshOperands :: LHsExpr GhcPs -> Maybe (NonEmpty (LHsExpr GhcPs))
+freshOperands le = case unLoc le of
+  HsPar _ inner -> freshOperands inner
+  _ -> case spine le of
+    (L _ (HsVar _ (L _ f)), xs) | isWord "freshLocals" f -> nonEmpty xs
+    _ -> Nothing
+
+-- | Whether this is the bare word @freshLocals@, maybe in parentheses.
+isFreshWord :: LHsExpr GhcPs -> Bool
+isFreshWord le = case unLoc le of
+  HsPar _ inner -> isFreshWord inner
+  HsVar _ (L _ f) -> isWord "freshLocals" f
+  _ -> False
+
+-- | The operand of @freshLocals@: a variable of a list sort.
+readFreshOperand :: Scope -> LHsExpr GhcPs -> Checked (LocatedN RdrName)
+readFreshOperand scope le = case unLoc le of
+  HsPar _ inner -> readFreshOperand scope inner
+  HsVar _ n@(L _ r@(Unqual _))
+    | Just w <- loopWordOf r -> loopWordAsName at w
+    | Just v <- Map.lookup (spellingOf n) scope.variables -> case v.variable.sort of
+        Sort.List _ -> Right n
+        s ->
+          Left . pure $
+            wrongOperand InFreshLocalsOperand anyList (VariableTerm (shownSort s)) n
+  _ -> misused at FreshOperandNotAVariable
+  where
+    at = getLocA le
+
 -- | A binding: its value read.
 binding :: Scope -> Set LexicalFastString -> Item -> Checked NameBinding
-binding scope used i = do
-  v <- readNameExpr scope i.rhs
-  pure
-    NameBinding
-      { placeholder = i.placeholder,
-        kind = i.kind,
-        value = v,
-        use =
-          if Set.member (spellingOf i.placeholder) used
-            then UsedInBody
-            else OnlyInBindings,
-        at = i.at,
-        written = i.written
-      }
+binding scope used i = made <$> value
+  where
+    made v =
+      NameBinding {placeholder = i.placeholder, value = v, at = i.at, written = i.written}
+    value = case i.value of
+      FreshItem n -> Right (FreshList n)
+      NameItem (NamePlaceholder _) e
+        | isFreshWord e,
+          not (inScope (LexicalFastString (fsLit "freshLocals"))) ->
+            misused (getLocA e) FreshNotOneOperand
+      NameItem k e -> computed k <$> readNameExpr scope e
+    computed k e =
+      Computed
+        ComputedName
+          { kind = k,
+            expression = e,
+            use =
+              if Set.member (spellingOf i.placeholder) used
+                then UsedInBody
+                else OnlyInBindings
+          }
+    inScope s = Map.member s scope.variables || Map.member s scope.placeholders
 
 -- | Read a name expression. See Note [Name bindings].
 readNameExpr :: Scope -> LHsExpr GhcPs -> Checked NameExpr
@@ -444,20 +531,19 @@ readNameExpr scope le = case unLoc le of
   HsPar _ inner -> readNameExpr scope inner
   HsLit _ l | Just (_, s) <- stringLiteral l -> made (Text s)
   HsVar _ n@(L _ r@(Unqual o))
-    | Just w <- loopWordOf r ->
-        Left (pure (ReservedName MkReservedName {at, use = LoopWordMisused w LoopAsName}))
+    | Just w <- loopWordOf r -> loopWordAsName at w
     | Just v <- Map.lookup s scope.variables ->
-        if v.variable.sort `elem` map Leaf [VarSort, ConSort, StrSort]
-          then made (FromVariable n)
-          else Left (pure (operandSort n v.variable.sort))
-    | Map.member s scope.placeholders -> made (FromPlaceholder n)
+        operand n FromVariable VariableTerm v.variable.sort
+    | Just p <- Map.lookup s scope.placeholders ->
+        operand n FromPlaceholder PlaceholderTerm p.sort
+    | isWord "freshLocals" r -> misused at FreshNotAtTop
     where
       s = LexicalFastString (occNameFS o)
   OpApp _ a (L _ (HsVar _ (L _ op))) b
     | isWord "++" op ->
         (\(x, y) -> NameExpr {at, form = Append x y, written = le})
           <$> both (readNameExpr scope a) (readNameExpr scope b)
-  HsApp {} -> case spine le [] of
+  HsApp {} -> case spine le of
     (L _ (HsVar _ (L _ f)), args)
       | isWord "capitalize" f, [x] <- args -> one Capitalize x
       | isWord "uncapitalize" f, [x] <- args -> one Uncapitalize x
@@ -466,31 +552,52 @@ readNameExpr scope le = case unLoc le of
           (\(y, z) -> NameExpr {at, form = DropPrefix y z, written = le})
             <$> both (readNameExpr scope p) (readNameExpr scope x)
       | isWord "show" f, [_] <- args -> malformed (ShowNotAtTop MkShowNotAtTop {at})
+      | isWord "freshLocals" f -> misused at FreshNotAtTop
     _ -> notABinding at
   _ -> notABinding at
   where
     at = getLocA le
     made f = Right NameExpr {at, form = f, written = le}
     one k x = (\y -> NameExpr {at, form = k y, written = le}) <$> readNameExpr scope x
-    spine e args = case unLoc e of
-      HsApp _ f x -> spine f (x : args)
+    operand n f k s
+      | s `elem` sorts = made (f n)
+      | otherwise =
+          Left . pure $
+            wrongOperand InNameExpressionOperand (sortsOr sorts) (k (shownSort s)) n
+    sorts = map Leaf [VarSort, ConSort, StrSort]
+
+-- | A function and its arguments.
+spine :: LHsExpr GhcPs -> (LHsExpr GhcPs, [LHsExpr GhcPs])
+spine = go []
+  where
+    go args e = case unLoc e of
+      HsApp _ f x -> go (x : args) f
       _ -> (e, args)
 
--- | A head variable of the wrong sort in a name expression.
-operandSort :: LocatedN RdrName -> Sort -> Diagnostic
-operandSort n s =
+-- | A loop word where a name is needed.
+loopWordAsName :: SrcSpan -> LoopWord -> Checked a
+loopWordAsName at w =
+  Left (pure (ReservedName MkReservedName {at, use = LoopWordMisused w LoopAsName}))
+
+-- | An operand of the wrong sort: where it is, what is expected there,
+-- and what it is.
+wrongOperand :: Place -> Shown -> TermKind -> LocatedN RdrName -> Diagnostic
+wrongOperand place expected k n =
   SortMismatch
     MkSortMismatch
       { problem =
           Mismatch
             MkMismatch
               { at = getLocA n,
-                place = InNameExpressionOperand,
-                expected = sortsOr (map Leaf [VarSort, ConSort, StrSort]),
-                found =
-                  termFound (VariableTerm (Shown (pprSort s))) (Shown (ppr (unLoc n)))
+                place,
+                expected,
+                found = termFound k (Shown (ppr (unLoc n)))
               }
       }
+
+-- | A sort for a message.
+shownSort :: Sort -> Shown
+shownSort = Shown . pprSort
 
 -- | Placeholders that take the name of something in scope or of an
 -- earlier placeholder.
@@ -550,13 +657,17 @@ inOrder bs = case nonEmpty [cyclic c | CyclicSCC c <- sccs] of
           )
       [] -> pprPanic "Macrame.Internal.Names.inOrder" (text "an empty cycle")
 
--- | The placeholders a name expression uses.
-placeholdersIn :: NameExpr -> [LexicalFastString]
-placeholdersIn e = [spellingOf n | FromPlaceholder n <- formsIn e]
+-- | The placeholders a binding uses.
+placeholdersIn :: BindingValue -> [LexicalFastString]
+placeholdersIn v = case v of
+  Computed c -> [spellingOf n | FromPlaceholder n <- formsIn c.expression]
+  FreshList _ -> []
 
--- | The head variables and placeholders a name expression uses.
-namesUsed :: NameExpr -> [LexicalFastString]
-namesUsed e = concatMap named (formsIn e)
+-- | The variables and placeholders a binding uses.
+namesUsed :: BindingValue -> [LexicalFastString]
+namesUsed v = case v of
+  Computed c -> concatMap named (formsIn c.expression)
+  FreshList n -> [spellingOf n]
   where
     named f = case f of
       FromVariable n -> [spellingOf n]
@@ -583,22 +694,41 @@ data NameFailure = NameFailure
     report :: Expansion -> Diagnostic
   }
 
+-- | The bindings with the placeholders added, and the next number.
+data Built = Built {bindings :: Bindings, next :: FreshCount}
+
 -- | Evaluate the bindings of a clause, with what its head bound, and
 -- add the placeholders' terms. The module is the one being compiled,
--- the span the outermost use. See Note [Name bindings].
-buildNames :: Module -> SrcSpan -> Bindings -> NameBindings -> Either NameFailure Bindings
-buildNames here use b (NameBindings bs) = go Map.empty b bs
+-- the span the outermost use. The count is the number of the first
+-- fresh name. See Note [Name bindings].
+buildNames ::
+  Module -> SrcSpan -> FreshCount -> Bindings -> NameBindings -> Either NameFailure Built
+buildNames here use start b (NameBindings bs) = go start Map.empty b bs
   where
-    go texts acc todo = case todo of
-      [] -> Right acc
-      nb : rest -> do
-        v <- evaluate b texts nb.value
-        checked nb v
-        let s = spellingOf nb.placeholder
-        go (Map.insert s v texts) (Map.insert s (termOf nb v) acc) rest
-    checked nb v = case (nb.kind, nb.use) of
-      (NamePlaceholder c, UsedInBody)
-        | Just p <- nameProblem c v ->
+    go count texts acc todo = case todo of
+      [] -> Right Built {bindings = acc, next = count}
+      nb : rest -> case nb.value of
+        Computed c -> do
+          v <- evaluate b texts c.expression
+          checked nb c v
+          go count (Map.insert s v texts) (Map.insert s (termOf c v) acc) rest
+        FreshList n ->
+          let (names, count') = freshNames count nb.placeholder (length (elementsOf n))
+           in go count' texts (Map.insert s (term (List names)) acc) rest
+        where
+          s = spellingOf nb.placeholder
+    -- A bound list is a List: arguments and copies are normalised before
+    -- they are matched.
+    elementsOf n = case (.node) <$> Map.lookup (spellingOf n) b of
+      Just (List ts) -> ts
+      _ -> pprPanic "Macrame.Internal.Names.buildNames" (text "not a list:" <+> ppr n)
+    freshNames (FreshCount i) n k =
+      ( [builtName (freshName (FreshCount j) (unLoc n)) | j <- take k [i ..]],
+        FreshCount (i + k)
+      )
+    checked nb c v = case (c.kind, c.use) of
+      (NamePlaceholder nc, UsedInBody)
+        | Just p <- nameProblem nc v ->
             Left
               NameFailure
                 { at = nb.at,
@@ -613,29 +743,22 @@ buildNames here use b (NameBindings bs) = go Map.empty b bs
                         }
                 }
       _ -> Right ()
-    termOf nb v = case nb.kind of
-      NamePlaceholder c ->
-        Term
-          { at = use,
-            metadata = [],
-            node =
-              Ident
-                Identifier
-                  { name = Unqual (mkOccNameFS (space c) (fsLit v)),
-                    at = use,
-                    writtenIn = here,
-                    referent = Nothing,
-                    from = FromBuilt,
-                    meaning = NotLookedUp
-                  }
-          }
+    termOf c v = case c.kind of
+      NamePlaceholder nc -> builtName (Unqual (mkOccNameFS (space nc) (fsLit v)))
       StringPlaceholder ->
-        Term
-          { at = use,
-            metadata = [],
-            node = Lit Literal {written = fsLit (show v), value = StringLit (fsLit v)}
+        term (Lit Literal {written = fsLit (show v), value = StringLit (fsLit v)})
+    builtName r =
+      term . Ident $
+        Identifier
+          { name = r,
+            at = use,
+            writtenIn = here,
+            referent = Nothing,
+            from = FromBuilt,
+            meaning = NotLookedUp
           }
-    space c = case c of
+    term n = Term {at = use, metadata = [], node = n}
+    space nc = case nc of
       Lowercase -> varName
       Uppercase -> dataName
 
@@ -797,11 +920,13 @@ isUpperName :: LocatedN RdrName -> Bool
 isUpperName n = isDataOcc (rdrNameOcc (unLoc n))
 
 -- | The sort of a placeholder.
-sortOf :: PlaceholderKind -> Sort
-sortOf k = Leaf $ case k of
-  NamePlaceholder Lowercase -> VarSort
-  NamePlaceholder Uppercase -> ConSort
-  StringPlaceholder -> StrSort
+sortOf :: BindingValue -> Sort
+sortOf v = case v of
+  Computed c -> Leaf $ case c.kind of
+    NamePlaceholder Lowercase -> VarSort
+    NamePlaceholder Uppercase -> ConSort
+    StringPlaceholder -> StrSort
+  FreshList _ -> freshListSort
 
 -- | MalformedNameBinding.
 malformedAt :: BindingProblem -> Diagnostic
@@ -810,6 +935,10 @@ malformedAt p = MalformedNameBinding MkMalformedNameBinding {problem = p}
 -- | MalformedNameBinding, as the only error.
 malformed :: BindingProblem -> Checked a
 malformed = Left . pure . malformedAt
+
+-- | A wrong use of @freshLocals@, as the only error.
+misused :: SrcSpan -> FreshLocalsMisuse -> Checked a
+misused at misuse = malformed (MisusedFreshLocals MkMisusedFreshLocals {at, misuse})
 
 -- | A part that is not of the form of a name binding.
 notABinding :: SrcSpan -> Checked a

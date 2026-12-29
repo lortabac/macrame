@@ -1,0 +1,5 @@
+Unused.hs:8:9: warning: [-Wunused-matches]
+    [Macrame] The placeholder 'xs' is not used in its clause
+
+Unused.hs:11:48: warning: [-Wunused-matches]
+    [Macrame] The placeholder 'xs' is not used in its clause

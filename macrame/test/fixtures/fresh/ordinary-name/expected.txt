@@ -1,0 +1,18 @@
+==================== Macrame: expansion of OrdinaryName ====================
+
+module OrdinaryName where
+import Macrame
+freshLocals :: [Int] -> Int
+freshLocals = length
+inBody :: Macro (Expr -> Expr)
+inBody = Macro
+called :: Int
+called = (freshLocals [1, 2])
+headVariable :: Macro (Var -> Expr)
+headVariable = Macro
+variable :: ([Int] -> Int, String, [Int] -> Int)
+variable = (sum, "asum", sum)
+placeholder :: Macro (Var -> Expr)
+placeholder = Macro
+built :: ([Int] -> Int, String)
+built = (product, "product")

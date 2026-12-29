@@ -10,6 +10,7 @@ module Macrame.Internal.Sort
     arity,
     hasVariables,
     macroHasVariables,
+    freshListSort,
 
     -- * Sort variables
     macroVariables,
@@ -49,8 +50,9 @@ import GHC.Utils.Outputable
   )
 import Macrame.Internal.Scope (Entity (..))
 
--- | The sorts that generated code is made of.
-data Leaf = ExprSort | TySort | VarSort | ConSort | StrSort
+-- | The sorts that generated code is made of, and the sort of a fresh
+-- name. No signature can hold 'LocalSort'.
+data Leaf = ExprSort | TySort | VarSort | ConSort | StrSort | LocalSort
   deriving (Eq, Ord, Show)
 
 -- | A type variable in a signature: the signature is polymorphic in it.
@@ -105,6 +107,18 @@ macroHasVariables m = any hasVariables m.parameters || inResult
     inResult = case m.result of
       Returns r -> hasVariables r
       ReturnsDecls -> False
+
+-- | The sort of a fresh list: @[Local]@.
+freshListSort :: Sort
+freshListSort = List (Leaf LocalSort)
+
+-- | Whether a sort is @Local@, or a list of it. No other sort holds
+-- @Local@: signatures can't name it.
+holdsLocal :: Sort -> Bool
+holdsLocal s = case s of
+  Leaf LocalSort -> True
+  List x -> holdsLocal x
+  _ -> False
 
 -- * Sort variables
 
@@ -174,13 +188,16 @@ instance Monoid Match where
 
 -- | Match a parameter sort (left) with a known sort (right). On the
 -- left, every variable is one to fix. On the right, variables are
--- values like any other sort.
+-- values like any other sort. A variable never stands for @Local@: that
+-- is a clash.
 --
 -- Variables compare by name, so use this only on the sorts of one
 -- signature.
 matchSort :: Sort -> Sort -> Match
 matchSort p k = case (p, k) of
-  (Variable v, _) -> Matched [Fixed v (Returns k)]
+  (Variable v, _)
+    | holdsLocal k -> Clash
+    | otherwise -> Matched [Fixed v (Returns k)]
   (List a, List b) -> matchSort a b
   (Tuple a b cs, Tuple x y zs)
     | length cs == length zs -> mconcat (zipWith matchSort (a : b : cs) (x : y : zs))
@@ -219,6 +236,7 @@ pprSort s = case s of
     VarSort -> "Var"
     ConSort -> "Con"
     StrSort -> "Str"
+    LocalSort -> "Local"
   List x -> brackets (pprSort x)
   Tuple a b cs -> parens (hsep (punctuate comma (map pprSort (a : b : cs))))
   Unit -> text "()"

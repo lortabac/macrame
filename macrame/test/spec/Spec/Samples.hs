@@ -849,6 +849,26 @@ builders =
              LocalBinderTerm
              "o"
        ]
+    -- Fresh lists.
+    ++ [ \h ->
+           MalformedNameBinding
+             MkMalformedNameBinding
+               { problem =
+                   UppercaseFreshList MkUppercaseFreshList {at = h, name = con "Xs"}
+               },
+         \h -> misusedFresh h FreshNotAtTop,
+         \h -> misusedFresh h FreshNotOneOperand,
+         \h -> misusedFresh h FreshOperandNotAVariable,
+         \h ->
+           termMismatch
+             h
+             InNameExpressionOperand
+             (sortsOr [Leaf VarSort, Leaf ConSort, Leaf StrSort])
+             (PlaceholderTerm (shown "[Local]"))
+             "xs",
+         \h ->
+           termMismatch h InFreshLocalsOperand anyList (VariableTerm (shown "Expr")) "e"
+       ]
   where
     throughWrap h =
       InExpansion
@@ -938,6 +958,11 @@ builders =
                     second = h,
                     binders = MkBinders {first = k1, second = k2}
                   }
+          }
+    misusedFresh h m =
+      MalformedNameBinding
+        MkMalformedNameBinding
+          { problem = MisusedFreshLocals MkMisusedFreshLocals {at = h, misuse = m}
           }
     unusedParameter h k =
       UnusedMacroParameter MkUnusedMacroParameter {at = h, name = var "x", kind = k}
