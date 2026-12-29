@@ -1,0 +1,20 @@
+SpreadListNames.hs:20:26: error:
+    [Macrame] The name 'one' from a clause lands inside the scope of a local variable of the same name, bound at SpreadListNames.hs:20:9
+        one  (SpreadListNames.hs:11:16)
+      in the expansion of SpreadListNames.list, used at SpreadListNames.hs:17:15
+      in the expansion of SpreadListNames.total, used at SpreadListNames.hs:20:26
+
+==================== Macrame: expansion of SpreadListNames ====================
+
+module SpreadListNames where
+import Macrame
+one :: Int
+one = 1
+names :: Macro [Var]
+names = Macro
+list :: Macro ([Expr] -> Expr)
+list = Macro
+total :: Macro Expr
+total = Macro
+f :: [Int]
+f = let one = 2 in one : [one]

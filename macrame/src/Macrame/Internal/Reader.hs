@@ -233,12 +233,13 @@ to the right in types. The reader flattens a chain (never through
 parentheses) into its operands and operators, then:
 
 1. Only ':': a list, if the last operand is a list ([], [..], or
-   another such chain): a : b : [] and a : [b] are [a, b]. Else, if
-   the last operand could have a list sort (a head variable, a use, or
-   one of these with metadata), a ConsChain: x : expand h y. A last
-   operand that is itself such a ':' chain in parentheses is
-   flattened: x : (y : gs) is x : y : gs. Else the chain is opaque
-   (x : rest). No sort is looked up.
+   another such chain): a : b : [] and a : [b] are [a, b]. The
+   brackets can hold a spread, as in any list: a : [spread xs] is
+   [a, spread xs]. Else, if the last operand could have a list sort (a
+   head variable, a use, or one of these with metadata), a ConsChain:
+   x : expand h y. A last operand that is itself such a ':' chain in
+   parentheses is flattened: x : (y : gs) is x : y : gs. Else the
+   chain is opaque (x : rest). No sort is looked up.
 2. Only ':@' (unqualified, not promoted): metadata. The first operand
    is the term; each later one must be a tag, a constructor name alone
    or applied to its fields. The pieces go after the metadata the term
@@ -770,7 +771,7 @@ exprLang env =
       readField = exprElement env AnyParens,
       spreadAt = \le -> (\f -> (f.spread.form, getLocA f.node)) <$> exprForm le,
       spanOf = getLocA,
-      listTail = exprTail,
+      listTail = exprTail env,
       sortedTail = exprSortedTail env,
       consChainOf = exprConsChain,
       tagOf = exprTag . stripPar,
@@ -779,14 +780,14 @@ exprLang env =
     }
 
 -- | The elements of a list tail. See Note [Reading terms].
-exprTail :: LHsExpr GhcPs -> Maybe [LHsExpr GhcPs]
-exprTail le = case unLoc (stripPar le) of
+exprTail :: (Applicative m) => Env m -> LHsExpr GhcPs -> Maybe [Reading m Term]
+exprTail env le = case unLoc (stripPar le) of
   HsVar _ (L _ r) | isExact nilDataConName r -> Just []
-  ExplicitList _ xs -> Just xs
+  ExplicitList _ xs -> Just (map (exprElement env NoParens) xs)
   OpApp {}
     | Just c <- exprChain (stripPar le),
       all (isCons . (.operator)) c.rest ->
-        consTail exprTail c
+        consTail (expr env) (exprTail env) c
   _ -> Nothing
 
 -- | Whether an operand could have a list sort: a use, a head
@@ -961,7 +962,7 @@ typeLang env =
       readField = typeElement env AnyParens,
       spreadAt = \lt -> (\f -> (f.spread.form, getLocA f.node)) <$> typeForm lt,
       spanOf = getLocA,
-      listTail = typeTail,
+      listTail = typeTail env,
       sortedTail = typeSortedTail env.variables,
       consChainOf = typeConsChain,
       tagOf = typeTag . stripParTy,
@@ -969,15 +970,15 @@ typeLang env =
       env = env
     }
 
-typeTail :: LHsType GhcPs -> Maybe [LHsType GhcPs]
-typeTail lt = case unLoc (stripParTy lt) of
+typeTail :: (Applicative m) => Env m -> LHsType GhcPs -> Maybe [Reading m Term]
+typeTail env lt = case unLoc (stripParTy lt) of
   HsTyVar _ NotPromoted (L _ r) | isExact listTyConName r -> Just []
-  HsListTy _ x -> Just [x]
-  HsExplicitListTy _ NotPromoted xs -> Just xs
+  HsListTy _ x -> Just [typeElement env NoParens x]
+  HsExplicitListTy _ NotPromoted xs -> Just (map (typeElement env NoParens) xs)
   HsOpTy {}
     | Just c <- typeChain (stripParTy lt),
       all (isCons . (.operator)) c.rest ->
-        consTail typeTail c
+        consTail (ty env) (typeTail env) c
   _ -> Nothing
 
 -- | Like 'exprSortedTail', for types.
@@ -1040,8 +1041,9 @@ data Lang m a = Lang
     -- | The word and the span of a spread form, if it is one.
     spreadAt :: a -> Maybe (SpreadForm, SrcSpan),
     spanOf :: a -> SrcSpan,
-    -- | The elements, if it is a list tail.
-    listTail :: a -> Maybe [a],
+    -- | The elements, read, if it is a list tail. Those in brackets can
+    -- be spreads.
+    listTail :: a -> Maybe [Reading m Term],
     -- | Whether it could have a list sort, as the tail of a ':' chain.
     sortedTail :: a -> Bool,
     -- | Its ':' chain, if it is one.
@@ -1061,10 +1063,15 @@ isMetadata op =
     Unqual o -> occNameString o == ":@"
     _ -> False
 
--- | The elements of a cons chain that ends in a list tail.
-consTail :: (a -> Maybe [a]) -> Chain a -> Maybe [a]
-consTail tailOf c = case reverse (c.first : map (.operand) (toList c.rest)) of
-  lastOne : before -> (reverse before ++) <$> tailOf lastOne
+-- | The elements of a cons chain that ends in a list tail, read. A
+-- spread can stand in the tail's brackets, not before a ':'.
+consTail ::
+  (a -> Reading m Term) ->
+  (a -> Maybe [Reading m Term]) ->
+  Chain a ->
+  Maybe [Reading m Term]
+consTail readOne tailOf c = case reverse (c.first : map (.operand) (toList c.rest)) of
+  lastOne : before -> (map readOne (reverse before) ++) <$> tailOf lastOne
   [] -> Nothing
 
 -- | The elements and the tail of a cons chain whose tail could have a
@@ -1081,8 +1088,8 @@ sortedCons lang c = case reverse (c.first : map (.operand) (toList c.rest)) of
 -- | Read a chain. See Note [Reading terms].
 chain :: (Applicative m) => Lang m a -> Chain a -> Reading m Term
 chain lang c
-  | all isCons ops = case consTail lang.listTail c of
-      Just xs -> list <$> traverse lang.readTerm xs
+  | all isCons ops = case consTail lang.readTerm lang.listTail c of
+      Just xs -> list <$> sequenceA xs
       Nothing -> case sortedCons lang c of
         Just (x : xs, t) ->
           (\ys u -> Term {at = c.at, metadata = [], node = ConsChain ys u})

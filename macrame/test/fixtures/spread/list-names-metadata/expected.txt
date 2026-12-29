@@ -1,0 +1,18 @@
+==================== Macrame: expansion of ListNamesMetadata ====================
+
+module ListNamesMetadata where
+import Macrame
+data Tag = Note
+one, two :: Int
+one = 1
+two = 2
+negated :: Macro ([Expr] -> Expr)
+negated = Macro
+plain :: Macro ([Var] -> Expr)
+plain = Macro
+onList :: Macro ([Var] -> Expr)
+onList = Macro
+a :: [Int]
+a = [negate one, two]
+b :: [Int]
+b = [one, two]

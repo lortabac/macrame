@@ -1,0 +1,30 @@
+ListTailRefused.hs:16:45: error:
+    [Macrame] 'spread' cannot be put in parentheses here
+
+ListTailRefused.hs:19:50: error:
+    [Macrame] Wrong sort in the list of a spread
+        expected: [Expr], [Var], [Con] or [Str]
+        found:    'tys', a variable of sort [Ty]
+
+ListTailRefused.hs:22:39: error:
+    [Macrame] 'spread' can only be an argument, or an element of a list, a tuple, a deriving clause, a context or a record declaration
+
+ListTailRefused.hs:25:38: error:
+    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, written 'Spread xs'
+
+ListTailRefused.hs:28:46: error:
+    [Macrame] 'spread' cannot be a component of an unboxed or promoted tuple or of a tuple section, an element of an enumeration, the element of a comprehension, an argument after '@', or the operand of another spread
+
+ListTailRefused.hs:31:62: error:
+    [Macrame] 'spread' cannot be put in parentheses here
+
+ListTailRefused.hs:35:42: error:
+    [Macrame] 'spread' cannot be put in parentheses here
+
+ListTailRefused.hs:38:66: error:
+    [Macrame] Wrong sort in the list of a spread
+        expected: [Ty], [Var] or [Con]
+        found:    'es', a variable of sort [Expr]
+
+ListTailRefused.hs:41:56: error:
+    [Macrame] 'spread' can only be an argument, or an element of a list, a tuple, a deriving clause, a context or a record declaration

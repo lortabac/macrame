@@ -1,0 +1,51 @@
+==================== Macrame: expansion of ListNamesVariables ====================
+
+module ListNamesVariables where
+import Macrame
+data Color = Red
+one, two :: Int
+one = 1
+two = 2
+double :: Macro (Expr -> Expr)
+double = Macro
+maybeOf :: Macro (Ty -> Ty)
+maybeOf = Macro
+names :: Macro [Var]
+names = Macro
+mapList :: Macro ([a] -> Macro (a -> Expr) -> Expr)
+mapList = Macro
+foldTy :: Macro ([a] -> Macro (a -> Ty) -> Ty)
+foldTy = Macro
+mapAll :: Macro (Macro (a -> Expr) -> [a] -> Expr)
+mapAll = Macro
+variable :: Macro ([Expr] -> [Var] -> Expr)
+variable = Macro
+single :: Macro (Expr -> Var -> Expr)
+single = Macro
+chain :: Macro ([Expr] -> Var -> [Var] -> Expr)
+chain = Macro
+chainOfExprs :: Macro (Var -> [Expr] -> Expr)
+chainOfExprs = Macro
+used :: Macro ([Expr] -> Expr)
+used = Macro
+written :: Macro ([Expr] -> [Var] -> Expr)
+written = Macro
+loop :: Macro ([Expr] -> [Var] -> Expr)
+loop = Macro
+types :: Macro ([Ty] -> [Con] -> Ty)
+types = Macro
+macroFirst :: Macro ([Var] -> [Expr] -> Expr)
+macroFirst = Macro
+a1, a2, a3, a4, a5, a6, a7, a8 :: [Int]
+a1 = [(3 + 4) * 2, one * 2, two * 2]
+a2 = [5 * 2, one * 2]
+a3 = [(3 + 4) * 2, one * 2, two * 2]
+a4 = [one * 2, (3 + 4) * 2]
+a5 = [(3 + 4) * 2, one * 2, two * 2]
+a6 = [(3 + 4) * 2, 1 * 2, one * 2, two * 2]
+a7 = [(3 + 4) * 2, one * 2, two * 2]
+a8 = [one * 2, two * 2, (3 + 4) * 2]
+t ::
+  ((Maybe [Bool])
+   -> ((Maybe Char) -> ((Maybe Color) -> ((Maybe Int) -> Int))))
+t _ _ _ _ = 1

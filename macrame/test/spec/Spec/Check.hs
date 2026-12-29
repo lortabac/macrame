@@ -156,6 +156,9 @@ macros =
     ("both", macroOf [sortA, sortB] (Tuple sortA sortB [])),
     ("pick", macroOf [sortA, sortA] sortA),
     ("listy", macroOf [listOf sortA] expr),
+    ("listIn", macroOf [Tuple (listOf sortA) expr []] expr),
+    ("lists", macroOf [listOf (listOf sortA)] expr),
+    ("pairs", macroOf [listOf (Tuple sortA expr [])] expr),
     ("fstP", macroOf [Tuple sortA expr []] sortA),
     ("swapAB", macroOf [sortA, sortB] (Tuple sortB sortA [])),
     ("toTy", macroOf [expr] tyS),
@@ -221,7 +224,7 @@ checkedText tc vs s res = do
 spreadTests :: Toolchain -> [Test]
 spreadTests tc =
   [ gives tc exprs (ex "[1, spread xs]") (At (listOf expr)) (ok "[1, spread <xs>]"),
-    gives tc types (ex "[1, spread xs]") (At (listOf expr)) (inSpread "[Expr]" tysFound),
+    gives tc types (ex "[1, spread xs]") (At (listOf expr)) (inSpread exprLists tysFound),
     gives tc exprs (ex "f 1 (spread xs)") (At expr) (ok "f 1 (spread <xs>)"),
     gives tc exprs (ex "(1, spread xs)") (At expr) (ok "(1, spread <xs>)"),
     gives tc exprs (ex "[spread [1, 2]]") (At expr) (ok "[spread [1, 2]]"),
@@ -324,13 +327,142 @@ spreadTests tc =
       (ex "\\o -> f (spread o)")
       (Body (Returns expr))
       (inSpread exprLists "'o', a local binder of the body"),
-    -- In a list of terms: exactly the sort of the list.
+    -- In a list of terms: as in code at [Expr] and [Ty], else exactly the
+    -- sort of the list.
+    gives tc vars (ex "[1, spread xs]") (At (listOf expr)) (ok "[1, spread <xs>]"),
+    gives tc cons (ex "[1, spread xs]") (At (listOf expr)) (ok "[1, spread <xs>]"),
+    gives tc strs (ex "[1, spread xs]") (At (listOf expr)) (ok "[1, spread <xs>]"),
+    gives tc vars (ex "[spread xs]") (At (listOf tyS)) (ok "[spread <xs>]"),
+    gives tc cons (ex "[spread xs]") (At (listOf tyS)) (ok "[spread <xs>]"),
+    gives tc strs (ex "[spread xs]") (At (listOf tyS)) (inSpread typeLists strsFound),
+    gives tc exprs (ex "[spread xs]") (At (listOf tyS)) (inSpread typeLists exprsFound),
+    gives tc vars (ty "[Int, spread xs]") (At (listOf tyS)) (ok "[Int, spread <xs>]"),
+    gives tc cons (ty "[Int, spread xs]") (At (listOf tyS)) (ok "[Int, spread <xs>]"),
+    gives
+      tc
+      strs
+      (ty "[Int, spread xs]")
+      (At (listOf tyS))
+      (inSpread typeLists strsFound),
+    gives
+      tc
+      exprs
+      (ty "[Int, spread xs]")
+      (At (listOf tyS))
+      (inSpread typeLists exprsFound),
+    gives tc strs (ex "[spread xs]") (At (listOf varS)) (inSpread "[Var]" strsFound),
+    gives tc vars (ex "[spread xs]") (At (listOf conS)) (inSpread "[Con]" varsFound),
+    gives
+      tc
+      (("v", varS) : vars)
+      (ex "[spread (v : xs)]")
+      (At (listOf expr))
+      (ok "[spread (<v> : <xs>)]"),
     gives
       tc
       vars
-      (ex "[1, spread xs]")
+      (ex "[spread (1 : xs)]")
       (At (listOf expr))
-      (inSpread "[Expr]" "'xs', a variable of sort [Var]"),
+      (inSpread "Var" "'1', an expression"),
+    gives tc types (ex "[spread (1 : xs)]") (At (listOf expr)) (wrongTail "xs"),
+    gives
+      tc
+      vars
+      (ex "[spread (expand same xs)]")
+      (At (listOf expr))
+      (ok "[spread (expand same <xs>)]"),
+    gives
+      tc
+      types
+      (ex "[spread (expand same xs)]")
+      (At (listOf expr))
+      (inResult "same" exprLists "'expand same xs', a use of sort [Ty]"),
+    gives
+      tc
+      []
+      (ex "[spread (expand skipped)]")
+      (At (listOf expr))
+      (ok "[spread (expand skipped)]"),
+    gives
+      tc
+      vars
+      (ex "[spread (xs :@ Opt)]")
+      (At (listOf expr))
+      (ok "[spread (<xs> :@ Opt)]"),
+    gives
+      tc
+      vars
+      (ex "f (spread [1, spread xs])")
+      (At expr)
+      (ok "f (spread [1, spread <xs>])"),
+    -- The tail of a chain that is not under a spread is exact.
+    gives
+      tc
+      (("v", varS) : vars)
+      (ex "v : xs")
+      (At (listOf expr))
+      (inArg "[Expr]" varsFound),
+    -- The brackets that end a chain are a list like any other.
+    gives
+      tc
+      (("v", varS) : vars)
+      (ex "v : [spread xs]")
+      (At (listOf expr))
+      (ok "[<v>, spread <xs>]"),
+    gives
+      tc
+      (("v", varS) : vars)
+      (ex "v : 1 : [spread xs, 2]")
+      (At (listOf expr))
+      (ok "[<v>, 1, spread <xs>, 2]"),
+    gives
+      tc
+      (("v", varS) : vars)
+      (ex "v : (1 : [spread xs])")
+      (At (listOf expr))
+      (ok "[<v>, 1, spread <xs>]"),
+    gives
+      tc
+      types
+      (ex "1 : [spread xs]")
+      (At (listOf expr))
+      (inSpread exprLists tysFound),
+    gives
+      tc
+      (("v", varS) : vars)
+      (ty "v : [spread xs]")
+      (At (listOf tyS))
+      (ok "[<v>, spread <xs>]"),
+    gives
+      tc
+      (("v", varS) : vars)
+      (ty "v : Int : [spread xs, Bool]")
+      (At (listOf tyS))
+      (ok "[<v>, Int, spread <xs>, Bool]"),
+    gives
+      tc
+      (("v", varS) : vars)
+      (ty "v : (Int : [spread xs])")
+      (At (listOf tyS))
+      (ok "[<v>, Int, spread <xs>]"),
+    gives
+      tc
+      vars
+      (ty "Int : []")
+      (At (listOf tyS))
+      (ok "[Int]"),
+    gives
+      tc
+      strs
+      (ty "Int : [spread xs]")
+      (At (listOf tyS))
+      (inSpread typeLists strsFound),
+    gives
+      tc
+      vars
+      (ex "[spread xs]")
+      (Body (Returns (listOf expr)))
+      (ok "[spread <xs>]"),
     -- A part of a structure, before its size or number of fields.
     gives tc exprs (ex "(1, spread xs)") (At pairS) inStructure,
     gives tc exprs (ex "(spread xs, 1, 2)") (At pairS) inStructure,
@@ -352,11 +484,9 @@ spreadTests tc =
     vars = [("xs", listOf varS)]
     cons = [("xs", listOf conS)]
     strs = [("xs", listOf strS)]
-    exprLists = "[Expr], [Var], [Con] or [Str]"
-    typeLists = "[Ty], [Var] or [Con]"
     opaque = ok "{e: \\ y -> f y Hole%0 | Hole%0 = <xs>}"
+    varsFound = "'xs', a variable of sort [Var]"
     strsFound = "'xs', a variable of sort [Str]"
-    inSpread = mismatchIn "in the list of a spread"
     tysFound = "'xs', a variable of sort [Ty]"
     exprsFound = "'xs', a variable of sort [Expr]"
     inStructure =
@@ -428,6 +558,12 @@ loopTests tc =
       (ex "each [x | x <- [1, 2]]")
       (At exprList)
       (ok "each [<x> | x <- [1, 2]]"),
+    gives
+      tc
+      [("vs", listOf varS)]
+      (ex "each [y | y <- [spread vs]]")
+      (At exprList)
+      (ok "each [<y> | y <- [spread <vs>]]"),
     gives tc cons (ex "each [C | C <- cs]") (At conList) (ok "each [<C> | C <- <cs>]"),
     gives
       tc
@@ -732,6 +868,20 @@ forName x = mismatchIn ("for '" ++ x ++ "'")
 
 inResult :: String -> String -> String -> String
 inResult x = mismatchIn ("in the result of '" ++ x ++ "'")
+
+-- | A mismatch in the list of a spread.
+inSpread :: String -> String -> String
+inSpread = mismatchIn "in the list of a spread"
+
+-- | The lists a spread takes, where the elements are code.
+exprLists, typeLists :: String
+exprLists = "[Expr], [Var], [Con] or [Str]"
+typeLists = "[Ty], [Var] or [Con]"
+
+-- | A spread chain that ends in this @[Ty]@ variable, where the elements
+-- are expressions. The same text at @[Expr]@ and at @[a]@.
+wrongTail :: String -> String
+wrongTail x = inSpread exprLists ("'" ++ x ++ "', a variable of sort [Ty]")
 
 exprHole, typeHole :: String
 exprHole = "Expr, Var, Con or Str"
@@ -1421,15 +1571,286 @@ polymorphicUseTests tc =
       []
       (ty "expand applyPoly Int g")
       (Outermost UseInType)
-      (ok "expand applyPoly Int g")
+      (ok "expand applyPoly Int g"),
+    -- The list of a spread at [a]: the first term wins, then the rule for
+    -- spreads at the list's sort.
+    gives
+      tc
+      lists
+      (ex "expand listy [spread es, spread vars]")
+      inExpr
+      (ok "expand listy [spread <es>, spread <vars>]"),
+    gives
+      tc
+      lists
+      (ex "expand listy [spread vars, spread es]")
+      inExpr
+      (inSpread "[Var]" "'es', a variable of sort [Expr]"),
+    gives tc lists (ex "expand listy [e, v]") inExpr (ok "expand listy [<e>, <v>]"),
+    gives
+      tc
+      lists
+      (ex "expand listy [v, e]")
+      inExpr
+      (inArgOf "listy" "Var" "'e', a variable of sort Expr"),
+    gives
+      tc
+      lists
+      (ex "expand listy [spread es, spread tys]")
+      inExpr
+      (inSpread exprLists "'tys', a variable of sort [Ty]"),
+    gives
+      tc
+      lists
+      (ex "expand listy [spread tys, spread cons]")
+      inExpr
+      (ok "expand listy [spread <tys>, spread <cons>]"),
+    gives
+      tc
+      lists
+      (ex "expand listy [spread tys, spread strs]")
+      inExpr
+      (inSpread typeLists "'strs', a variable of sort [Str]"),
+    gives
+      tc
+      lists
+      (ex "expand listy [spread strs, spread vars]")
+      inExpr
+      (inSpread "[Str]" "'vars', a variable of sort [Var]"),
+    gives
+      tc
+      lists
+      (ex "expand listy [1, spread vars]")
+      inExpr
+      (inArgOf "listy" "Var" "'1', an expression"),
+    gives
+      tc
+      lists
+      (ex "expand listy [expand answer, spread vars]")
+      inExpr
+      (ok "expand listy [expand answer, spread <vars>]"),
+    -- A chain, by its tail. The heads are checked only if the tail fits.
+    gives
+      tc
+      lists
+      (ex "expand listy [spread es, spread (v : vars)]")
+      inExpr
+      (ok "expand listy [spread <es>, spread (<v> : <vars>)]"),
+    gives
+      tc
+      lists
+      (ex "expand listy [spread es, spread (1 : vars)]")
+      inExpr
+      (inSpread "Var" "'1', an expression"),
+    gives
+      tc
+      lists
+      (ex "expand listy [spread (v : es)]")
+      inExpr
+      (ok "expand listy [spread (<v> : <es>)]"),
+    gives
+      tc
+      lists
+      (ex "expand listy [spread es, spread (1 : tys)]")
+      inExpr
+      (wrongTail "tys"),
+    -- A name in a head is looked up once.
+    gives
+      tc
+      lists
+      (ex "expand listy [spread es, spread (expand f 1 2 : vars)]")
+      inExpr
+      ("'f' takes 1 argument, but is given 2"),
+    gives
+      tc
+      lists
+      (ex "expand listy [spread es, spread (expand f 1 2 : tys)]")
+      inExpr
+      (wrongTail "tys"),
+    -- A tail that is not a list: only the tail is reported.
+    gives
+      tc
+      lists
+      (ex "[spread (cons : e)]")
+      (At (listOf expr))
+      (inSpread exprLists "'e', a variable of sort Expr"),
+    gives
+      tc
+      lists
+      (ex "expand listy [spread es, spread (cons : e)]")
+      inExpr
+      (inSpread exprLists "'e', a variable of sort Expr"),
+    gives
+      tc
+      lists
+      (ex "expand listy [spread (v : e)]")
+      inExpr
+      (inSpread "[a]" "'e', a variable of sort Expr"),
+    gives
+      tc
+      lists
+      (ex "expand listy [spread es, spread (v : expand answer)]")
+      inExpr
+      (inResult "answer" exprLists "'expand answer', a use of sort Expr"),
+    gives
+      tc
+      lists
+      (ex "expand listy [spread es, spread (cons : expand answer)]")
+      inExpr
+      (inResult "answer" exprLists "'expand answer', a use of sort Expr"),
+    -- A head that returns Decls, under a tail that fixes the variable.
+    gives
+      tc
+      lists
+      (ex "expand listy [spread (expand counter foo : vars)]")
+      inExpr
+      (inResult "counter" "Var" "'expand counter foo', a use of sort Decls"),
+    -- Metadata on the list.
+    gives
+      tc
+      lists
+      (ex "expand listy [spread es, spread (vars :@ Opt)]")
+      inExpr
+      (ok "expand listy [spread <es>, spread (<vars> :@ Opt)]"),
+    gives
+      tc
+      lists
+      (ex "expand listy [spread es, spread (v : (vars :@ Opt))]")
+      inExpr
+      (ok "expand listy [spread <es>, spread (<v> : (<vars> :@ Opt))]"),
+    -- Taken as it is.
+    gives
+      tc
+      lists
+      (ex "expand listy [spread (expand skipped)]")
+      inExpr
+      (ok "expand listy [spread (expand skipped)]"),
+    gives
+      tc
+      lists
+      (ex "expand listy [spread es, spread (v : expand skipped)]")
+      inExpr
+      (ok "expand listy [spread <es>, spread (<v> : (expand skipped))]"),
+    -- One error inside the list, once.
+    gives
+      tc
+      lists
+      (ex "expand listy [spread (expand f 1 2)]")
+      inExpr
+      ("'f' takes 1 argument, but is given 2"),
+    -- A list written out and a loop.
+    gives
+      tc
+      lists
+      (ex "expand listy [spread es, spread [1, spread vars]]")
+      inExpr
+      (ok "expand listy [spread <es>, spread [1, spread <vars>]]"),
+    gives
+      tc
+      lists
+      (ex "expand listy [spread es, spread (each [w | w <- vars])]")
+      inExpr
+      (ok "expand listy [spread <es>, spread each [<w> | w <- <vars>]]"),
+    -- A use, by its result.
+    gives
+      tc
+      lists
+      (ex "expand listy [spread es, spread (expand same vars)]")
+      inExpr
+      (ok "expand listy [spread <es>, spread (expand same <vars>)]"),
+    gives
+      tc
+      lists
+      (ex "expand listy [spread es, spread (expand same tys)]")
+      inExpr
+      (inResult "same" exprLists "'expand same tys', a use of sort [Ty]"),
+    -- Not a list.
+    gives
+      tc
+      lists
+      (ex "expand listy [spread e]")
+      inExpr
+      (inSpread "[a]" "'e', a variable of sort Expr"),
+    gives
+      tc
+      lists
+      (ex "expand listy [spread es, spread 1]")
+      inExpr
+      (inSpread exprLists "'1', an expression"),
+    -- [a] inside a parameter. A list of anything else is exact.
+    gives
+      tc
+      lists
+      (ex "expand listIn ([spread es, spread vars], 1)")
+      inExpr
+      (ok "expand listIn ([spread <es>, spread <vars>], 1)"),
+    gives
+      tc
+      lists
+      (ex "expand listIn ([spread es, spread tys], 1)")
+      inExpr
+      (inSpread exprLists "'tys', a variable of sort [Ty]"),
+    gives
+      tc
+      [("ess", listOf (listOf expr)), ("vss", listOf (listOf varS))]
+      (ex "expand lists [spread ess, spread vss]")
+      inExpr
+      (inSpread "[[Expr]]" "'vss', a variable of sort [[Var]]"),
+    gives
+      tc
+      [("eps", listOf pairS), ("vps", listOf (Tuple varS expr []))]
+      (ex "expand pairs [spread eps, spread vps]")
+      inExpr
+      (inSpread "[(Expr, Expr)]" "'vps', a variable of sort [(Var, Expr)]"),
+    -- A bare variable fixed to a list sort.
+    gives
+      tc
+      lists
+      (ex "f (spread (expand pick es [spread vars]))")
+      (At expr)
+      (ok "f (spread (expand pick <es> [spread <vars>]))")
   ]
   where
     inExpr = Outermost UseInExpression
+    lists =
+      [ ("e", expr),
+        ("v", varS),
+        ("es", listOf expr),
+        ("vars", listOf varS),
+        ("cons", listOf conS),
+        ("strs", listOf strS),
+        ("tys", listOf tyS)
+      ]
 
 -- | Bodies, where the clause's own sort variables are rigid.
 rigidTests :: Toolchain -> [Test]
 rigidTests tc =
-  [ gives
+  [ -- The list of a spread at the clause's own sort variable is exact.
+    gives
+      tc
+      [("xs", listOf sortB)]
+      (ex "[spread xs]")
+      (Body (Returns (listOf sortB)))
+      (ok "[spread <xs>]"),
+    gives
+      tc
+      [("xs", listOf sortB), ("vars", listOf varS)]
+      (ex "[spread xs, spread vars]")
+      (Body (Returns (listOf sortB)))
+      (inSpread "[b]" "'vars', a variable of sort [Var]"),
+    gives
+      tc
+      [("xs", listOf sortB)]
+      (ex "expand listy [spread xs]")
+      (Body (Returns expr))
+      (ok "expand listy [spread <xs>]"),
+    gives
+      tc
+      [("xs", listOf sortB), ("vars", listOf varS)]
+      (ex "expand listy [spread xs, spread vars]")
+      (Body (Returns expr))
+      (inSpread "[b]" "'vars', a variable of sort [Var]"),
+    gives
       tc
       [("x", sortA)]
       (ex "x + 1")

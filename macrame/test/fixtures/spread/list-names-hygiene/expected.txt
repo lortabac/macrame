@@ -1,0 +1,10 @@
+==================== Macrame: expansion of ListNamesHygiene ====================
+
+module ListNamesHygiene where
+import Macrame
+allOf :: Macro ([Expr] -> Expr)
+allOf = Macro
+m :: Macro ([Var] -> Expr)
+m = Macro
+f :: Bool -> Bool -> Bool
+f x = (\ _x%1 -> (_x%1 && (x && True)))

@@ -1,0 +1,37 @@
+==================== Macrame: expansion of ListTail ====================
+
+module ListTail where
+import Macrame
+one, two :: Int
+one = 1
+two = 2
+list :: Macro ([Expr] -> Expr)
+list = Macro
+function :: Macro ([Ty] -> Ty)
+function = Macro
+vars :: Macro (Expr -> [Var] -> Expr)
+vars = Macro
+several :: Macro (Expr -> [Var] -> Expr)
+several = Macro
+nested :: Macro (Expr -> [Var] -> Expr)
+nested = Macro
+tyVars :: Macro (Var -> [Var] -> Ty)
+tyVars = Macro
+tyCons :: Macro (Con -> [Con] -> Ty)
+tyCons = Macro
+tySeveral :: Macro (Var -> [Var] -> Ty)
+tySeveral = Macro
+tyNested :: Macro (Var -> [Var] -> Ty)
+tyNested = Macro
+a1, a2, a3 :: [Int]
+a1 = [0, one, two]
+a2 = [0, 5, one, two, 6]
+a3 = [0, 5, one, two]
+t1 :: a -> b -> (Maybe (a -> (b -> Int)))
+t1 _ _ = Nothing
+t2 :: (Maybe (Bool -> (Char -> Int)))
+t2 = Nothing
+t3 :: a -> b -> (Maybe (a -> (Char -> (b -> (Bool -> Int)))))
+t3 _ _ = Nothing
+t4 :: a -> b -> (Maybe (a -> (Char -> (b -> Int))))
+t4 _ _ = Nothing

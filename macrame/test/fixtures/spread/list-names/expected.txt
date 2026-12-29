@@ -1,0 +1,65 @@
+==================== Macrame: expansion of ListNames ====================
+
+module ListNames where
+import Macrame
+data Color
+  = Red | Green
+  deriving (Show)
+one, two :: Int
+one = 1
+two = 2
+f :: Int -> Int -> Int -> Int
+f x y z = x + y + z
+shown :: Macro ([Expr] -> Expr)
+shown = Macro
+function :: Macro ([Ty] -> Ty)
+function = Macro
+vars :: Macro ([Var] -> Expr)
+vars = Macro
+cons :: Macro ([Con] -> Expr)
+cons = Macro
+strs :: Macro ([Str] -> Expr)
+strs = Macro
+mixed :: Macro (Expr -> [Var] -> [Str] -> Expr)
+mixed = Macro
+consed :: Macro (Expr -> [Var] -> Expr)
+consed = Macro
+tyVars :: Macro ([Var] -> Ty)
+tyVars = Macro
+tyCons :: Macro ([Con] -> Ty)
+tyCons = Macro
+tyVarsInType :: Macro ([Var] -> Ty)
+tyVarsInType = Macro
+tyConsInType :: Macro ([Con] -> Ty)
+tyConsInType = Macro
+listSort :: Macro ([Var] -> [Expr])
+listSort = Macro
+viaBody :: Macro ([Var] -> Expr)
+viaBody = Macro
+generator :: Macro ([Var] -> Expr)
+generator = Macro
+written :: Macro (Expr -> [Var] -> Expr)
+written = Macro
+a1, a2, a3, a4, a5, a6 :: String
+a1 = (show one ++ (show two ++ ""))
+a2 = (show Red ++ (show Green ++ ""))
+a3 = (show "a" ++ (show "b" ++ ""))
+a4
+  = (show (1 < one)
+       ++ (show one ++ (show two ++ (show 'c' ++ (show "a" ++ "")))))
+a5 = ""
+a6 = (show 'c' ++ (show one ++ (show two ++ "")))
+t1 :: a -> b -> (a -> (b -> Int))
+t1 _ _ _ _ = 1
+t2 :: (Bool -> (Color -> Int))
+t2 _ _ = 2
+t3 :: a -> (Maybe (Bool -> (a -> Int)))
+t3 _ = Nothing
+t4 :: (Maybe (Color -> Int))
+t4 = Nothing
+b1 :: String
+b1 = (show one ++ (show two ++ ""))
+b2 :: [Int]
+b2 = [one + 1, two + 1]
+b3 :: Int
+b3 = (f 3 one two)

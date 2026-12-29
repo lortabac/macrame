@@ -1,0 +1,74 @@
+ListSortMismatch.hs:28:46: error:
+    [Macrame] Wrong sort in the list of a spread
+        expected: [Ty], [Var] or [Con]
+        found:    'strs', a variable of sort [Str]
+
+ListSortMismatch.hs:31:61: error:
+    [Macrame] Wrong sort in the list of a spread
+        expected: [Ty], [Var] or [Con]
+        found:    'es', a variable of sort [Expr]
+
+ListSortMismatch.hs:34:48: error:
+    [Macrame] Wrong sort in the list of a spread
+        expected: [Expr], [Var], [Con] or [Str]
+        found:    'tys', a variable of sort [Ty]
+
+ListSortMismatch.hs:37:48: error:
+    [Macrame] Wrong sort in the list of a spread
+        expected: [Con]
+        found:    'vars', a variable of sort [Var]
+
+ListSortMismatch.hs:41:47: error:
+    [Macrame] Wrong sort in the first argument of 'takeExprs'
+        expected: [Expr]
+        found:    'vars', a variable of sort [Var]
+
+ListSortMismatch.hs:45:52: error:
+    [Macrame] Wrong sort in the list of a spread
+        expected: Var
+        found:    '1', an expression
+
+ListSortMismatch.hs:48:55: error:
+    [Macrame] Wrong sort in the list of a spread
+        expected: Var
+        found:    'e', a variable of sort Expr
+
+ListSortMismatch.hs:51:48: error:
+    [Macrame] Wrong sort in the result of 'answer'
+        expected: Var
+        found:    'expand answer', a use of sort Expr
+
+ListSortMismatch.hs:54:53: error:
+    [Macrame] Wrong sort in the list of a spread
+        expected: [Expr], [Var], [Con] or [Str]
+        found:    'tys', a variable of sort [Ty]
+
+ListSortMismatch.hs:58:45: error:
+    [Macrame] Wrong sort in the list of a spread
+        expected: [Expr], [Var], [Con] or [Str]
+        found:    'tys', a variable of sort [Ty]
+
+ListSortMismatch.hs:61:45: error:
+    [Macrame] Wrong sort in the result of 'manyTys'
+        expected: [Expr], [Var], [Con] or [Str]
+        found:    'expand manyTys', a use of sort [Ty]
+
+ListSortMismatch.hs:64:41: error:
+    [Macrame] Wrong sort in the result of 'manyExprs'
+        expected: [Ty], [Var] or [Con]
+        found:    'expand manyExprs', a use of sort [Expr]
+
+ListSortMismatch.hs:67:52: error:
+    [Macrame] Wrong sort in the list of a spread
+        expected: [Expr], [Var], [Con] or [Str]
+        found:    'o', a local binder of the body
+
+ListSortMismatch.hs:70:42: error:
+    [Macrame] Wrong sort in the list of a spread
+        expected: [Expr], [Var], [Con] or [Str]
+        found:    '1', an expression
+
+ListSortMismatch.hs:73:47: error:
+    [Macrame] Wrong sort in the list of a spread
+        expected: [Expr], [Var], [Con] or [Str]
+        found:    'tys', a variable of sort [Ty]

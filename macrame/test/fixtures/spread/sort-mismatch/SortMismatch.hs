@@ -8,8 +8,8 @@ import Macrame
 exprs :: Macro (Expr -> Expr)
 macro exprs x = [spread x]
 
-listSort :: Macro ([Var] -> [Expr])
-macro listSort vs = [spread vs]
+names :: Macro ([Str] -> [Var])
+macro names strs = [spread strs]
 
 types :: Macro ([Expr] -> Ty)
 macro types es = [t| Either (spread es) |]

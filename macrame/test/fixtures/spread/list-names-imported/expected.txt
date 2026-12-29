@@ -1,0 +1,45 @@
+==================== Macrame: expansion of Lib ====================
+
+module Lib where
+import Macrame
+data P = P
+one, two :: Int
+one = 1
+two = 2
+names :: Macro [Var]
+names = Macro
+cons :: Macro [Con]
+cons = Macro
+list :: Macro ([Expr] -> Expr)
+list = Macro
+function :: Macro ([Ty] -> Ty)
+function = Macro
+exprs :: Macro [Expr]
+exprs = Macro
+viaArgument :: Macro Expr
+viaArgument = Macro
+viaGenerator :: Macro Expr
+viaGenerator = Macro
+viaBody :: Macro Expr
+viaBody = Macro
+value :: Macro Expr
+value = Macro
+ty :: Macro Ty
+ty = Macro
+==================== Macrame: expansion of App ====================
+
+module App where
+import Lib ( ty, value, viaArgument, viaBody, viaGenerator )
+import Lib qualified
+data P = P
+one, two :: String
+one = "1"
+two = "2"
+a, b, c :: [Int]
+a = [one, two]
+b = [one, two]
+c = [one, two]
+d :: [Lib.P]
+d = [P]
+e :: (P -> Int)
+e Lib.P = 1
