@@ -1,0 +1,13 @@
+VariablesInDeriving.hs:14:1: error: [GHC-11913]
+    • Illegal deriving item ‘c’
+    • In the data declaration for ‘A’
+
+==================== Macrame: expansion of VariablesInDeriving ====================
+
+module VariablesInDeriving where
+import Macrame
+withShow :: Macro (Con -> [Var] -> Decls)
+withShow = Macro
+data A
+  = A Int
+  deriving (Show, c)

@@ -1893,14 +1893,16 @@ rows:
   generator accepts: a variable, a fresh list, a list written out, a
   `:` chain, an `expand`, or an `each [ … ]`. Here the position gives the sort that
   a list written out or a comprehension is read against: `[Expr]` or
-  `[Ty]` where the elements are code. A comprehension can
-  be the operand only where the `spread` stands in an expression: the
-  first three rows of the table and, where the list is written in an
-  expression, the last. The other rows are type syntax, where it does
-  not parse; there a computed list comes from an `expand`. An `expand`
-  is expanded first. A term of another sort is `SortMismatch`. Metadata
-  on the list is ignored. Metadata on an element, or inside it, is
-  treated as everywhere else (section 6).
+  `[Ty]` where the elements are code. A `:` chain is read by its
+  tail, as in a generator: with `vars` of sort `[Var]`,
+  `spread (a : vars)` spreads a `[Var]`, and `a` must be a `Var`. A
+  comprehension can be the operand only where the `spread` stands in
+  an expression: the first three rows of the table and, where the list
+  is written in an expression, the last. The other rows are type
+  syntax, where it does not parse; there a computed list comes from an
+  `expand`. An `expand` is expanded first. A term of another sort is
+  `SortMismatch`. Metadata on the list is ignored. Metadata on an
+  element, or inside it, is treated as everywhere else (section 6).
 - This is the only way a list reaches code. A variable of a list sort
   is not an expression: the list expression of its elements is
   written `[spread xs]`.
@@ -1953,8 +1955,11 @@ rows:
 **Where the elements are code.** A `spread` whose elements are
 expressions or types accepts a list of any sort that a hole there
 accepts (section 6). This is the rule for every such sort, not an
-exception for fresh lists. It is not implemented yet (section 15.2):
-the plugin still takes only `[Expr]` and `[Ty]` there.
+exception for fresh lists. In code it is implemented for `[Var]` and
+`[Con]`, and for `[Str]` in an expression **(verified: fixtures)**. It
+is not implemented yet (section 15.2) for fresh lists, nor in a list
+of terms, the last row of the table, where the plugin still takes
+exactly `[S]`.
 
 ```haskell
 f (C (Spread xs)) = C (spread xs)                  -- rebuilds the value
@@ -4305,7 +4310,8 @@ chain **(verified)**.
   the type is local, so there is no new dependency.
 
 **Fresh names and `Spread` in a pattern** (section 7). Not implemented
-yet. These notes come from reading the code, not from trying.
+yet, except where a note says so. The other notes come from reading
+the code, not from trying.
 
 - The reader already knows `Spread p` in a pattern, and refuses it. It
   becomes a site of its own, like the spread sites of expressions and
@@ -4329,11 +4335,12 @@ yet. These notes come from reading the code, not from trying.
   tuple or an application read as a term in code; a spread in a list
   of terms at `[Expr]` or `[Ty]`; and the operand of a `spread` at a
   parameter with a sort variable, which is checked later, by plain
-  equality, once the variable is determined. The first two must give
-  the same answer. Expansion and the writer already land and write
-  each element by its position. One fixture changes: `listSort` in
-  `spread/sort-mismatch`, a `[Var]` spread into a list read against
-  `[Expr]`, is accepted.
+  equality, once the variable is determined. The first two are
+  implemented, and share one function, so they give the same answer.
+  Expansion and the writer needed no change: they land and write each
+  element by its position **(verified: fixtures)**. One fixture
+  changes: `listSort` in `spread/sort-mismatch`, a `[Var]` spread into
+  a list read against `[Expr]`, is accepted.
 
 **Considered and rejected: a marker for macro variables.**
 
@@ -4583,12 +4590,15 @@ be settled with the spikes:
     for a type a use generates, at a use and in a clause, through a
     built name, and when the generating use fails)**.
 13. **Fresh names, `Spread` in a pattern, and the sorts that a
-    `spread` in code takes** (section 7). Nothing is implemented. Only
-    the parsing of `Spread` in a pattern has been tried (below); the
-    rest of the design was judged by reading this document and the code
-    (section 14). The examples that use them, in
-    sections 7 and 9, are not fixtures. Until this is implemented, the plugin still
-    rejects a `[Var]`, a `[Con]` or a `[Str]` spread into code.
+    `spread` in code takes** (section 7). A `spread` in code takes a
+    `[Var]` and a `[Con]`, and in an expression a `[Str]` **(verified:
+    fixtures)**. The rest is not implemented: fresh names, `Spread` in a
+    pattern, and the same sorts in a list read against `[Expr]` or
+    `[Ty]`, where the plugin still rejects them. Of that rest, only the
+    parsing of `Spread` in a pattern has been tried (below); the design
+    was judged by reading this document and the code (section 14). The
+    examples that use fresh names, in sections 7 and 9, are not
+    fixtures.
     `Spread` in a pattern parses to the same pattern on every supported
     GHC, in the places and with the operands that section 7 names, the
     refused ones included, when the extensions that the surrounding

@@ -1,0 +1,37 @@
+==================== Macrame: expansion of Lib ====================
+
+module Lib where
+import Macrame
+data P = P
+one, two :: Int
+one = 1
+two = 2
+names :: Macro [Var]
+names = Macro
+cons :: Macro [Con]
+cons = Macro
+total :: Macro Expr
+total = Macro
+totalLambda :: Macro Expr
+totalLambda = Macro
+value :: Macro Expr
+value = Macro
+ty :: Macro Ty
+ty = Macro
+==================== Macrame: expansion of App ====================
+
+module App where
+import Lib ( total, totalLambda, ty, value )
+import Lib qualified
+data P = P
+one, two :: String
+one = "1"
+two = "2"
+a :: [Int]
+a = [0, one, two]
+b :: Int -> [Int]
+b = (\ _x%1 -> [_x%1, one, two])
+c :: Maybe Lib.P
+c = (Just P)
+d :: (Maybe P)
+d = Just Lib.P

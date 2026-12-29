@@ -1,6 +1,6 @@
 SortMismatch.hs:9:25: error:
     [Macrame] Wrong sort in the list of a spread
-        expected: [Expr]
+        expected: [Expr], [Var], [Con] or [Str]
         found:    'x', a variable of sort Expr
 
 SortMismatch.hs:12:29: error:
@@ -10,7 +10,7 @@ SortMismatch.hs:12:29: error:
 
 SortMismatch.hs:15:37: error:
     [Macrame] Wrong sort in the list of a spread
-        expected: [Ty]
+        expected: [Ty], [Var] or [Con]
         found:    'es', a variable of sort [Expr]
 
 SortMismatch.hs:19:27: error:
@@ -25,5 +25,5 @@ SortMismatch.hs:24:21: error:
 
 SortMismatch.hs:28:37: error:
     [Macrame] Wrong sort in the list of a spread
-        expected: [Expr]
+        expected: [Expr], [Var], [Con] or [Str]
         found:    'tys', a variable of sort [Ty]

@@ -1,0 +1,52 @@
+==================== Macrame: expansion of NamesInTypes ====================
+
+module NamesInTypes where
+import Macrame
+data T x y z = T x y z
+data Proxy (a :: k) = Proxy
+vars :: Macro (Var -> [Var] -> Ty)
+vars = Macro
+varsTuple :: Macro ([Var] -> Ty)
+varsTuple = Macro
+varsList :: Macro ([Var] -> Ty)
+varsList = Macro
+varsTicked :: Macro ([Var] -> Ty)
+varsTicked = Macro
+varsDecls :: Macro (Con -> Var -> Var -> Var -> [Var] -> Decls)
+varsDecls = Macro
+cons :: Macro (Var -> [Con] -> Ty)
+cons = Macro
+consTuple :: Macro ([Con] -> Ty)
+consTuple = Macro
+consList :: Macro ([Con] -> Ty)
+consList = Macro
+consTicked :: Macro ([Con] -> Ty)
+consTicked = Macro
+consDecls :: Macro (Con -> Var -> Var -> [Con] -> Decls)
+consDecls = Macro
+v1 :: b -> c -> (T a b c) -> b
+v1 _ _ (T _ b _) = b
+v2 :: b -> (Int, b)
+v2 b = (1, b)
+v3 :: b -> (Proxy [Int, b])
+v3 _ = Proxy
+v4 :: b -> (Proxy '[Int, b])
+v4 _ = Proxy
+data P a b = P Int b a
+v5 ::
+  T a b a -> (Int, b, a) -> Proxy [Int, b, a] -> Proxy '[Int, b, a]
+v5 _ _ _ = Proxy
+c1 :: a -> (T a Bool Char)
+c1 a = T a True 'c'
+c2 :: (Int, Bool)
+c2 = (1, True)
+c3 :: (Proxy [Int, Bool])
+c3 = Proxy
+c4 :: (Proxy '[Int, Bool])
+c4 = Proxy
+data Q = Q Int Bool Char
+c5 ::
+  T a Bool Char
+  -> (Int, Bool, Char)
+     -> Proxy [Int, Bool, Char] -> Proxy '[Int, Bool, Char]
+c5 _ _ _ = Proxy

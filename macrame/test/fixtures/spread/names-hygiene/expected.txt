@@ -1,0 +1,10 @@
+==================== Macrame: expansion of NamesHygiene ====================
+
+module NamesHygiene where
+import Macrame
+f :: Int -> Int -> Int
+f a b = a - b
+m :: Macro ([Var] -> Expr)
+m = Macro
+g :: Int -> Int -> Int
+g x = (\ _x%1 -> f _x%1 x)

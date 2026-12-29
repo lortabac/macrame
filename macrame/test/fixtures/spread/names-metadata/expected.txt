@@ -1,0 +1,20 @@
+==================== Macrame: expansion of NamesMetadata ====================
+
+module NamesMetadata where
+import Macrame
+data Tag = Note
+one, two :: Int
+one = 1
+two = 2
+plain :: Macro ([Var] -> Expr)
+plain = Macro
+onList :: Macro ([Var] -> Expr)
+onList = Macro
+onTail :: Macro (Var -> [Var] -> Expr)
+onTail = Macro
+a :: [Int]
+a = [0, one, two]
+b :: [Int]
+b = [0, one, two]
+c :: [Int]
+c = [0, one, two]

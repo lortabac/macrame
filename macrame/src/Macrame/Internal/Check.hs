@@ -224,10 +224,14 @@ Metadata: the fields of each piece are checked against the tag's
 fields. Metadata never changes the sort of a term.
 
 Spreads: spread xs in a list read against [S] has xs checked against
-[S]. In code, it has xs checked against [Expr] or [Ty], by how the
-term is written, and a spread site against the list of its elements'
-sort. A spread as a part of a tuple read against a tuple sort, or as a
-field of a tag or of a piece of metadata, is MalformedSpread: those are
+[S]. In code, xs can have any list sort whose elements a hole there
+takes: [Expr], [Var], [Con] or [Str] in an expression, [Ty], [Var] or
+[Con] in a type. A list written out or a comprehension is read against
+[Expr] or [Ty], and a ':' chain by its tail, as in a generator. The
+list keeps its sort: this is not a conversion. A spread of record
+fields takes only a [Field], and one of constructors only a [Constr].
+A spread as a part of a tuple read against a tuple sort, or as a field
+of a tag or of a piece of metadata, is MalformedSpread: those are
 structures, not code. It is reported before the size or the number of
 fields.
 
@@ -383,9 +387,9 @@ data Where = Where
 part :: Where -> Where
 part w = w {argument = Nothing}
 
--- | In the list of a spread, written the same way.
-inSpreadList :: Where -> Where
-inSpreadList w = Where {place = InSpreadList, writtenAs = w.writtenAs, argument = Nothing}
+-- | In the list of a spread, written this way.
+inSpreadList :: WrittenAs -> Where
+inSpreadList w = Where {place = InSpreadList, writtenAs = w, argument = Nothing}
 
 -- | The kinds of hole. See Note [Checking sorts].
 data HoleKind = ExprHole | TypeHole | VarHole | ConHole | PatternHole | LineHole
@@ -539,14 +543,6 @@ tupleSpread s t = case (s, t.node) of
   (Sort.Tuple {}, Tuple a b cs) -> find isSpreading (a : b : cs)
   _ -> Nothing
 
--- | The sort of the elements of a spread in code.
-elementSort :: Elements -> Sort
-elementSort e = case e of
-  ExprElements -> Leaf ExprSort
-  TypeElements -> Leaf TySort
-  FieldElements -> Sort.Annotated (Leaf VarSort) (Leaf TySort)
-  ConstructorElements -> Shape constrEntity
-
 -- | The result of a use, at a sort.
 useResult :: (Applicative m) => Env m -> Sort -> Term -> Use -> MacroSort -> Reading m ()
 useResult env s t u m = case m.result of
@@ -630,7 +626,8 @@ walkParts env after go w s t = case (s, t.node) of
     w' = part w
     -- The list of a spread has the sort of the whole list.
     element e x = case x.node of
-      Spreading y -> (\y' -> x {node = Spreading y'}) <$> go env (inSpreadList w') s y
+      Spreading y ->
+        (\y' -> x {node = Spreading y'}) <$> go env (inSpreadList w'.writtenAs) s y
       _ -> go env w' e x
 
 -- | A tag and its fields, as written.
@@ -1090,6 +1087,62 @@ decide t u m result p
 -- | Which code: expression or type.
 data CodeSort = ExprCode | TyCode
 
+-- | The sort of a piece of code.
+codeSort :: CodeSort -> Sort
+codeSort c = case c of
+  ExprCode -> Leaf ExprSort
+  TyCode -> Leaf TySort
+
+-- | The hole that stands for a piece of code.
+codeHole :: CodeSort -> HoleKind
+codeHole c = case c of
+  ExprCode -> ExprHole
+  TyCode -> TypeHole
+
+-- | The lists a spread takes where its elements are code: those whose
+-- elements a hole there takes.
+codeLists :: CodeSort -> [Sort]
+codeLists = map Sort.List . holeSorts . codeHole
+
+-- | The checked list of a spread in code, and the sort of its elements.
+data CodeList = CodeList {term :: Term, element :: Sort}
+
+-- | The list of a spread whose elements are code. See Note [Checking sorts].
+codeList :: (Monad m) => Env m -> WrittenAs -> CodeSort -> Term -> Reading m CodeList
+codeList env written c t =
+  (\ps l -> CodeList l.term {metadata = l.term.metadata ++ ps} l.element)
+    <$> traverse (piece env w) t.metadata
+    <*> bareList t {metadata = []}
+  where
+    w = inSpreadList written
+    bareList x = case x.node of
+      Ident i | localBinder env i -> wrong LocalBinderTerm x
+      Bound b
+        | Just s <- elementOf b.sort -> pure (CodeList x s)
+        | otherwise -> wrong (boundTerm env (unLoc b.name) b.sort) x
+      Use u -> used <$> use env x u (listResult x u)
+      ConsChain xs tl ->
+        codeList env written c tl `andThen` \l ->
+          (\ys -> CodeList x {node = ConsChain ys l.term} l.element)
+            <$> traverse (sorted env w l.element) xs
+      List _ -> writtenOut x
+      Unchecked _ -> writtenOut x
+      _ -> wrong (byWriting written) x
+    writtenOut x = (`CodeList` codeSort c) <$> bare env w (Sort.List (codeSort c)) x
+    wrong = mismatch env w.place expected
+    expected = sortsOr (codeLists c)
+    -- The sort of the elements, for a list that fits.
+    elementOf s = case s of
+      Sort.List e | s `elem` codeLists c -> Just e
+      _ -> Nothing
+    listResult x u m = case m.result of
+      Returns s | Just _ <- elementOf s -> pure ()
+      r -> mismatch env (InResult u.macro.name) expected (useTerm r) x
+    used u = CodeList u.term $ case u.sort of
+      Just MacroSort {result = Returns (Sort.List e)} -> e
+      -- Taken as it is.
+      _ -> codeSort c
+
 -- | A term with no metadata at @Expr@ or @Ty@. See Note [Checking sorts].
 codeAt :: (Monad m) => Env m -> Where -> CodeSort -> Term -> Reading m Term
 codeAt env w c t = case (c, w.writtenAs) of
@@ -1099,7 +1152,7 @@ codeAt env w c t = case (c, w.writtenAs) of
     TypeForm x ->
       (\x' -> t {node = TypeForm x'}) <$> sorted env w' {writtenAs = AsType} ty x
     -- A list expression.
-    Unchecked l -> loopTerm env andThen t l (\env' -> sorted env' w' sortOf)
+    Unchecked l -> loopTerm env andThen t l (\env' -> sorted env' w' (codeSort c))
     _ -> neutral ExprHole ExpressionTerm
   (ExprCode, AsType) -> case t.node of
     Ident _ -> pure t
@@ -1119,18 +1172,14 @@ codeAt env w c t = case (c, w.writtenAs) of
     _ -> wrong ExpressionTerm
   where
     w' = part w
-    sortOf = case c of
-      ExprCode -> Leaf ExprSort
-      TyCode -> Leaf TySort
     ty = Leaf TySort
-    again = sorted env w' sortOf
+    again = sorted env w' (codeSort c)
     -- A part, or a spread of a list of them.
     element x = case x.node of
       Spreading y ->
-        (\y' -> x {node = Spreading y'})
-          <$> sorted env (inSpreadList w') (Sort.List sortOf) y
+        (\l -> x {node = Spreading l.term}) <$> codeList env w.writtenAs c y
       _ -> again x
-    wrong k = mismatch env w.place (sortShown sortOf) k t
+    wrong k = mismatch env w.place (sortShown (codeSort c)) k t
     -- The forms that are code as they are, their parts code too.
     neutral h k = case t.node of
       Ident _ -> pure t
@@ -1165,22 +1214,18 @@ holes env w c t = (\hs -> t {node = Code (withHoles hs c)}) <$> traverse one c.h
       OperatorSite -> hole env w (byCase x) x
       PatternSite -> hole env w PatternHole x
       LineSite -> hole env w LineHole x
-      SpreadSite e ->
-        sorted env (spreadAt e) (Sort.List (elementSort e)) x
+      SpreadSite e -> case e of
+        ExprElements -> (.term) <$> codeList env AsExpression ExprCode x
+        TypeElements -> (.term) <$> codeList env AsType TyCode x
+        FieldElements -> exactly (Sort.Annotated (Leaf VarSort) (Leaf TySort)) x
+        ConstructorElements -> exactly (Shape constrEntity) x
       LoopSite _ -> case x.node of
         Unchecked l -> loopTerm env andThen x l (\env' r -> code env' r)
         _ -> pprPanic "Macrame.Internal.Check.holes" (pprTerm x)
     code env' r = case r.node of
       Code k -> holes env' w k r
       _ -> pprPanic "Macrame.Internal.Check.holes" (pprTerm r)
-    spreadAt e =
-      Where
-        { place = InSpreadList,
-          argument = Nothing,
-          writtenAs = case e of
-            ExprElements -> AsExpression
-            _ -> AsType
-        }
+    exactly s = sorted env (inSpreadList AsType) (Sort.List s)
     byCase x = case x.node of
       Bound b | UpperName <- nameForm (unLoc b.name) -> ConHole
       _ -> VarHole

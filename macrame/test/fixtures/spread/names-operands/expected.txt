@@ -1,0 +1,54 @@
+==================== Macrame: expansion of NamesOperands ====================
+
+module NamesOperands where
+import Macrame
+one, two, three :: Int
+one = 1
+two = 2
+three = 3
+f :: Int -> Int -> Int -> Int
+f a b c = a + b + c
+rev :: Macro ([Var] -> [Var])
+rev = Macro
+same :: Macro (a -> a)
+same = Macro
+variable :: Macro ([Var] -> Expr)
+variable = Macro
+written :: Macro (Var -> Expr)
+written = Macro
+chain :: Macro (Var -> [Var] -> Expr)
+chain = Macro
+used :: Macro ([Var] -> Expr)
+used = Macro
+poly :: Macro ([Var] -> Expr)
+poly = Macro
+tyVariable :: Macro ([Var] -> Ty)
+tyVariable = Macro
+tyWritten :: Macro (Var -> Ty)
+tyWritten = Macro
+tyChain :: Macro (Var -> [Var] -> Ty)
+tyChain = Macro
+tyUsed :: Macro ([Var] -> Ty)
+tyUsed = Macro
+tyPoly :: Macro ([Var] -> Ty)
+tyPoly = Macro
+e1 :: Int
+e1 = (f one two three)
+e2 :: Int
+e2 = (f one 5 one)
+e3 :: Int
+e3 = (f one two three)
+e4 :: Int
+e4 = (f three two one)
+e5 :: Int
+e5 = (f one two three)
+t1 :: a -> (Either a b)
+t1 = Left
+t2 :: a -> (Either a (Maybe a))
+t2 = Left
+t3 :: a -> (Either a b)
+t3 = Left
+t4 :: a -> (Either a b)
+t4 = Left
+t5 :: a -> (Either a b)
+t5 = Left

@@ -1,0 +1,23 @@
+==================== Macrame: expansion of NamesInContext ====================
+
+module NamesInContext where
+import Data.Kind ( Constraint )
+import Macrame
+data Dict (c :: Constraint) where Dict :: c => Dict c
+class Ready
+vars :: Macro (Var -> [Var] -> Ty -> Decls)
+vars = Macro
+varsAlone :: Macro (Var -> [Var] -> Ty -> Decls)
+varsAlone = Macro
+cons :: Macro (Var -> [Con] -> Decls)
+cons = Macro
+consAlone :: Macro (Var -> [Con] -> Decls)
+consAlone = Macro
+v1 :: (Show a, c) => a -> (Dict c)
+v1 _ = Dict
+v2 :: (c, d) => (Dict (c, d))
+v2 = Dict
+c1 :: (Show a, Ready) => a -> String
+c1 = show
+c2 :: Ready => Dict Ready
+c2 = Dict

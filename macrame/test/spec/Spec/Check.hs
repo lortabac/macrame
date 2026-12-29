@@ -225,14 +225,14 @@ spreadTests tc =
     gives tc exprs (ex "f 1 (spread xs)") (At expr) (ok "f 1 (spread <xs>)"),
     gives tc exprs (ex "(1, spread xs)") (At expr) (ok "(1, spread <xs>)"),
     gives tc exprs (ex "[spread [1, 2]]") (At expr) (ok "[spread [1, 2]]"),
-    gives tc exprs (ty "T (spread xs)") (At tyS) (inSpread "[Ty]" exprsFound),
+    gives tc exprs (ty "T (spread xs)") (At tyS) (inSpread typeLists exprsFound),
     gives tc types (ty "T (spread xs)") (At tyS) (ok "T (spread <xs>)"),
     gives
       tc
       types
       (ex "\\y -> f y (spread xs)")
       (At expr)
-      (inSpread "[Expr]" tysFound),
+      (inSpread exprLists tysFound),
     gives
       tc
       types
@@ -251,6 +251,86 @@ spreadTests tc =
       (ds "data T = T (spread xs)")
       (Body ReturnsDecls)
       (ok "{d: data T = T Hole%0 | Hole%0 = <xs>}"),
+    -- In code: names and strings, in a term and in opaque code.
+    gives tc vars (ex "f 1 (spread xs)") (At expr) (ok "f 1 (spread <xs>)"),
+    gives tc cons (ex "f 1 (spread xs)") (At expr) (ok "f 1 (spread <xs>)"),
+    gives tc strs (ex "f 1 (spread xs)") (At expr) (ok "f 1 (spread <xs>)"),
+    gives tc vars (ex "\\y -> f y (spread xs)") (At expr) opaque,
+    gives tc cons (ex "\\y -> f y (spread xs)") (At expr) opaque,
+    gives tc strs (ex "\\y -> f y (spread xs)") (At expr) opaque,
+    gives tc vars (ty "T (spread xs)") (At tyS) (ok "T (spread <xs>)"),
+    gives tc cons (ty "T (spread xs)") (At tyS) (ok "T (spread <xs>)"),
+    gives tc strs (ty "T (spread xs)") (At tyS) (inSpread typeLists strsFound),
+    gives
+      tc
+      vars
+      (ds "data T = T Int deriving (spread xs)")
+      (Body ReturnsDecls)
+      (ok "{d: data T = T Int deriving (Hole%0) | Hole%0 = <xs>}"),
+    gives
+      tc
+      strs
+      (ds "data T = T (spread xs)")
+      (Body ReturnsDecls)
+      (inSpread typeLists strsFound),
+    -- A chain, by its tail.
+    gives
+      tc
+      (("v", varS) : vars)
+      (ex "f (spread (v : xs))")
+      (At expr)
+      (ok "f (spread (<v> : <xs>))"),
+    gives
+      tc
+      vars
+      (ex "f (spread (1 : xs))")
+      (At expr)
+      (inSpread "Var" "'1', an expression"),
+    -- A use, by its result.
+    gives
+      tc
+      vars
+      (ex "f (spread (expand same xs))")
+      (At expr)
+      (ok "f (spread (expand same <xs>))"),
+    gives
+      tc
+      types
+      (ex "f (spread (expand same xs))")
+      (At expr)
+      (inResult "same" exprLists "'expand same xs', a use of sort [Ty]"),
+    gives
+      tc
+      []
+      (ex "f (spread (expand skipped))")
+      (At expr)
+      (ok "f (spread (expand skipped))"),
+    -- Metadata on the list.
+    gives
+      tc
+      vars
+      (ex "f (spread (xs :@ Opt))")
+      (At expr)
+      (ok "f (spread (<xs> :@ Opt))"),
+    gives
+      tc
+      (("v", varS) : vars)
+      (ex "f (spread (v : (xs :@ Opt)))")
+      (At expr)
+      (ok "f (spread (<v> : (<xs> :@ Opt)))"),
+    gives
+      tc
+      []
+      (ex "\\o -> f (spread o)")
+      (Body (Returns expr))
+      (inSpread exprLists "'o', a local binder of the body"),
+    -- In a list of terms: exactly the sort of the list.
+    gives
+      tc
+      vars
+      (ex "[1, spread xs]")
+      (At (listOf expr))
+      (inSpread "[Expr]" "'xs', a variable of sort [Var]"),
     -- A part of a structure, before its size or number of fields.
     gives tc exprs (ex "(1, spread xs)") (At pairS) inStructure,
     gives tc exprs (ex "(spread xs, 1, 2)") (At pairS) inStructure,
@@ -269,6 +349,13 @@ spreadTests tc =
   where
     exprs = [("xs", listOf expr)]
     types = [("xs", listOf tyS)]
+    vars = [("xs", listOf varS)]
+    cons = [("xs", listOf conS)]
+    strs = [("xs", listOf strS)]
+    exprLists = "[Expr], [Var], [Con] or [Str]"
+    typeLists = "[Ty], [Var] or [Con]"
+    opaque = ok "{e: \\ y -> f y Hole%0 | Hole%0 = <xs>}"
+    strsFound = "'xs', a variable of sort [Str]"
     inSpread = mismatchIn "in the list of a spread"
     tysFound = "'xs', a variable of sort [Ty]"
     exprsFound = "'xs', a variable of sort [Expr]"
