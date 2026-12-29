@@ -1666,7 +1666,7 @@ the body. `each` loops over a list. `spread` puts the elements of a
 list into a sequence. Each is ordinary Haskell syntax with one word in
 front: without the word, what is left is a comprehension, an equation,
 an alternative or an argument. **(Verified: every form shown in this
-subsection parses, except `Spread` in a pattern; section 15.2.)**
+subsection parses.)**
 
 `each` and `spread`, and their capitalised forms `Each` and `Spread`,
 have this meaning only in macro clauses. There the four words cannot be
@@ -4583,15 +4583,17 @@ be settled with the spikes:
     for a type a use generates, at a use and in a clause, through a
     built name, and when the generating use fails)**.
 13. **Fresh names, `Spread` in a pattern, and the sorts that a
-    `spread` in code takes** (section 7). Nothing is implemented and
-    nothing has been tried: the design was judged by reading this
-    document and the code (section 14). The examples that use them, in
+    `spread` in code takes** (section 7). Nothing is implemented. Only
+    the parsing of `Spread` in a pattern has been tried (below); the
+    rest of the design was judged by reading this document and the code
+    (section 14). The examples that use them, in
     sections 7 and 9, are not fixtures. Until this is implemented, the plugin still
-    rejects a `[Var]`, a `[Con]` or a `[Str]` spread into code. To
-    verify first: that the word `Spread` in a pattern reaches the
-    plugin the same way on every supported GHC. On 9.14.1 the
-    operands `_`, an uppercase word and a qualified name all parse;
-    the other compilers were not tried.
+    rejects a `[Var]`, a `[Con]` or a `[Str]` spread into code.
+    `Spread` in a pattern parses to the same pattern on every supported
+    GHC, in the places and with the operands that section 7 names, the
+    refused ones included, when the extensions that the surrounding
+    syntax needs are on **(verified: unit tests)**. So the plugin can
+    refuse each form with its own error.
 
 ### 15.3 Set aside
 

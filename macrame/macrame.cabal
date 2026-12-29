@@ -97,6 +97,7 @@ test-suite spec
     Spec.Regroup
     Spec.Samples
     Spec.Session
+    Spec.SpreadPattern
     Spec.Suspend
     Spec.Table
     Spec.Term
