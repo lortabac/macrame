@@ -3,10 +3,10 @@ SortMismatch.hs:9:25: error:
         expected: [Expr], [Var], [Con] or [Str]
         found:    'x', a variable of sort Expr
 
-SortMismatch.hs:12:29: error:
+SortMismatch.hs:12:28: error:
     [Macrame] Wrong sort in the list of a spread
-        expected: [Expr]
-        found:    'vs', a variable of sort [Var]
+        expected: [Var]
+        found:    'strs', a variable of sort [Str]
 
 SortMismatch.hs:15:37: error:
     [Macrame] Wrong sort in the list of a spread

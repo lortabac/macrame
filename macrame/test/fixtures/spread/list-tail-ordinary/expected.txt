@@ -1,0 +1,12 @@
+==================== Macrame: expansion of ListTailOrdinary ====================
+
+module ListTailOrdinary where
+import Macrame
+spread :: Int -> Int
+spread = (+ 1)
+list :: Macro ([Expr] -> Expr)
+list = Macro
+a :: [Int]
+a = 0 : [spread 1]
+b :: [Int]
+b = [0, spread 1]

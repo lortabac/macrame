@@ -1,0 +1,44 @@
+ListVariableMismatch.hs:14:62: error:
+    [Macrame] Wrong sort in the list of a spread
+        expected: [Var]
+        found:    'es', a variable of sort [Expr]
+
+ListVariableMismatch.hs:17:40: error:
+    [Macrame] Wrong sort in the first argument of 'count'
+        expected: Var
+        found:    'e', a variable of sort Expr
+
+ListVariableMismatch.hs:20:61: error:
+    [Macrame] Wrong sort in the list of a spread
+        expected: [Expr], [Var], [Con] or [Str]
+        found:    'tys', a variable of sort [Ty]
+
+ListVariableMismatch.hs:23:62: error:
+    [Macrame] Wrong sort in the list of a spread
+        expected: [Ty], [Var] or [Con]
+        found:    'es', a variable of sort [Expr]
+
+ListVariableMismatch.hs:26:60: error:
+    [Macrame] Wrong sort in the list of a spread
+        expected: Var
+        found:    '1', an expression
+
+ListVariableMismatch.hs:30:63: error:
+    [Macrame] Wrong sort in the list of a spread
+        expected: [Expr], [Var], [Con] or [Str]
+        found:    'tys', a variable of sort [Ty]
+
+ListVariableMismatch.hs:33:62: error:
+    [Macrame] Wrong sort in the list of a spread
+        expected: [Expr], [Var], [Con] or [Str]
+        found:    'o', a local binder of the body
+
+ListVariableMismatch.hs:36:52: error:
+    [Macrame] Wrong sort in the list of a spread
+        expected: [Expr], [Var], [Con] or [Str]
+        found:    '1', an expression
+
+ListVariableMismatch.hs:40:41: error:
+    [Macrame] Wrong sort in the list of a spread
+        expected: [a]
+        found:    'x', a variable of sort Expr
