@@ -203,6 +203,7 @@ import Spec.References (referenceTests)
 import Spec.Regroup (regroupTests)
 import Spec.Samples (nameOf, samples, warningPlugin)
 import Spec.Session (Captured (..), Toolchain (..), compileWith, showSessionError)
+import Spec.SpreadPattern (spreadPatternTests)
 import Spec.Suspend (suspendTests)
 import Spec.Table (recompileTests, tableTests)
 import Spec.Term (termTests)
@@ -306,6 +307,7 @@ unitTests tc root buildRoot =
     ++ performanceTests tc
     ++ termTests tc
     ++ patternTests tc
+    ++ spreadPatternTests tc
     ++ matchTests tc
     ++ coverageTests tc
     ++ bodyTests tc
