@@ -167,6 +167,7 @@ import Macrame.Internal.Sort
     Result (..),
     Sort (..),
     SortVariable (..),
+    freshListSort,
     macroVariables,
     matchResult,
     matchSort,
@@ -1193,7 +1194,8 @@ sortTests =
     renders
       "sort variables"
       (macroOf [a, macroOf [a] (Returns b)] (Returns b))
-      "Macro (a -> Macro (a -> b) -> b)"
+      "Macro (a -> Macro (a -> b) -> b)",
+    renders "a fresh list" freshListSort "[Local]"
   ]
   where
     renders n x want =
@@ -1247,7 +1249,12 @@ variableTests =
       "a variable result and Decls"
       (matchResult (Returns b) ReturnsDecls)
       (Matched [Fixed vb ReturnsDecls]),
-    matches "a list result and Decls" (matchResult (Returns (List b)) ReturnsDecls) Clash
+    matches "a list result and Decls" (matchResult (Returns (List b)) ReturnsDecls) Clash,
+    -- A variable never stands for Local.
+    matches "a variable and Local" (matchSort a (Leaf LocalSort)) Clash,
+    matches "a variable and [Local]" (matchSort a freshListSort) Clash,
+    matches "[a] and [Local]" (matchSort (List a) freshListSort) Clash,
+    matches "[[a]] and [[Local]]" (matchSort (List (List a)) (List freshListSort)) Clash
   ]
   where
     matches n got want =

@@ -271,6 +271,14 @@ message d = case d of
     UppercaseString u ->
       line (text "The string placeholder" <+> q u.name <+> text "must be lowercase")
     ShowNotAtTop _ -> line (text "'show' can only stand at the top of a name binding")
+    UppercaseFreshList u ->
+      line (text "The fresh list" <+> q u.name <+> text "must be lowercase")
+    MisusedFreshLocals m -> line . text $ case m.misuse of
+      FreshNotAtTop -> "'freshLocals' can only stand at the top of a name binding"
+      FreshNotOneOperand ->
+        "'freshLocals' must be applied to one operand, as in 'xs = freshLocals list'"
+      FreshOperandNotAVariable ->
+        "The operand of 'freshLocals' must be a head variable or a loop variable"
   MalformedEach p -> line $ case p.problem of
     EachNotInFront ->
       text "'each' must stand in front of a list comprehension or a prefix equation"
@@ -984,6 +992,7 @@ place p = case p of
   InGeneratorList -> text "in the list of a generator"
   InSpreadList -> text "in the list of a spread"
   InNameExpressionOperand -> text "in an operand of a name expression"
+  InFreshLocalsOperand -> text "in the operand of 'freshLocals'"
   InPattern -> text "in a pattern"
   InResult m -> text "in the result of" <+> q m
   PassedByName f -> text "in the macro" <+> q f <> text ", passed by name"

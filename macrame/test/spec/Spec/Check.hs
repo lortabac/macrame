@@ -81,6 +81,7 @@ import Macrame.Internal.Sort
     Result (..),
     Sort (..),
     SortVariable (..),
+    freshListSort,
   )
 import Macrame.Internal.Stub (descOfEntity)
 import Macrame.Internal.Term
@@ -901,6 +902,7 @@ checkTests tc =
     ++ rigidTests tc
     ++ lookupTests tc
     ++ placeholderTests tc
+    ++ freshListTests tc
     ++ descOfTests tc
     ++ spreadTests tc
     ++ loopTests tc
@@ -1376,6 +1378,86 @@ placeholderTests tc =
       (At varS)
       (inResult "same" "Var" "'expand same label', a use of sort Str")
   ]
+
+-- | A fresh list, @xs@. Nothing takes it yet, a sort variable included.
+freshListTests :: Toolchain -> [Test]
+freshListTests tc =
+  [ -- At a known sort.
+    fresh (ex "xs") (At expr) (forName "xs" exprHole xs),
+    fresh (ex "xs") (Body (Returns expr)) (forName "xs" exprHole xs),
+    fresh (ex "1 : xs") (At expr) (forName "xs" exprHole xs),
+    fresh (ex "\\y -> xs") (Body (Returns expr)) (forName "xs" exprHole xs),
+    fresh (ex "xs") (At tyS) (forName "xs" typeHole xs),
+    fresh (ty "Maybe xs") (Body (Returns tyS)) (forName "xs" typeHole xs),
+    fresh (ex "\\xs -> 1") (Body (Returns expr)) (forName "xs" "Var or Str" xs),
+    fresh (ds "xs = 1") (Body ReturnsDecls) (forName "xs" "Var" xs),
+    fresh (ex "expand xs 1") inExpr (forName "xs" "Macro (...)" xs),
+    fresh (ex "xs") (At (listOf expr)) (inArg "[Expr]" xs),
+    fresh (ex "1 : xs") (At (listOf expr)) (inArg "[Expr]" xs),
+    fresh (ex "xs") (At varS) (inArg "Var" xs),
+    fresh (ex "xs") (At conS) (inArg "Con" xs),
+    fresh (ex "xs") (At strS) (inArg "Str" xs),
+    fresh (ex "xs") (At pairS) (inArg "(Expr, Expr)" xs),
+    fresh (ex "xs") (At desc) (inArg "Desc" xs),
+    fresh
+      (ex "xs")
+      (Body (Returns (listOf varS)))
+      (mismatchIn "in the body of a clause of 'm'" "[Var]" xs),
+    fresh
+      (ex "xs")
+      (Body ReturnsDecls)
+      (mismatchIn "in the body of a clause of 'm'" "Decls" "'xs', an expression"),
+    -- The list of a spread.
+    fresh (ex "f (spread xs)") (At expr) (inSpread exprLists xs),
+    fresh (ex "f (spread (1 : xs))") (At expr) (inSpread exprLists xs),
+    fresh (ex "\\y -> f y (spread xs)") (At expr) (inSpread exprLists xs),
+    fresh (ex "[spread xs]") (At (listOf expr)) (inSpread exprLists xs),
+    fresh (ty "T (spread xs)") (At tyS) (inSpread typeLists xs),
+    fresh (ex "[spread xs]") (At (listOf tyS)) (inSpread typeLists xs),
+    fresh (ex "[spread xs]") (At (listOf varS)) (inSpread "[Var]" xs),
+    fresh (ds "data T = Spread xs") (Body ReturnsDecls) (inSpread "[Constr]" xs),
+    fresh
+      (ds "data T = T {spread :: xs}")
+      (Body ReturnsDecls)
+      (inSpread "[Var ::: Ty]" xs),
+    -- The list of a generator.
+    fresh (ex "each [1 | x <- xs]") (At (listOf expr)) (inGenerator "a list of any sort"),
+    fresh
+      (ex "each [1 | x <- 1 : xs]")
+      (At (listOf expr))
+      (inGenerator "a list of any sort"),
+    fresh
+      (ex "each [1 | x <- [spread xs]]")
+      (At (listOf expr))
+      (inSpread exprLists xs),
+    -- At a sort variable: a mismatch, never an ambiguous sort.
+    fresh (ex "expand same xs") inExpr (inArgOf "same" "a" xs),
+    fresh (ex "expand listy xs") inExpr (inArgOf "listy" "[a]" xs),
+    fresh (ex "expand listy (1 : xs)") inExpr (inArgOf "listy" "[a]" xs),
+    fresh (ex "expand lists [xs]") inExpr (inArgOf "lists" "[a]" xs),
+    fresh (ex "expand pick 1 xs") inExpr (inSecond "a"),
+    fresh (ex "expand pick v xs") inExpr (inSecond "Var"),
+    fresh (ex "expand pick e xs") inExpr (forName "xs" exprHole xs),
+    fresh (ex "expand pick xs e") inExpr (forName "xs" exprHole xs),
+    fresh (ex "expand listy [spread xs]") inExpr (inSpread "[a]" xs),
+    fresh (ex "expand listy [spread (1 : xs)]") inExpr (inSpread "[a]" xs),
+    fresh (ex "expand listy [spread es, spread xs]") inExpr (inSpread exprLists xs),
+    fresh (ex "expand listy [spread xs, spread es]") inExpr (inSpread exprLists xs),
+    fresh (ex "expand listy [spread vars, spread xs]") inExpr (inSpread "[Var]" xs)
+  ]
+  where
+    fresh = givesWith tc vs ["xs"]
+    vs =
+      [ ("xs", freshListSort),
+        ("e", expr),
+        ("v", varS),
+        ("es", listOf expr),
+        ("vars", listOf varS)
+      ]
+    xs = "'xs', a placeholder of sort [Local]"
+    inExpr = Outermost UseInExpression
+    inGenerator e = mismatchIn "in the list of a generator" e xs
+    inSecond e = mismatchIn "in the second argument of 'pick'" e xs
 
 -- | Uses of macros with sort variables.
 polymorphicUseTests :: Toolchain -> [Test]

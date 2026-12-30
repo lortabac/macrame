@@ -1,0 +1,68 @@
+==================== Macrame: expansion of ListForms ====================
+
+module ListForms where
+import Macrame
+type F = Int -> Bool -> (Int, Bool)
+inner :: Macro (Expr -> Expr)
+inner = Macro
+count :: Macro ([Expr] -> Expr)
+count = Macro
+countEach :: Macro ([[Expr]] -> Expr)
+countEach = Macro
+mk :: Macro (Expr -> [Expr])
+mk = Macro
+app :: Macro ([Expr] -> [Expr])
+app = Macro
+rest :: Macro ([Expr] -> Expr)
+rest = Macro
+restOf :: F
+restOf = (\ _a%1 -> (\ _b%4 -> (_a%1, _b%4)))
+chain :: F
+chain = (\ _a%1 -> (\ _b%5 -> (_a%1, _b%5)))
+use :: F
+use = (\ _a%1 -> (\ _b%4 -> (_a%1, _b%4)))
+spreadIn :: Macro ([Expr] -> Expr)
+spreadIn = Macro
+spreadInList :: F
+spreadInList = (\ _a%1 -> (\ _b%6 -> (_a%1, _b%6)))
+spreadChain :: Macro ([Expr] -> Expr)
+spreadChain = Macro
+chainInSpread :: F
+chainInSpread = (\ _a%1 -> (\ _b%5 -> (_a%1, _b%5)))
+viaLoop :: Macro ([Expr] -> Expr)
+viaLoop = Macro
+loop :: F
+loop = (\ _a%1 -> (\ _b%8 -> (_a%1, _b%8)))
+viaNested :: Macro ([Expr] -> Expr)
+viaNested = Macro
+nestedInClause :: [F]
+nestedInClause
+  = [\ _a%1 -> (\ _b%5 -> (_a%1, _b%5)),
+     \ _a%1 -> (\ _b%10 -> (_a%1, _b%10))]
+nestedInModule :: [F]
+nestedInModule
+  = [\ _a%1 -> (\ _b%5 -> (_a%1, _b%5)),
+     \ _a%1 -> (\ _b%8 -> (_a%1, _b%8))]
+inTuple :: Macro ((Expr, [Expr]) -> Expr)
+inTuple = Macro
+tuple :: F
+tuple = (\ _a%1 -> (\ _b%5 -> (_a%1, _b%5)))
+data Tagged = Tagged [Expr]
+inMetadata :: Macro (Expr -> Expr)
+inMetadata = Macro
+metadata :: F
+metadata = (\ _a%1 -> (\ _b%5 -> (_a%1, _b%5)))
+data T
+  = A Int Bool | B {p :: Int, q :: Int, r :: Int, s :: Int} | C
+constructors :: Macro (DataDesc -> Expr)
+constructors = Macro
+constructorsOf :: F
+constructorsOf = (\ _a%1 -> (\ _b%5 -> (_a%1, _b%5)))
+positional :: Macro (DataDesc -> Expr)
+positional = Macro
+positionalOf :: F
+positionalOf = (\ _a%1 -> (\ _b%4 -> (_a%1, _b%4)))
+record :: Macro (DataDesc -> Expr)
+record = Macro
+recordOf :: F
+recordOf = (\ _a%1 -> (\ _b%6 -> (_a%1, _b%6)))

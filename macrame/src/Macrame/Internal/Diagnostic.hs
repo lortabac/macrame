@@ -47,6 +47,9 @@ module Macrame.Internal.Diagnostic
     Binders (..),
     UppercaseString (..),
     ShowNotAtTop (..),
+    UppercaseFreshList (..),
+    MisusedFreshLocals (..),
+    FreshLocalsMisuse (..),
     MalformedEach (..),
     EachProblem (..),
     MalformedSpread (..),
@@ -192,7 +195,8 @@ data Diagnostic
     -- type the plugin can't read.
     MalformedSignature MalformedSignature
   | -- | A bad name binding: not @Placeholder = name expression@, cyclic,
-    -- a name bound twice, or an uppercase string placeholder.
+    -- a name bound twice, an uppercase string placeholder or fresh list,
+    -- or a misused @freshLocals@.
     MalformedNameBinding MalformedNameBinding
   | -- | A loop (@each@, @Each@) in the wrong place or of the wrong form.
     MalformedEach MalformedEach
@@ -440,7 +444,7 @@ newtype MalformedNameBinding = MkMalformedNameBinding {problem :: BindingProblem
 
 -- | What is wrong with a name binding.
 data BindingProblem
-  = -- | Not of the form @Placeholder = name expression@.
+  = -- | Neither @Placeholder = name expression@ nor a fresh list.
     NotANameBinding SrcSpan
   | Cycle Cycle
   | BoundTwice BoundTwice
@@ -448,6 +452,10 @@ data BindingProblem
     UppercaseString UppercaseString
   | -- | @show e@ below the top of a name binding.
     ShowNotAtTop ShowNotAtTop
+  | -- | A fresh list with an uppercase name.
+    UppercaseFreshList UppercaseFreshList
+  | -- | @freshLocals@ used in a wrong way.
+    MisusedFreshLocals MisusedFreshLocals
 
 -- | Name bindings that depend on each other, or one that depends on
 -- itself.
@@ -470,6 +478,24 @@ data UppercaseString = MkUppercaseString {at :: SrcSpan, name :: RdrName}
 
 -- | At that @show e@.
 newtype ShowNotAtTop = MkShowNotAtTop {at :: SrcSpan}
+
+-- | A fresh list with an uppercase name.
+data UppercaseFreshList = MkUppercaseFreshList {at :: SrcSpan, name :: RdrName}
+
+-- | At the part that is wrong.
+data MisusedFreshLocals = MkMisusedFreshLocals
+  { at :: SrcSpan,
+    misuse :: FreshLocalsMisuse
+  }
+
+-- | What is wrong with a @freshLocals@.
+data FreshLocalsMisuse
+  = -- | Below the top of a binding.
+    FreshNotAtTop
+  | -- | At the top, but not applied to exactly one operand.
+    FreshNotOneOperand
+  | -- | The operand is not a head variable or a loop variable.
+    FreshOperandNotAVariable
 
 data MalformedEach = MkMalformedEach {at :: SrcSpan, problem :: EachProblem}
 
@@ -689,6 +715,7 @@ data Place
   | InGeneratorList
   | InSpreadList
   | InNameExpressionOperand
+  | InFreshLocalsOperand
   | InPattern
   | -- | In the result of this macro.
     InResult RdrName
@@ -1060,6 +1087,8 @@ location d = case d of
     BoundTwice b -> b.second
     UppercaseString u -> u.at
     ShowNotAtTop s -> s.at
+    UppercaseFreshList u -> u.at
+    MisusedFreshLocals m -> m.at
   MalformedEach p -> p.at
   MalformedSpread p -> p.at
   ReservedName p -> p.at

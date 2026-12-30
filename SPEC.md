@@ -1594,9 +1594,10 @@ renderShape (Rect x1 x2) = unwords ("Rect" : [show x1, show x2])
 ```
 
 `x1` and `x2` stand for fresh names, spelled as section 6 says.
-Section 9 has the whole macro. Nothing of this subsection is
-implemented yet (section 15.2), and the names `Local` and
-`FreshNameScope` are provisional.
+Section 9 has the whole macro. The fresh binding and the sort `Local`
+are implemented **(verified: fixtures)**. The uses of a fresh list are
+not yet (section 15.2): each one is an error. The name
+`FreshNameScope` is provisional.
 
 This first version is small on purpose. A fresh name stays in the
 clause that makes it, `Spread` binds only in the arguments of a
@@ -1604,11 +1605,11 @@ constructor pattern, and `freshLocals` gives names only, not names
 paired with the elements. Section 13 lists what is left out.
 
 - `list` is a head variable or a loop variable of a list sort `[S]`.
-  Only its length is read. A variable of another sort is
-  `SortMismatch`. Anything else is `MalformedNameBinding`: a
-  placeholder, another fresh list included, a list written out, an
-  `expand`, an `each [ … ]`. The `where` part holds no terms, and
-  this keeps it so.
+  Parentheses around it are ignored. Only its length is read. A
+  variable of another sort is `SortMismatch`. Anything else is
+  `MalformedNameBinding`: a placeholder, another fresh list included, a
+  list written out, an `expand`, an `each [ … ]`. The `where` part holds
+  no terms, and this keeps it so.
 - `xs` is a placeholder. It is lowercase (`MalformedNameBinding`
   otherwise). It follows the rules of every placeholder: it cannot
   have the name of a variable or of another placeholder in scope, and
@@ -4321,15 +4322,19 @@ the code, not from trying.
   types.
 - The writer gets one more container: the arguments of a constructor
   pattern.
-- Expansion already carries the counter of fresh names. A fresh
-  binding takes numbers from it.
+- Expansion carries the counter of fresh names. A fresh binding takes
+  numbers from it, after the local binders of the body
+  **(verified: fixtures)**.
 - The hygiene walk must not take the placeholder of the spread for a
   local binder. It already knows the scope of each pattern, which is
   what the scope check needs. The qualifiers of a loop stand where
   guards do, and the walk already reads them outside the loop's
   patterns.
-- A new leaf sort touches the sort checker, matching, the
-  exhaustiveness check and the macro tables, a little each.
+- The leaf sort `Local` is implemented. It touches the sort checker
+  and the matching of sort variables. The exhaustiveness check needed
+  no change: it treats every leaf alike. Neither did the macro
+  tables, which hold the text of a clause **(verified for the tables:
+  a fixture uses a fresh binding of another module)**.
 - Substitution reaches inside arrow notation, splices and pattern
   synonym declarations, but the hygiene walk does not. So the refusals there need a check of their
   own.
@@ -4480,8 +4485,8 @@ left to the implementation:
   module that provides a macro is correct but coarse. A finer scheme,
   such as a dependency on a hash of the macro table, is optional
   (section 14).
-- **The names `Local` and `FreshNameScope`** (section 7). Both are
-  provisional, and are settled when fresh names are implemented.
+- **The name `FreshNameScope`** (section 7). It is provisional, and is
+  settled when the scope check of fresh names is implemented.
 
 The limits of repetition (no record fields by name, no two lists in
 step, no choice per element) are not open questions; they are listed
@@ -4599,12 +4604,13 @@ be settled with the spikes:
     are code takes a `[Var]` and a `[Con]`, and where they are
     expressions a `[Str]`. That holds in code and in a list read
     against `[Expr]` or `[Ty]`, a parameter of sort `[a]` included
-    **(verified: fixtures)**. The rest is not implemented: fresh names
-    and `Spread` in a pattern. Of that rest, only the parsing of
-    `Spread` in a pattern has been tried (below); the design was
-    judged by reading this document and the code (section 14). The
-    examples that use fresh names, in sections 7 and 9, are not
-    fixtures.
+    **(verified: fixtures)**. A fresh binding is implemented too, with
+    the sort `Local` **(verified: fixtures)**. The rest is not
+    implemented: the uses of a fresh list, and `Spread` in a pattern. Of
+    that rest, only the parsing of `Spread` in a pattern has been tried
+    (below); the design was judged by reading this document and the code
+    (section 14). The examples that use fresh names, in sections 7 and
+    9, are not fixtures.
     `Spread` in a pattern parses to the same pattern on every supported
     GHC, in the places and with the operands that section 7 names, the
     refused ones included, when the extensions that the surrounding

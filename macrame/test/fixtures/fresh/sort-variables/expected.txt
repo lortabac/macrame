@@ -1,0 +1,64 @@
+SortVariables.hs:20:27: error:
+    [Macrame] Wrong sort in the first argument of 'idm'
+        expected: a
+        found:    'xs', a placeholder of sort [Local]
+
+SortVariables.hs:24:29: error:
+    [Macrame] Wrong sort in the first argument of 'listy'
+        expected: [a]
+        found:    'xs', a placeholder of sort [Local]
+
+SortVariables.hs:28:34: error:
+    [Macrame] Wrong sort in the first argument of 'listy'
+        expected: [a]
+        found:    'xs', a placeholder of sort [Local]
+
+SortVariables.hs:32:31: error:
+    [Macrame] Wrong sort in the first argument of 'nested'
+        expected: [a]
+        found:    'xs', a placeholder of sort [Local]
+
+SortVariables.hs:37:29: error:
+    [Macrame] Wrong sort in the second argument of 'two'
+        expected: a
+        found:    'xs', a placeholder of sort [Local]
+
+SortVariables.hs:41:31: error:
+    [Macrame] Wrong sort in the second argument of 'two'
+        expected: Var
+        found:    'xs', a placeholder of sort [Local]
+
+SortVariables.hs:45:31: error:
+    [Macrame] Wrong sort for 'xs'
+        expected: Expr, Var, Con or Str
+        found:    'xs', a placeholder of sort [Local]
+
+SortVariables.hs:49:29: error:
+    [Macrame] Wrong sort for 'xs'
+        expected: Expr, Var, Con or Str
+        found:    'xs', a placeholder of sort [Local]
+
+SortVariables.hs:54:37: error:
+    [Macrame] Wrong sort in the list of a spread
+        expected: [a]
+        found:    'xs', a placeholder of sort [Local]
+
+SortVariables.hs:58:43: error:
+    [Macrame] Wrong sort in the list of a spread
+        expected: [a]
+        found:    'xs', a placeholder of sort [Local]
+
+SortVariables.hs:62:52: error:
+    [Macrame] Wrong sort in the list of a spread
+        expected: [Expr], [Var], [Con] or [Str]
+        found:    'xs', a placeholder of sort [Local]
+
+SortVariables.hs:66:41: error:
+    [Macrame] Wrong sort in the list of a spread
+        expected: [Expr], [Var], [Con] or [Str]
+        found:    'xs', a placeholder of sort [Local]
+
+SortVariables.hs:70:56: error:
+    [Macrame] Wrong sort in the list of a spread
+        expected: [Var]
+        found:    'xs', a placeholder of sort [Local]

@@ -590,7 +590,7 @@ unchecked env l = do
   where
     qualifier e (L _ q) = case q of
       BindStmt _ p xs -> hide (patNames p) e <$ syntax e xs
-      -- The right sides are name expressions: nothing to scope.
+      -- Name bindings: nothing to scope.
       LetStmt _ bs -> pure (hide (groupNamesOf Map.empty bs) e)
       _ -> e <$ syntax e q
 

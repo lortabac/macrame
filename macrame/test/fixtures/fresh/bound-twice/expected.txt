@@ -1,0 +1,34 @@
+BoundTwice.hs:9:9: error:
+    [Macrame] 'tys' is bound twice
+      BoundTwice.hs:8:10: head variable
+      BoundTwice.hs:9:9: name binding
+
+BoundTwice.hs:16:5: error:
+    [Macrame] 'xs' is bound twice
+      BoundTwice.hs:15:5: first binding
+      BoundTwice.hs:16:5: second binding
+
+BoundTwice.hs:22:5: error:
+    [Macrame] 'xs' is bound twice
+      BoundTwice.hs:21:5: first binding
+      BoundTwice.hs:22:5: second binding
+
+BoundTwice.hs:29:5: error:
+    [Macrame] 'xs' is bound twice
+      BoundTwice.hs:28:5: first binding
+      BoundTwice.hs:29:5: second binding
+
+BoundTwice.hs:33:42: error:
+    [Macrame] 'ty' is bound twice
+      BoundTwice.hs:33:27: loop variable
+      BoundTwice.hs:33:42: name binding
+
+BoundTwice.hs:38:43: error:
+    [Macrame] 'xs' is bound twice
+      BoundTwice.hs:38:43: second binding
+      BoundTwice.hs:39:9: first binding
+
+BoundTwice.hs:46:5: error:
+    [Macrame] 'xs' is bound twice
+      BoundTwice.hs:45:5: first binding
+      BoundTwice.hs:46:5: second binding

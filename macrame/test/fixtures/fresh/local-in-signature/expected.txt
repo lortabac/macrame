@@ -1,0 +1,5 @@
+LocalInSignature.hs:6:13: error: [GHC-76037]
+    Not in scope: type constructor or class ‘Local’
+
+LocalInSignature.hs:9:15: error: [GHC-76037]
+    Not in scope: type constructor or class ‘Local’

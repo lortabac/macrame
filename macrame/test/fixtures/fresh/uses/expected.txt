@@ -1,0 +1,257 @@
+Uses.hs:43:32: error:
+    [Macrame] Wrong sort in the list of a generator
+        expected: a list of any sort
+        found:    'xs', a placeholder of sort [Local]
+
+Uses.hs:47:36: error:
+    [Macrame] Wrong sort in the list of a generator
+        expected: a list of any sort
+        found:    'xs', a placeholder of sort [Local]
+
+Uses.hs:51:40: error:
+    [Macrame] Wrong sort in the list of a spread
+        expected: [Expr], [Var], [Con] or [Str]
+        found:    'xs', a placeholder of sort [Local]
+
+Uses.hs:56:27: error:
+    [Macrame] Wrong sort in the list of a spread
+        expected: [Expr], [Var], [Con] or [Str]
+        found:    'xs', a placeholder of sort [Local]
+
+Uses.hs:60:32: error:
+    [Macrame] Wrong sort in the list of a spread
+        expected: [Expr], [Var], [Con] or [Str]
+        found:    'xs', a placeholder of sort [Local]
+
+Uses.hs:64:35: error:
+    [Macrame] Wrong sort in the list of a spread
+        expected: [Expr], [Var], [Con] or [Str]
+        found:    'xs', a placeholder of sort [Local]
+
+Uses.hs:68:24: error:
+    [Macrame] Wrong sort in the list of a spread
+        expected: [Expr], [Var], [Con] or [Str]
+        found:    'xs', a placeholder of sort [Local]
+
+Uses.hs:73:35: error:
+    [Macrame] Wrong sort in the list of a spread
+        expected: [Ty], [Var] or [Con]
+        found:    'xs', a placeholder of sort [Local]
+
+Uses.hs:78:18: error:
+    [Macrame] Wrong sort in the list of a spread
+        expected: [Ty], [Var] or [Con]
+        found:    'xs', a placeholder of sort [Local]
+
+Uses.hs:85:37: error:
+    [Macrame] Wrong sort in the list of a spread
+        expected: [Ty], [Var] or [Con]
+        found:    'xs', a placeholder of sort [Local]
+
+Uses.hs:90:25: error:
+    [Macrame] Wrong sort in the list of a spread
+        expected: [Ty], [Var] or [Con]
+        found:    'xs', a placeholder of sort [Local]
+
+Uses.hs:95:25: error:
+    [Macrame] Wrong sort in the list of a spread
+        expected: [Var]
+        found:    'xs', a placeholder of sort [Local]
+
+Uses.hs:100:21: error:
+    [Macrame] Wrong sort in the list of a spread
+        expected: [Constr]
+        found:    'xs', a placeholder of sort [Local]
+
+Uses.hs:106:27: error:
+    [Macrame] Wrong sort in the list of a spread
+        expected: [Var ::: Ty]
+        found:    'xs', a placeholder of sort [Local]
+
+Uses.hs:112:20: error:
+    [Macrame] Wrong sort for 'xs'
+        expected: Expr, Var, Con or Str
+        found:    'xs', a placeholder of sort [Local]
+
+Uses.hs:116:27: error:
+    [Macrame] Wrong sort for 'xs'
+        expected: Expr, Var, Con or Str
+        found:    'xs', a placeholder of sort [Local]
+
+Uses.hs:120:25: error:
+    [Macrame] Wrong sort for 'xs'
+        expected: Expr, Var, Con or Str
+        found:    'xs', a placeholder of sort [Local]
+
+Uses.hs:124:17: error:
+    [Macrame] Wrong sort for 'xs'
+        expected: Expr, Var, Con or Str
+        found:    'xs', a placeholder of sort [Local]
+
+Uses.hs:128:29: error:
+    [Macrame] Wrong sort for 'xs'
+        expected: Expr, Var, Con or Str
+        found:    'xs', a placeholder of sort [Local]
+
+Uses.hs:133:27: error:
+    [Macrame] Wrong sort for 'xs'
+        expected: Ty, Var or Con
+        found:    'xs', a placeholder of sort [Local]
+
+Uses.hs:137:21: error:
+    [Macrame] Wrong sort for 'xs'
+        expected: Ty, Var or Con
+        found:    'xs', a placeholder of sort [Local]
+
+Uses.hs:141:27: error:
+    [Macrame] Wrong sort for 'xs'
+        expected: Ty, Var or Con
+        found:    'xs', a placeholder of sort [Local]
+
+Uses.hs:147:5: error:
+    [Macrame] Wrong sort for 'xs'
+        expected: Var
+        found:    'xs', a placeholder of sort [Local]
+
+Uses.hs:153:5: error:
+    [Macrame] Wrong sort for 'xs'
+        expected: Var
+        found:    'xs', a placeholder of sort [Local]
+
+Uses.hs:159:5: error:
+    [Macrame] Wrong sort for 'xs'
+        expected: Var
+        found:    'xs', a placeholder of sort [Local]
+
+Uses.hs:165:17: error:
+    [Macrame] Wrong sort for 'xs'
+        expected: Var
+        found:    'xs', a placeholder of sort [Local]
+
+Uses.hs:170:19: error:
+    [Macrame] Wrong sort for 'xs'
+        expected: Var
+        found:    'xs', a placeholder of sort [Local]
+
+Uses.hs:174:28: error:
+    [Macrame] Wrong sort for 'xs'
+        expected: Var
+        found:    'xs', a placeholder of sort [Local]
+
+Uses.hs:179:18: error:
+    [Macrame] Wrong sort for 'xs'
+        expected: Var or Str
+        found:    'xs', a placeholder of sort [Local]
+
+Uses.hs:183:27: error:
+    [Macrame] Wrong sort for 'xs'
+        expected: Var or Str
+        found:    'xs', a placeholder of sort [Local]
+
+Uses.hs:188:24: error:
+    [Macrame] Wrong sort for 'xs'
+        expected: Macro (...)
+        found:    'xs', a placeholder of sort [Local]
+
+Uses.hs:193:30: error:
+    [Macrame] Wrong sort in the first argument of 'exprs'
+        expected: [Expr]
+        found:    'xs', a placeholder of sort [Local]
+
+Uses.hs:197:35: error:
+    [Macrame] Wrong sort in the first argument of 'exprs'
+        expected: [Expr]
+        found:    'xs', a placeholder of sort [Local]
+
+Uses.hs:201:28: error:
+    [Macrame] Wrong sort in the first argument of 'var'
+        expected: Var
+        found:    'xs', a placeholder of sort [Local]
+
+Uses.hs:205:28: error:
+    [Macrame] Wrong sort in the first argument of 'con'
+        expected: Con
+        found:    'xs', a placeholder of sort [Local]
+
+Uses.hs:209:28: error:
+    [Macrame] Wrong sort in the first argument of 'str'
+        expected: Str
+        found:    'xs', a placeholder of sort [Local]
+
+Uses.hs:213:31: error:
+    [Macrame] Wrong sort in the first argument of 'higher'
+        expected: Macro (Expr -> Expr)
+        found:    'xs', a placeholder of sort [Local]
+
+Uses.hs:217:29: error:
+    [Macrame] Wrong sort in the first argument of 'pair'
+        expected: (Var, Expr)
+        found:    'xs', a placeholder of sort [Local]
+
+Uses.hs:221:30: error:
+    [Macrame] Wrong sort in the first argument of 'shape'
+        expected: RecordDesc
+        found:    'xs', a placeholder of sort [Local]
+
+Uses.hs:226:30: error:
+    [Macrame] Wrong sort in the first argument of 'pair'
+        expected: Var
+        found:    'xs', a placeholder of sort [Local]
+
+Uses.hs:230:33: error:
+    [Macrame] Wrong sort for 'xs'
+        expected: Expr, Var, Con or Str
+        found:    'xs', a placeholder of sort [Local]
+
+Uses.hs:234:31: error:
+    [Macrame] Wrong sort in the first argument of 'field'
+        expected: Var
+        found:    'xs', a placeholder of sort [Local]
+
+Uses.hs:238:38: error:
+    [Macrame] Wrong sort in the first argument of 'shape'
+        expected: Con
+        found:    'xs', a placeholder of sort [Local]
+
+Uses.hs:243:17: error:
+    [Macrame] Wrong sort in the body of a clause of 'm44'
+        expected: [Expr]
+        found:    'xs', a placeholder of sort [Local]
+
+Uses.hs:247:21: error:
+    [Macrame] Wrong sort in the body of a clause of 'm45'
+        expected: [Expr]
+        found:    'xs', a placeholder of sort [Local]
+
+Uses.hs:251:17: error:
+    [Macrame] Wrong sort in the body of a clause of 'm46'
+        expected: Var
+        found:    'xs', a placeholder of sort [Local]
+
+Uses.hs:255:17: error:
+    [Macrame] Wrong sort in the body of a clause of 'm47'
+        expected: Con
+        found:    'xs', a placeholder of sort [Local]
+
+Uses.hs:259:17: error:
+    [Macrame] Wrong sort in the body of a clause of 'm48'
+        expected: Str
+        found:    'xs', a placeholder of sort [Local]
+
+Uses.hs:263:17: error:
+    [Macrame] Wrong sort in the body of a clause of 'm49'
+        expected: (Var, Expr)
+        found:    'xs', a placeholder of sort [Local]
+
+Uses.hs:267:17: error:
+    [Macrame] Wrong sort in the body of a clause of 'm50'
+        expected: RecordDesc
+        found:    'xs', a placeholder of sort [Local]
+
+Uses.hs:271:17: error:
+    [Macrame] Wrong sort in the body of a clause of 'm51'
+        expected: Decls
+        found:    'xs', an expression
+
+Uses.hs:276:36: error:
+    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, written 'Spread xs'

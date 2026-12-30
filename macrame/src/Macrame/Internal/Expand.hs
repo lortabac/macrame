@@ -116,7 +116,7 @@ import Macrame.Internal.Hygiene
     renameLocals,
   )
 import Macrame.Internal.Match (Bindings, match, matchHead)
-import Macrame.Internal.Names (NameBindings, NameFailure (..), buildNames)
+import Macrame.Internal.Names (Built (..), NameBindings, NameFailure (..), buildNames)
 import Macrame.Internal.Options (Options (..))
 import Macrame.Internal.Pattern (Pattern)
 import Macrame.Internal.References
@@ -206,14 +206,14 @@ Each outermost use is expanded on its own, as a root:
 2. The first clause whose head matches the arguments is picked. None:
    NoMatchingMacroClause, even if coverage said complete: that would
    be a bug of the coverage check.
-3. The name bindings of the clause are built: see Note [Name bindings]
-   in "Macrame.Internal.Names". The local binders of the body get
-   fresh names, numbered on within the outermost use: see
-   Note [Hygiene] in "Macrame.Internal.Hygiene". Then the body is
-   instantiated: each head variable becomes the term it is bound to,
-   as it is, and each placeholder the name built for it; each use in
-   the body is expanded there, with the same rules; the rest of the
-   body is copied.
+3. The local binders of the body get fresh names, numbered on within
+   the outermost use: see Note [Hygiene] in "Macrame.Internal.Hygiene".
+   Then the name bindings of the clause are built, fresh lists with the
+   next numbers: see Note [Name bindings] in "Macrame.Internal.Names".
+   Then the body is instantiated: each head variable becomes the term it
+   is bound to, as it is, and each placeholder what was built for it;
+   each use in the body is expanded there, with the same rules; the rest
+   of the body is copied.
 4. The use's own metadata goes after the result's: metadata passes
    from one macro to the next. It is erased only when the whole
    outermost use is done.
@@ -1049,12 +1049,14 @@ failAtSpan at written k = do
       InModule -> Nothing
       InClause s -> Just ClauseLine {text = snippet s at written, at}
 
--- | The bindings with the placeholders of a clause added. See
--- Note [Name bindings] in "Macrame.Internal.Names".
+-- | The bindings with the placeholders of a clause added, numbered on
+-- from the last fresh name. See Note [Name bindings] in "Macrame.Internal.Names".
 named :: Module -> SrcSpan -> Bindings -> NameBindings -> Expanding Bindings
-named here at b ns = case buildNames here at b ns of
-  Right b' -> pure b'
-  Left f -> failAtSpan f.at f.written f.report
+named here at b ns = do
+  count <- Expanding (\_ k -> (Right k.nextFresh, k))
+  case buildNames here at count b ns of
+    Right r -> Expanding (\_ k -> (Right r.bindings, k {nextFresh = r.next}))
+    Left f -> failAtSpan f.at f.written f.report
 
 -- | Stop with MacroExpansionTooLarge at a use.
 tooLarge :: Term -> SizeLimit -> Expanding a
@@ -1335,8 +1337,8 @@ apply landing enter at t u = do
               NoMatchingMacroClause
                 MkNoMatchingMacroClause {expansion = x, macro = cs.macro}
             Just (b, cl) -> inClause cl $ do
-              b' <- named c.env.here at b cl.names
               r <- renamed cl.body
+              b' <- named c.env.here at b cl.names
               body <- resolvedBody e at cl r
               instantiate landing at b' body
     _ -> stop Unexpandable

@@ -1,0 +1,35 @@
+==================== Macrame: expansion of Numbers ====================
+
+module Numbers where
+import Macrame
+inner :: Macro (Expr -> Expr)
+inner = Macro
+outer :: Macro ([Ty] -> Expr)
+outer = Macro
+two :: Int -> Bool -> (Int, Bool)
+two = (\ _a%1 -> (\ _b%4 -> (_a%1, _b%4)))
+none :: Int -> Bool -> (Int, Bool)
+none = (\ _a%1 -> (\ _b%2 -> (_a%1, _b%2)))
+perElement :: Macro ([[Ty]] -> Expr)
+perElement = Macro
+copies :: [Int -> Bool -> (Int, Bool)]
+copies
+  = [\ _a%1 -> (\ _b%3 -> (_a%1, _b%3)),
+     \ _a%1 -> (\ _b%6 -> (_a%1, _b%6))]
+sideBySide :: Macro ([[Ty]] -> [[Expr]] -> Expr)
+sideBySide = Macro
+both :: ([Int -> Bool -> (Int, Bool)], [Char -> () -> (Char, ())])
+both
+  = ([\ _a%1 -> (\ _b%5 -> (_a%1, _b%5))], 
+     [\ _a%2 -> (\ _b%7 -> (_a%2, _b%7)),
+      \ _a%2 -> (\ _b%8 -> (_a%2, _b%8))])
+parentheses :: Macro ([Ty] -> Expr)
+parentheses = Macro
+inParentheses :: Int -> Bool -> (Int, Bool)
+inParentheses = (\ _a%1 -> (\ _b%4 -> (_a%1, _b%4)))
+poly :: Macro ([a] -> Expr)
+poly = Macro
+viaExprs :: Macro ([Expr] -> Expr)
+viaExprs = Macro
+atVariable :: Int -> Bool -> (Int, Bool)
+atVariable = (\ _a%1 -> (\ _b%5 -> (_a%1, _b%5)))

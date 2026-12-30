@@ -1,0 +1,19 @@
+OperandSort.hs:8:26: error:
+    [Macrame] Wrong sort in the operand of 'freshLocals'
+        expected: a list of any sort
+        found:    'e', a variable of sort Expr
+
+OperandSort.hs:12:26: error:
+    [Macrame] Wrong sort in the operand of 'freshLocals'
+        expected: a list of any sort
+        found:    'T', a variable of sort Con
+
+OperandSort.hs:16:26: error:
+    [Macrame] Wrong sort in the operand of 'freshLocals'
+        expected: a list of any sort
+        found:    'v', a variable of sort a
+
+OperandSort.hs:19:59: error:
+    [Macrame] Wrong sort in the operand of 'freshLocals'
+        expected: a list of any sort
+        found:    'ty', a variable of sort Ty

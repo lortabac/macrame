@@ -131,6 +131,7 @@ import Macrame.Internal.Sort
     Sort (Leaf, Macro, Shape, Variable),
     SortVariable (..),
     Tag (..),
+    freshListSort,
     hasVariables,
     macroHasVariables,
     macroVariables,
@@ -190,9 +191,10 @@ Structure: what each sort takes.
 
 A head variable of the same sort, or a use whose result is that sort,
 fits there too. So does a placeholder: it is a variable of sort Var,
-Con or Str, and only messages tell the two apart. Anything else is a
-mismatch. A sort variable of the clause is a sort like any other: only
-a head variable or a use of that sort fits it. See Note [Sort variables].
+Con or Str, or [Local] for a fresh list, and only messages tell the two
+apart. Nothing takes a [Local] yet. Anything else is a mismatch. A sort
+variable of the clause is a sort like any other: only a head variable or
+a use of that sort fits it. See Note [Sort variables].
 
 Code: at Expr and Ty, a term is code. How it may look depends on how it
 was written. In an expression, Expr takes any term (type (..) too) and
@@ -896,7 +898,8 @@ the arguments in two passes.
 First pass: check the terms that can fix a variable: head variables,
 uses and macro names at Macro (...). Each one gives values, or a clash
 (a sort that can't match, or a term that can never fit, like 1 at [a]).
-Other terms at a variable wait.
+Other terms at a variable wait. A variable never stands for Local: a
+fresh list clashes.
 
 Second pass: the first value of each variable wins. Then:
 
@@ -1501,7 +1504,8 @@ generatorList env t =
     w = Where {place = InGeneratorList, writtenAs = AsExpression, argument = Nothing}
     bareList x = case x.node of
       Bound b
-        | Sort.List srt <- b.sort -> pure (Just (srt, x))
+        -- Nothing can read a fresh list yet.
+        | Sort.List srt <- b.sort, b.sort /= freshListSort -> pure (Just (srt, x))
         | otherwise ->
             mismatch env w.place anyList (boundTerm env (unLoc b.name) b.sort) x
       Use u -> listOf <$> use env x u (listResult x)
@@ -1575,9 +1579,8 @@ firstPlaces = go Set.empty
         | otherwise -> v : go (Set.insert (spelling v) seen) rest
 
 -- | The loop variables and placeholders of a loop that nothing after
--- them spells: no later generator list, no name expression of the
--- loop's lets, not the repeated code. Names that start with @_@ are
--- left out.
+-- them spells: no later generator list, no binding of the loop's lets,
+-- not the repeated code. Names that start with @_@ are left out.
 unusedInLoop :: LoopSyntax -> [CheckedQualifier] -> [UnusedMacroParameter]
 unusedInLoop l qs =
   concat (zipWith one (drop 1 (tailsOf (map (.syntax) qs))) (map (.qualifier) qs))
