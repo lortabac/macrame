@@ -49,6 +49,7 @@ import Macrame.Internal.Diagnostic
     LoopWordUse (..),
     MalformedEach (..),
     MalformedSpread (..),
+    PatternSpreadProblem (..),
     ReservedName (..),
     ReservedUse (..),
     SpreadForm (..),
@@ -225,6 +226,7 @@ bodyTests tc =
     ++ namespaceTests tc
     ++ noVariableTests tc
     ++ spreadTests tc
+    ++ patternSpreadTests tc
     ++ spreadWriterTests tc
     ++ loopTests tc
     ++ clauseFormTests tc
@@ -535,6 +537,12 @@ problem d = case d of
     InStructure -> "InStructure"
     MarkedField f -> "MarkedField " ++ form f
     InExpand f -> "InExpand " ++ form f
+    SpreadInPattern p' -> case p' of
+      NotConstructorArgument -> "NotConstructorArgument"
+      OperandNotAName -> "OperandNotAName"
+      InDefinition -> "InDefinition"
+      InHiddenForm -> "InHiddenForm"
+      InGenerator -> "InGenerator"
   MalformedEach p -> case p.problem of
     EachNotInFront -> "EachNotInFront"
     LoopLineNotSignature -> "LoopLineNotSignature"
@@ -654,7 +662,7 @@ spreadTests tc =
     rejects tc [vGs] (ex "R {spread = gs}") ["Misplaced spread"],
     rejects tc [] (ex "[Spread x]") ["Misplaced Spread"],
     rejects tc [] (ex "[(Spread x)]") ["Misplaced Spread"],
-    rejects tc [] (ex "\\(Spread x) -> x") ["Misplaced Spread"],
+    rejects tc [] (ex "\\(Spread x) -> x") ["NotConstructorArgument"],
     rejects tc [vAs] (decls ["newtype T = Spread as"]) ["Misplaced Spread"],
     rejects tc [vAs] (decls ["data T = Spread !a b"]) ["Misplaced Spread"],
     rejects
@@ -715,6 +723,90 @@ spreadTests tc =
   where
     fam = with ["TypeFamilies"]
     gadt = with ["GADTs"]
+
+-- Spread in a pattern
+
+patternSpreadTests :: Toolchain -> [Test]
+patternSpreadTests tc =
+  [ -- The allowed form: still Misplaced.
+    rejects tc [] (ex "\\(C (Spread x)) -> x") ["Misplaced Spread"],
+    rejects tc [] (ex "\\(C ((Spread (x)))) -> x") ["Misplaced Spread"],
+    -- One per reason. The first one is with the misplaced spreads.
+    rejects tc [] (ex "\\(C (Spread _)) -> 1") ["OperandNotAName"],
+    rejects tc [] (decls ["C (Spread x) = 1"]) ["InDefinition"],
+    rejects tc [] (arrows (ex "proc (C (Spread x)) -> f -< 1")) ["InHiddenForm"],
+    rejects tc [vGs] (ex "each [1 | C (Spread x) <- gs]") ["InGenerator"],
+    -- The order of the reasons.
+    rejects tc [] (ex "\\(Spread _) -> 1") ["NotConstructorArgument"],
+    rejects tc [] (decls ["Spread _ = 1"]) ["InDefinition"],
+    rejects tc [vGs] (ex "each [1 | Spread _ <- gs]") ["InGenerator"],
+    rejects
+      tc
+      [vGs]
+      (arrows (ex "proc y -> f -< each [1 | Spread _ <- gs]"))
+      ["InHiddenForm"],
+    rejects tc [] (synonyms (decls ["pattern P x = Spread x"])) ["InHiddenForm"],
+    -- What a binding defines depends on where it is.
+    rejects tc [] (ex "let C (Spread x) = 1 in x") ["Misplaced Spread"],
+    rejects tc [] (decls ["f = 1 where C (Spread x) = 1"]) ["Misplaced Spread"],
+    rejects tc [] (decls ["class K a where C (Spread x) = 1"]) ["InDefinition"],
+    -- A line that is a use is no splice.
+    rejects tc [vK] (decls ["expand k (\\(C (Spread x)) -> x)"]) ["Misplaced Spread"],
+    rejects tc [] (th (decls ["f (\\(C (Spread x)) -> x)"])) ["InHiddenForm"],
+    -- With the reader's other errors.
+    rejects
+      tc
+      []
+      (ex "\\(Spread x) spread -> 1")
+      ["NotConstructorArgument", "LoopAsName"],
+    rejects
+      tc
+      []
+      (ex "\\(Spread x) (C (Spread y)) -> 1")
+      ["NotConstructorArgument", "Misplaced Spread"],
+    rejects
+      tc
+      [vGs]
+      (ex "each [1 | C (Spread x) <- gs, x > 0]")
+      ["InGenerator", "BadLoopQualifier"],
+    rejects
+      tc
+      []
+      (ex "each (\\(Spread y) -> 1)")
+      ["NotConstructorArgument", "EachNotInFront"],
+    rejects
+      tc
+      []
+      (decls ["x `each` (Spread y) = 1"])
+      ["NotConstructorArgument", "EachNotInFront"],
+    -- In the lets of a loop, only the spread is left out.
+    rejects
+      tc
+      [vGs]
+      (ex "each [1 | x <- gs, let { C (Spread y) = x; Each = 1; D each = 2 }]")
+      ["LoopAsName", "LoopAsName"],
+    -- After :@ in a generator, a spread is not a tag.
+    rejects tc [vGs] (ex "each [x | x :@ Spread a <- gs]") ["InGenerator"],
+    rejects tc [vGs] (ex "each [x | x :@ Spread <- gs]") ["LoopAsTag"],
+    -- The lets of a loop are left to the checker, and so is the allowed
+    -- form in what repeats.
+    loopReads "each [1 | x <- gs, let C (Spread y) = x]",
+    loopReads "each [\\(C (Spread y)) -> x | x <- gs]",
+    rejects tc [vGs] (ex "each [\\(Spread y) -> x | x <- gs]") ["NotConstructorArgument"],
+    -- Not in clause mode: an ordinary constructor.
+    bodyTest "outside a clause, Spread is a constructor in a pattern" $ do
+      r <- term tc (Snippet.ex "(case v of Spread (expand f -> n) -> n)")
+      pure $
+        r >>= \t ->
+          expect (map fst (holeKinds t) == [ExprSite]) ("got " ++ show (holeKinds t))
+  ]
+  where
+    arrows = with ["Arrows"]
+    synonyms = with ["PatternSynonyms"]
+    th = with ["TemplateHaskell"]
+    loopReads s = bodyTest ("reads: " ++ s) $ do
+      r <- body tc [vGs] (ex s)
+      pure (r >>= \t -> expect (nodeKind t == "Unchecked") ("got " ++ nodeKind t))
 
 -- Loops
 

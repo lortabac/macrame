@@ -1,0 +1,47 @@
+PatternOperand.hs:10:33: error:
+    [Macrame] In a pattern, the operand of 'Spread' must be the name of a fresh list, as in 'C (Spread xs)'
+
+PatternOperand.hs:13:42: error:
+    [Macrame] In a pattern, the operand of 'Spread' must be the name of a fresh list, as in 'C (Spread xs)'
+
+PatternOperand.hs:16:45: error:
+    [Macrame] In a pattern, the operand of 'Spread' must be the name of a fresh list, as in 'C (Spread xs)'
+
+PatternOperand.hs:19:30: error:
+    [Macrame] In a pattern, the operand of 'Spread' must be the name of a fresh list, as in 'C (Spread xs)'
+
+PatternOperand.hs:22:29: error:
+    [Macrame] In a pattern, the operand of 'Spread' must be the name of a fresh list, as in 'C (Spread xs)'
+
+PatternOperand.hs:25:29: error:
+    [Macrame] In a pattern, the operand of 'Spread' must be the name of a fresh list, as in 'C (Spread xs)'
+
+PatternOperand.hs:28:34: error:
+    [Macrame] In a pattern, the operand of 'Spread' must be the name of a fresh list, as in 'C (Spread xs)'
+
+PatternOperand.hs:31:34: error:
+    [Macrame] In a pattern, the operand of 'Spread' must be the name of a fresh list, as in 'C (Spread xs)'
+
+PatternOperand.hs:34:36: error:
+    [Macrame] In a pattern, the operand of 'Spread' must be the name of a fresh list, as in 'C (Spread xs)'
+
+PatternOperand.hs:37:31: error:
+    [Macrame] In a pattern, the operand of 'Spread' must be the name of a fresh list, as in 'C (Spread xs)'
+
+PatternOperand.hs:40:31: error:
+    [Macrame] In a pattern, the operand of 'Spread' must be the name of a fresh list, as in 'C (Spread xs)'
+
+PatternOperand.hs:43:29: error:
+    [Macrame] In a pattern, the operand of 'Spread' must be the name of a fresh list, as in 'C (Spread xs)'
+
+PatternOperand.hs:46:34: error:
+    [Macrame] In a pattern, the operand of 'Spread' must be the name of a fresh list, as in 'C (Spread xs)'
+
+PatternOperand.hs:49:35: error:
+    [Macrame] In a pattern, the operand of 'Spread' must be the name of a fresh list, as in 'C (Spread xs)'
+
+PatternOperand.hs:52:33: error:
+    [Macrame] In a pattern, the operand of 'Spread' must be the name of a fresh list, as in 'C (Spread xs)'
+
+PatternOperand.hs:55:36: error:
+    [Macrame] In a pattern, the operand of 'Spread' must be the name of a fresh list, as in 'C (Spread xs)'

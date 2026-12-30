@@ -1,0 +1,17 @@
+PatternLoopLet.hs:11:48: error:
+    [Macrame] A name binding must have the form 'Placeholder = name expression'
+
+PatternLoopLet.hs:14:49: error:
+    [Macrame] A name binding must have the form 'Placeholder = name expression'
+
+PatternLoopLet.hs:17:41: error:
+    [Macrame] A name binding must have the form 'Placeholder = name expression'
+
+PatternLoopLet.hs:20:45: error:
+    [Macrame] A name binding must have the form 'Placeholder = name expression'
+
+PatternLoopLet.hs:23:58: error:
+    [Macrame] A name binding must have the form 'Placeholder = name expression'
+
+PatternLoopLet.hs:27:9: error:
+    [Macrame] A name binding must have the form 'Placeholder = name expression'

@@ -1,0 +1,2 @@
+PatternOr.hs:9:34: error:
+    [Macrame] In a pattern, 'Spread' can only be an argument of a constructor in prefix form, as in 'C (Spread xs)'

@@ -43,6 +43,7 @@ library
     Macrame.Internal.Operator
     Macrame.Internal.Options
     Macrame.Internal.Pattern
+    Macrame.Internal.PatternSpread
     Macrame.Internal.Pending
     Macrame.Internal.Plugin
     Macrame.Internal.Reader

@@ -28,6 +28,7 @@ module Macrame.Internal.Walk
     SpreadOf (..),
     exprSpread,
     typeSpread,
+    patSpread,
 
     -- * Walking
     walk,
@@ -99,7 +100,14 @@ import Macrame.Internal.Clause
     keywordOf,
     wholeBodyQuotation,
   )
-import Macrame.Internal.Compat (bindsList, matchPats, quasiQuoter, rhsList)
+import Macrame.Internal.Compat
+  ( ConArgs (..),
+    bindsList,
+    conPatArgs,
+    matchPats,
+    quasiQuoter,
+    rhsList,
+  )
 import Macrame.Internal.Diagnostic (Keyword (..), SpreadForm (..))
 import Macrame.Internal.Term (noSyntaxInside)
 
@@ -331,6 +339,16 @@ typeSpread :: LHsType GhcPs -> Maybe (SpreadOf (LHsType GhcPs))
 typeSpread lt = case unLoc lt of
   HsAppTy _ (L _ (HsTyVar _ NotPromoted (L _ r))) a ->
     (\f -> SpreadOf f a) <$> spreadWord r
+  _ -> Nothing
+
+-- | The operand of @Spread p@ in a pattern: the bare word applied to
+-- one pattern.
+patSpread :: LPat GhcPs -> Maybe (LPat GhcPs)
+patSpread lp = case unLoc lp of
+  ConPat _ (L _ r) args
+    | Just UpperSpread <- spreadWord r,
+      PrefixArgs [p] <- conPatArgs args ->
+        Just p
   _ -> Nothing
 
 -- | Which spread word a name is, unqualified.

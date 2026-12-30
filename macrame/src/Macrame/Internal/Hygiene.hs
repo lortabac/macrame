@@ -37,6 +37,9 @@ module Macrame.Internal.Hygiene
     punName,
     unpun,
 
+    -- * Opaque forms
+    opaqueExpr,
+
     -- * Scoping ordinary code (used by later checks)
 
     -- | Code with no holes: nothing is renamed.
@@ -709,7 +712,8 @@ letPart fs x
   | otherwise = pure x
 
 -- | The forms of an expression that are wholly opaque. See
--- Note [What is not renamed].
+-- Note [What is not renamed]. "Macrame.Internal.PatternSpread" uses it
+-- too: a fresh list can't be bound inside these forms.
 opaqueExpr :: HsExpr GhcPs -> Bool
 opaqueExpr e = case e of
   HsProc {} -> True

@@ -1,0 +1,11 @@
+PatternDefinition.hs:11:8: error:
+    [Macrame] 'Spread' binds local variables, so it cannot be in a pattern binding at the top level of a declaration body, or in a class or instance body
+
+PatternDefinition.hs:17:10: error:
+    [Macrame] 'Spread' binds local variables, so it cannot be in a pattern binding at the top level of a declaration body, or in a class or instance body
+
+PatternDefinition.hs:23:10: error:
+    [Macrame] 'Spread' binds local variables, so it cannot be in a pattern binding at the top level of a declaration body, or in a class or instance body
+
+PatternDefinition.hs:28:9: error:
+    [Macrame] 'Spread' binds local variables, so it cannot be in a pattern binding at the top level of a declaration body, or in a class or instance body

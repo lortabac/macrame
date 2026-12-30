@@ -83,7 +83,13 @@ recordedError tc = Test "spread pattern: a recorded error is a parse error" $ do
 -- | The extensions that some of the forms need.
 extensions :: [String]
 extensions =
-  ["Arrows", "LambdaCase", "PatternSynonyms", "TemplateHaskell", "ViewPatterns"]
+  [ "Arrows",
+    "LambdaCase",
+    "PatternSynonyms",
+    "TemplateHaskell",
+    "TypeAbstractions",
+    "ViewPatterns"
+  ]
 
 -- | The text of the clause.
 clause :: Source -> String
@@ -116,7 +122,9 @@ operands =
     operand "Spread \"s\"" "Spread[literal]",
     operand "Spread C{}" "Spread[C{}]",
     operand "Spread (xs)" "Spread[(xs)]",
-    operand "Spread @t x" "Spread@"
+    operand "Spread @t x" "Spread@",
+    operand "Spread (+)" "Spread[+]",
+    operand "Spread (:+)" "Spread[:+[]]"
   ]
   where
     operand text shape =
@@ -145,6 +153,7 @@ places =
       "C (Spread xs) (Spread ys)"
       "C[(Spread[xs]), (Spread[ys])]",
     alternative "qualified constructor" "M.C (Spread xs)" "M.C[(Spread[xs])]",
+    alternative "type argument" "C @t (Spread xs)" "C@",
     alternative "two parentheses" "C ((Spread xs))" "C[((Spread[xs]))]",
     declaration "infix equation, in a constructor" "C (Spread xs) <+> y = 0" inC,
     alternative
@@ -203,6 +212,10 @@ places =
 bindings :: [Form]
 bindings =
   [ Form "let" (InExpression "let { C (Spread xs) = v } in 0") binding,
+    Form
+      "let, whole pattern"
+      (InExpression "let { Spread xs = v } in 0")
+      [Found PatternBinding "Spread[xs]"],
     Form "let in do" (InExpression "do { let { C (Spread xs) = v }; w }") binding,
     Form "where" (InExpression "0 where { C (Spread xs) = v }") binding,
     Form "top-level pattern binding" (InDeclarations "C (Spread xs) = v") binding,

@@ -1,0 +1,23 @@
+PatternOneError.hs:11:24: error:
+    [Macrame] In a pattern, 'Spread' can only be an argument of a constructor in prefix form, as in 'C (Spread xs)'
+
+PatternOneError.hs:15:8: error:
+    [Macrame] 'Spread' binds local variables, so it cannot be in a pattern binding at the top level of a declaration body, or in a class or instance body
+
+PatternOneError.hs:19:29: error:
+    [Macrame] 'Spread' cannot be in a pattern inside arrow notation, a Template Haskell splice or a pattern synonym declaration
+
+PatternOneError.hs:22:56: error:
+    [Macrame] 'Spread' cannot be in a pattern inside arrow notation, a Template Haskell splice or a pattern synonym declaration
+
+PatternOneError.hs:25:37: error:
+    [Macrame] In a pattern, the operand of 'Spread' must be the name of a fresh list, as in 'C (Spread xs)'
+
+PatternOneError.hs:28:27: error:
+    [Macrame] 'Each' must be the outermost word of a case alternative's pattern
+
+PatternOneError.hs:31:28: error:
+    [Macrame] In a pattern, the operand of 'Spread' must be the name of a fresh list, as in 'C (Spread xs)'
+
+PatternOneError.hs:31:39: error:
+    [Macrame] In a pattern, the operand of 'Spread' must be the name of a fresh list, as in 'C (Spread xs)'

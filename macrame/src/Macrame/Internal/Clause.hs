@@ -27,6 +27,7 @@ module Macrame.Internal.Clause
     eachApplied,
     eachEquation,
     eachAlternative,
+    eachPattern,
     eachSignature,
     spellingsOutsideLoopLets,
     spellingsInside,
@@ -83,7 +84,7 @@ import GHC.Hs
     Sig (..),
     StmtLR (..),
   )
-import GHC.Parser.Annotation (LocatedN, getLocA, locA)
+import GHC.Parser.Annotation (LocatedN, getLocA, locA, noAnnSrcSpan)
 import GHC.Types.Fixity (LexicalFixity (..))
 import GHC.Types.Name.Occurrence
   ( OccEnv,
@@ -109,7 +110,13 @@ import GHC.Types.SrcLoc
     unLoc,
   )
 import GHC.Utils.Outputable (SDoc, showPprUnsafe)
-import Macrame.Internal.Compat (ConArgs (..), conPatArgs, matchPats, rhsList)
+import Macrame.Internal.Compat
+  ( ConArgs (..),
+    conPatArgs,
+    matchPats,
+    rhsList,
+    withConPat,
+  )
 import Macrame.Internal.Diagnostic
 import Macrame.Internal.Stub (stub)
 import Macrame.Internal.Term (noSyntaxInside)
@@ -516,6 +523,19 @@ eachAlternative m = case (m.m_ctxt, matchPats m) of
           PrefixArgs (_ : _) <- conPatArgs args ->
             Just p
       _ -> Nothing
+
+-- | The pattern after @Each@, as written without the word: @p@ in
+-- @Each p@, @C a b@ in @Each C a b@. Nothing if there are several
+-- patterns and the first is not a constructor alone.
+eachPattern :: LPat GhcPs -> Maybe (LPat GhcPs)
+eachPattern each = case unLoc each of
+  ConPat _ _ args | PrefixArgs (p : ps) <- conPatArgs args -> case (ps, unLoc p) of
+    ([], _) -> Just p
+    (_, ConPat _ c args')
+      | PrefixArgs [] <- conPatArgs args' ->
+          Just (L (noAnnSrcSpan (getLocA each)) (withConPat c ps (unLoc each)))
+    _ -> Nothing
+  _ -> Nothing
 
 -- | The element of a comprehension, if it is a signature @f :: ty@ with
 -- @f@ unqualified and lowercase: the name and the type.

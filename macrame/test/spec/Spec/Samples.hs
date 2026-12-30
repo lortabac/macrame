@@ -281,6 +281,11 @@ builders =
     \h -> spread h (MarkedField UpperSpread),
     \h -> spread h (InExpand LowerSpread),
     \h -> spread h (InExpand UpperSpread),
+    \h -> spread h (SpreadInPattern NotConstructorArgument),
+    \h -> spread h (SpreadInPattern OperandNotAName),
+    \h -> spread h (SpreadInPattern InDefinition),
+    \h -> spread h (SpreadInPattern InHiddenForm),
+    \h -> spread h (SpreadInPattern InGenerator),
     -- Definitions and uses
     \h -> reserved h (KeywordMisused MacroWord Defined),
     \h -> reserved h (KeywordMisused ExpandWord Bound),

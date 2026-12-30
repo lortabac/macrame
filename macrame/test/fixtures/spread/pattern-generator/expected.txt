@@ -1,0 +1,20 @@
+PatternGenerator.hs:9:40: error:
+    [Macrame] 'Spread' cannot be in the pattern of a generator of a loop
+
+PatternGenerator.hs:13:19: error:
+    [Macrame] 'Spread' cannot be in the pattern of a generator of a loop
+
+PatternGenerator.hs:17:46: error:
+    [Macrame] 'Spread' cannot be in the pattern of a generator of a loop
+
+PatternGenerator.hs:21:26: error:
+    [Macrame] 'Spread' cannot be in the pattern of a generator of a loop
+
+PatternGenerator.hs:25:36: error:
+    [Macrame] 'Spread' cannot be in the pattern of a generator of a loop
+
+PatternGenerator.hs:28:37: error:
+    [Macrame] 'Spread' cannot be in the pattern of a generator of a loop
+
+PatternGenerator.hs:31:40: error:
+    [Macrame] 'Spread' cannot be in the pattern of a generator of a loop
