@@ -1,0 +1,59 @@
+PatternTwice.hs:12:62: error:
+    [Macrame] The fresh list 'xs' can be the operand of only one 'Spread'
+      PatternTwice.hs:12:47: first 'Spread'
+      PatternTwice.hs:12:62: this 'Spread'
+
+PatternTwice.hs:16:73: error:
+    [Macrame] The fresh list 'xs' can be the operand of only one 'Spread'
+      PatternTwice.hs:16:53: first 'Spread'
+      PatternTwice.hs:16:73: this 'Spread'
+
+PatternTwice.hs:20:59: error:
+    [Macrame] The fresh list 'xs' can be the operand of only one 'Spread'
+      PatternTwice.hs:20:39: first 'Spread'
+      PatternTwice.hs:20:59: this 'Spread'
+
+PatternTwice.hs:24:47: error:
+    [Macrame] The fresh list 'xs' can be the operand of only one 'Spread'
+      PatternTwice.hs:24:31: first 'Spread'
+      PatternTwice.hs:24:47: this 'Spread'
+
+PatternTwice.hs:24:63: error:
+    [Macrame] The fresh list 'xs' can be the operand of only one 'Spread'
+      PatternTwice.hs:24:31: first 'Spread'
+      PatternTwice.hs:24:63: this 'Spread'
+
+PatternTwice.hs:29:42: error:
+    [Macrame] The fresh list 'xs' can be the operand of only one 'Spread'
+      PatternTwice.hs:29:15: first 'Spread'
+      PatternTwice.hs:29:42: this 'Spread'
+
+PatternTwice.hs:34:38: error:
+    [Macrame] The fresh list 'xs' can be the operand of only one 'Spread'
+      PatternTwice.hs:34:22: first 'Spread'
+      PatternTwice.hs:34:38: this 'Spread'
+
+PatternTwice.hs:40:75: error:
+    [Macrame] The fresh list 'xs' can be the operand of only one 'Spread'
+      PatternTwice.hs:40:41: first 'Spread'
+      PatternTwice.hs:40:75: this 'Spread'
+
+PatternTwice.hs:47:23: error:
+    [Macrame] The fresh list 'xs' can be the operand of only one 'Spread'
+      PatternTwice.hs:46:21: first 'Spread'
+      PatternTwice.hs:47:23: this 'Spread'
+
+PatternTwice.hs:52:60: error:
+    [Macrame] The fresh list 'xs' can be the operand of only one 'Spread'
+      PatternTwice.hs:52:38: first 'Spread'
+      PatternTwice.hs:52:60: this 'Spread'
+
+PatternTwice.hs:57:52: error:
+    [Macrame] The fresh list 'xs' can be the operand of only one 'Spread'
+      PatternTwice.hs:57:22: first 'Spread'
+      PatternTwice.hs:57:52: this 'Spread'
+
+PatternTwice.hs:63:50: error:
+    [Macrame] The fresh list 'xs' can be the operand of only one 'Spread'
+      PatternTwice.hs:63:20: first 'Spread'
+      PatternTwice.hs:63:50: this 'Spread'

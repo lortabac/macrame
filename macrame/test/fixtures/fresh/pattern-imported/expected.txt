@@ -1,0 +1,23 @@
+==================== Macrame: expansion of Lib ====================
+
+module Lib (
+        Pos(..), fields, perConstructor
+    ) where
+import Macrame
+data Pos = Pos Con [Ty]
+fields :: Macro (Pos -> Expr)
+fields = Macro
+perConstructor :: Macro (Var -> Ty -> [Pos] -> Decls)
+perConstructor = Macro
+==================== Macrame: expansion of App ====================
+
+module App where
+import Lib ( Pos(..), fields, perConstructor )
+data P = P Int Bool
+data T = T0 | T1 Int | T2 Bool Char
+useFields :: P -> Int
+useFields = (\ (P _xs%1 _xs%2) -> 1)
+count :: T -> Int
+count (T0) = 1
+count (T1 _xs%1) = 1
+count (T2 _xs%2 _xs%3) = 1

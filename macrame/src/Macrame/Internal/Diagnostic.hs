@@ -56,6 +56,8 @@ module Macrame.Internal.Diagnostic
     SpreadForm (..),
     SpreadProblem (..),
     PatternSpreadProblem (..),
+    FreshNameScope (..),
+    ScopeProblem (..),
 
     -- * Definitions and uses
     ReservedName (..),
@@ -203,6 +205,8 @@ data Diagnostic
     MalformedEach MalformedEach
   | -- | A @spread@ or @Spread@ in the wrong place.
     MalformedSpread MalformedSpread
+  | -- | A fresh list used against the scope of its @Spread@.
+    FreshNameScope FreshNameScope
   | -- | A reserved word (@macro@, @expand@, and in a clause @each@,
     -- @spread@, @Each@, @Spread@) used as a name.
     ReservedName ReservedName
@@ -343,7 +347,7 @@ data TermKind
     UseTerm Shown
   | -- | A macro passed by name, with its sort.
     MacroTerm Shown
-  | -- | At @Var@: a name that is not lowercase.
+  | -- | A name that is not lowercase, where a lowercase one is needed.
     UppercaseName
   | -- | At @Con@: a name that is not uppercase.
     LowercaseName
@@ -351,6 +355,8 @@ data TermKind
     OperatorName
   | -- | A local binder of the body, at any sort but @Expr@.
     LocalBinderTerm
+  | -- | A name the clause doesn't bind.
+    UnboundName
 
 -- Definitions
 
@@ -560,6 +566,19 @@ data PatternSpreadProblem
     InHiddenForm
   | -- | In the pattern of a generator of a loop.
     InGenerator
+
+-- | A fresh list used against the scope of its @Spread@.
+data FreshNameScope = MkFreshNameScope
+  { at :: SrcSpan,
+    list :: RdrName,
+    problem :: ScopeProblem
+  }
+
+-- | What is wrong with the use.
+data ScopeProblem
+  = -- | The operand of a second @Spread@: where the operand of the first
+    -- one is.
+    SpreadTwice SrcSpan
 
 -- Definitions and uses
 
@@ -1108,6 +1127,7 @@ location d = case d of
     MisusedFreshLocals m -> m.at
   MalformedEach p -> p.at
   MalformedSpread p -> p.at
+  FreshNameScope p -> p.at
   ReservedName p -> p.at
   MalformedMetadata p -> p.at
   MalformedShape p -> p.at
@@ -1186,6 +1206,7 @@ level d = case d of
   MalformedNameBinding _ -> Error
   MalformedEach _ -> Error
   MalformedSpread _ -> Error
+  FreshNameScope _ -> Error
   ReservedName _ -> Error
   MalformedMetadata _ -> Error
   MalformedShape _ -> Error

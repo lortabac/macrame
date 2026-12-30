@@ -1,0 +1,59 @@
+PatternOperandSort.hs:8:37: error:
+    [Macrame] Wrong sort in the list of a spread
+        expected: [Local]
+        found:    'tys', a variable of sort [Ty]
+
+PatternOperandSort.hs:11:34: error:
+    [Macrame] Wrong sort in the list of a spread
+        expected: [Local]
+        found:    'e', a variable of sort Expr
+
+PatternOperandSort.hs:14:41: error:
+    [Macrame] Wrong sort in the list of a spread
+        expected: [Local]
+        found:    'C', a variable of sort Con
+
+PatternOperandSort.hs:17:44: error:
+    [Macrame] Wrong sort in the list of a spread
+        expected: [Local]
+        found:    'e', a variable of sort Expr
+
+PatternOperandSort.hs:20:39: error:
+    [Macrame] Wrong sort in the list of a spread
+        expected: [Local]
+        found:    'n', a placeholder of sort Var
+
+PatternOperandSort.hs:24:41: error:
+    [Macrame] Wrong sort in the list of a spread
+        expected: [Local]
+        found:    's', a placeholder of sort Str
+
+PatternOperandSort.hs:28:39: error:
+    [Macrame] Wrong sort in the list of a spread
+        expected: [Local]
+        found:    'ys', a name that the clause does not bind
+
+PatternOperandSort.hs:31:50: error:
+    [Macrame] Wrong sort in the list of a spread
+        expected: [Local]
+        found:    'ys', a local binder of the body
+
+PatternOperandSort.hs:34:41: error:
+    [Macrame] Wrong sort in the list of a spread
+        expected: [Local]
+        found:    'Xs', an uppercase name
+
+PatternOperandSort.hs:37:38: error:
+    [Macrame] Wrong sort in the list of a spread
+        expected: [Local]
+        found:    'ys', a name that the clause does not bind
+
+PatternOperandSort.hs:43:50: error:
+    [Macrame] Wrong sort in the list of a spread
+        expected: [Local]
+        found:    'tys', a variable of sort [Ty]
+
+PatternOperandSort.hs:46:56: error:
+    [Macrame] Wrong sort in the list of a spread
+        expected: [Local]
+        found:    'ys', a local binder of the body

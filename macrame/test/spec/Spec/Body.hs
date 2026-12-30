@@ -728,9 +728,26 @@ spreadTests tc =
 
 patternSpreadTests :: Toolchain -> [Test]
 patternSpreadTests tc =
-  [ -- The allowed form: still Misplaced.
-    rejects tc [] (ex "\\(C (Spread x)) -> x") ["Misplaced Spread"],
-    rejects tc [] (ex "\\(C ((Spread (x)))) -> x") ["Misplaced Spread"],
+  [ -- The allowed form: a site.
+    sites tc [] (ex "\\(C (Spread x)) -> x") [(SpreadSite PatternElements, "x")],
+    sites tc [] (ex "\\(C ((Spread (x)))) -> x") [(SpreadSite PatternElements, "x")],
+    sites
+      tc
+      [vA, vGs]
+      (ex "\\(C a (Spread gs)) -> 1")
+      [(SpreadSite PatternElements, "<gs>"), (PatternSite, "<a>")],
+    sites
+      tc
+      []
+      (abstractions (ex "\\(C @t (Spread x)) -> 1"))
+      [(SpreadSite PatternElements, "x")],
+    sites
+      tc
+      []
+      (ex "\\(C (Spread x) (Spread y)) -> 1")
+      [(SpreadSite PatternElements, "x"), (SpreadSite PatternElements, "y")],
+    -- A loop word is no operand.
+    rejects tc [] (ex "\\(C (Spread each)) -> 1") ["LoopAsName"],
     -- One per reason. The first one is with the misplaced spreads.
     rejects tc [] (ex "\\(C (Spread _)) -> 1") ["OperandNotAName"],
     rejects tc [] (decls ["C (Spread x) = 1"]) ["InDefinition"],
@@ -747,11 +764,19 @@ patternSpreadTests tc =
       ["InHiddenForm"],
     rejects tc [] (synonyms (decls ["pattern P x = Spread x"])) ["InHiddenForm"],
     -- What a binding defines depends on where it is.
-    rejects tc [] (ex "let C (Spread x) = 1 in x") ["Misplaced Spread"],
-    rejects tc [] (decls ["f = 1 where C (Spread x) = 1"]) ["Misplaced Spread"],
+    sites tc [] (ex "let C (Spread x) = 1 in x") [(SpreadSite PatternElements, "x")],
+    sites
+      tc
+      []
+      (decls ["f = 1 where C (Spread x) = 1"])
+      [(SpreadSite PatternElements, "x")],
     rejects tc [] (decls ["class K a where C (Spread x) = 1"]) ["InDefinition"],
     -- A line that is a use is no splice.
-    rejects tc [vK] (decls ["expand k (\\(C (Spread x)) -> x)"]) ["Misplaced Spread"],
+    sites
+      tc
+      [vK]
+      (decls ["expand k (\\(C (Spread x)) -> x)"])
+      [(LineSite, "expand k {e: \\ (C Hole%0) -> x | Hole%0 = x}")],
     rejects tc [] (th (decls ["f (\\(C (Spread x)) -> x)"])) ["InHiddenForm"],
     -- With the reader's other errors.
     rejects
@@ -763,7 +788,7 @@ patternSpreadTests tc =
       tc
       []
       (ex "\\(Spread x) (C (Spread y)) -> 1")
-      ["NotConstructorArgument", "Misplaced Spread"],
+      ["NotConstructorArgument"],
     rejects
       tc
       [vGs]
@@ -798,9 +823,13 @@ patternSpreadTests tc =
       r <- term tc (Snippet.ex "(case v of Spread (expand f -> n) -> n)")
       pure $
         r >>= \t ->
-          expect (map fst (holeKinds t) == [ExprSite]) ("got " ++ show (holeKinds t))
+          expect (map fst (holeKinds t) == [ExprSite]) ("got " ++ show (holeKinds t)),
+    bodyTest "outside a clause, Spread x in a pattern is no site" $ do
+      r <- term tc (Snippet.ex "(case v of C (Spread x) -> x)")
+      pure (r >>= \t -> expect (null (holeKinds t)) ("got " ++ show (holeKinds t)))
   ]
   where
+    abstractions = with ["TypeAbstractions"]
     arrows = with ["Arrows"]
     synonyms = with ["PatternSynonyms"]
     th = with ["TemplateHaskell"]
@@ -1016,6 +1045,27 @@ spreadWriterTests tc =
     -- One positional field that is a spread: not a Spread constructor.
     spreadWrites tc [vAs] (decls ["data T = T (spread as)"]) [] "data T = T",
     spreadWrites tc [vAs] (decls ["data T = T (spread as)"]) [tA] "data T = T A",
+    -- The arguments of a constructor pattern.
+    spreadWrites tc [] (ex "\\(C (Spread xs)) -> 1") [] "\\ (C) -> 1",
+    spreadWrites tc [] (ex "\\(C (Spread xs)) -> 1") [a] "\\ (C a) -> 1",
+    spreadWrites tc [] (ex "\\(C (Spread xs)) -> 1") [a, b] "\\ (C a b) -> 1",
+    spreadWrites tc [] (ex "\\(C x (Spread xs) y) -> 1") [a, b] "\\ (C x a b y) -> 1",
+    spreadWrites
+      tc
+      []
+      (with ["TypeAbstractions"] (ex "\\(C @t (Spread xs)) -> 1"))
+      [a, b]
+      "\\ (C @t a b) -> 1",
+    bodyTest "write: a pattern spread out of a constructor is not written" $ do
+      r <- body tc [vA] (ex "\\a -> 1")
+      pure $
+        r >>= \t -> case t.node of
+          Code c ->
+            let spread _ = Hole (SpreadSite PatternElements) (plainT (List [a]))
+             in expect
+                  (null (writeExpr t {node = Code (withHoles (map spread c.holes) c)}))
+                  "written"
+          _ -> Left ("not code: " ++ shown t),
     bodyTest "write: a spread that is not a list is not written" $ do
       r <- body tc [vGs] (ex "\\y -> f y (spread gs)")
       pure $

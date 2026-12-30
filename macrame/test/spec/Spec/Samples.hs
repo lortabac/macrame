@@ -80,6 +80,7 @@ nameOf d = case d of
   MalformedNameBinding _ -> "MalformedNameBinding"
   MalformedEach _ -> "MalformedEach"
   MalformedSpread _ -> "MalformedSpread"
+  FreshNameScope _ -> "FreshNameScope"
   ReservedName _ -> "ReservedName"
   MalformedMetadata _ -> "MalformedMetadata"
   MalformedShape _ -> "MalformedShape"
@@ -873,6 +874,16 @@ builders =
              "xs",
          \h ->
            termMismatch h InFreshLocalsOperand anyList (VariableTerm (shown "Expr")) "e"
+       ]
+    -- Fresh lists in a pattern.
+    ++ [ \h -> termMismatch h InSpreadList (shown "[Local]") UnboundName "ys",
+         \h ->
+           FreshNameScope
+             MkFreshNameScope
+               { at = h,
+                 list = var "xs",
+                 problem = SpreadTwice (loc "A.hs" 3 16)
+               }
        ]
   where
     throughWrap h =

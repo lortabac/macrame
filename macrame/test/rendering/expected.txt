@@ -143,7 +143,7 @@ Empty.hs:40:1: error:
     [Macrame] 'spread' can only be an argument, or an element of a list, a tuple, a deriving clause, a context or a record declaration
 
 Empty.hs:41:1: error:
-    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, written 'Spread xs'
+    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, as in 'data T = Spread xs', or an argument of a constructor pattern, as in 'C (Spread xs)'
 
 Empty.hs:42:1: error:
     [Macrame] 'spread' cannot be a component of an unboxed or promoted tuple or of a tuple section, an element of an enumeration, the element of a comprehension, an argument after '@', or the operand of another spread
@@ -805,3 +805,13 @@ Empty.hs:207:1: error:
     [Macrame] Wrong sort in the operand of 'freshLocals'
         expected: a list of any sort
         found:    'e', a variable of sort Expr
+
+Empty.hs:208:1: error:
+    [Macrame] Wrong sort in the list of a spread
+        expected: [Local]
+        found:    'ys', a name that the clause does not bind
+
+Empty.hs:209:1: error:
+    [Macrame] The fresh list 'xs' can be the operand of only one 'Spread'
+      A.hs:3:16: first 'Spread'
+      Empty.hs:209:1: this 'Spread'

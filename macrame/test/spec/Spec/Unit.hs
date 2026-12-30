@@ -520,6 +520,7 @@ expectedLevel d = case d of
   MalformedNameBinding _ -> "error"
   MalformedEach _ -> "error"
   MalformedSpread _ -> "error"
+  FreshNameScope _ -> "error"
   ReservedName _ -> "error"
   MalformedMetadata _ -> "error"
   MalformedShape _ -> "error"
@@ -566,6 +567,7 @@ allNames =
     "MalformedNameBinding",
     "MalformedEach",
     "MalformedSpread",
+    "FreshNameScope",
     "ReservedName",
     "MalformedMetadata",
     "MalformedShape",

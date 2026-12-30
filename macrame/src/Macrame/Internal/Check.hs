@@ -192,9 +192,10 @@ Structure: what each sort takes.
 A head variable of the same sort, or a use whose result is that sort,
 fits there too. So does a placeholder: it is a variable of sort Var,
 Con or Str, or [Local] for a fresh list, and only messages tell the two
-apart. Nothing takes a [Local] yet. Anything else is a mismatch. A sort
-variable of the clause is a sort like any other: only a head variable or
-a use of that sort fits it. See Note [Sort variables].
+apart. Anything else is a mismatch. Only the operand of a Spread in a
+pattern takes a [Local]. A sort variable of the clause is a sort
+like any other: only a head variable or a use of that sort fits it. See
+Note [Sort variables].
 
 Code: at Expr and Ty, a term is code. How it may look depends on how it
 was written. In an expression, Expr takes any term (type (..) too) and
@@ -208,6 +209,7 @@ depends on where it stands:
 - a type: Ty, Var or Con;
 - a binder or an operator: Var, or Con for an uppercase name;
 - a pattern variable: Var or Str;
+- the operand of a Spread in a pattern: [Local], a fresh list;
 - a line of declarations: Decls, from a use.
 
 A head variable or a use alone at Expr or Ty is an expression or a
@@ -1371,6 +1373,7 @@ holes env w c t = (\hs -> t {node = Code (withHoles hs c)}) <$> traverse one c.h
         TypeElements -> (.term) <$> codeList env AsType TyCode x
         FieldElements -> exactly (Sort.Annotated (Leaf VarSort) (Leaf TySort)) x
         ConstructorElements -> exactly (Shape constrEntity) x
+        PatternElements -> freshList x
       LoopSite _ -> case x.node of
         Unchecked l -> loopTerm env andThen x l (\env' r -> code env' r)
         _ -> pprPanic "Macrame.Internal.Check.holes" (pprTerm x)
@@ -1378,6 +1381,16 @@ holes env w c t = (\hs -> t {node = Code (withHoles hs c)}) <$> traverse one c.h
       Code k -> holes env' w k r
       _ -> pprPanic "Macrame.Internal.Check.holes" (pprTerm r)
     exactly s = sorted env (inSpreadList AsType) (Sort.List s)
+    -- The operand of a Spread in a pattern: a fresh list.
+    freshList x = case x.node of
+      Bound b
+        | b.sort == freshListSort -> pure x
+        | otherwise -> notFresh (boundTerm env (unLoc b.name) b.sort) x
+      Ident i
+        | localBinder env i -> notFresh LocalBinderTerm x
+        | UpperName <- nameForm i.name -> notFresh UppercaseName x
+      _ -> notFresh UnboundName x
+    notFresh = mismatch env InSpreadList (sortShown freshListSort)
     byCase x = case x.node of
       Bound b | UpperName <- nameForm (unLoc b.name) -> ConHole
       _ -> VarHole

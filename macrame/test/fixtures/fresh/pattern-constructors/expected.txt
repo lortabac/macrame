@@ -1,0 +1,26 @@
+==================== Macrame: expansion of PatternConstructors ====================
+
+module PatternConstructors where
+import Data.Functor.Identity qualified as I
+import Macrame
+data P = P Int Bool
+data Point = Point Int Bool
+data Pos = Pos Con [Ty]
+fixed :: Macro ([Ty] -> Expr)
+fixed = Macro
+useFixed :: P -> Int
+useFixed = (\ (P _xs%1 _xs%2) -> 1)
+qualified_ :: Macro ([Ty] -> Expr)
+qualified_ = Macro
+useQualified :: I.Identity Int -> Int
+useQualified = (\ (I.Identity _xs%1) -> 1)
+variable :: Macro (Pos -> Expr)
+variable = Macro
+useVariable :: P -> Int
+useVariable = (\ (P _xs%1 _xs%2) -> 1)
+qualifiedArgument :: I.Identity Int -> Int
+qualifiedArgument = (\ (I.Identity _xs%1) -> 1)
+placeholder :: Macro (Var -> [Ty] -> Expr)
+placeholder = Macro
+usePlaceholder :: Point -> Int
+usePlaceholder = (\ (Point _xs%1 _xs%2) -> 1)

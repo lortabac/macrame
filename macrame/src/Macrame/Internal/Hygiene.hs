@@ -26,6 +26,11 @@ module Macrame.Internal.Hygiene
     locallyBound,
     unusedLocals,
 
+    -- * Spreads in patterns
+    PatternSpread (..),
+    ListOrigin (..),
+    spreadClashes,
+
     -- * Fresh names
     freshName,
     isFreshName,
@@ -53,13 +58,15 @@ import Control.Monad (ap, foldM, liftM, when)
 import Data.Char (isDigit)
 import Data.Data (Data, gmapM, gmapQ, gmapQi, gmapT)
 import Data.Foldable (toList, traverse_)
-import Data.List (nubBy)
+import Data.Function (on)
+import Data.List (find, inits, nubBy, sortBy)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust, isNothing, listToMaybe)
 import Data.Proxy (Proxy (..))
 import Data.Set (Set)
 import Data.Set qualified as Set
+import Data.Traversable (mapAccumM)
 import Data.Type.Equality ((:~:) (..))
 import Data.Typeable (cast, eqT, typeOf, typeRep, typeRepTyCon)
 import GHC.Data.FastString (LexicalFastString (..), fsLit)
@@ -100,7 +107,7 @@ import GHC.Hs
     StmtLR (..),
   )
 import GHC.LanguageExtensions qualified as LangExt
-import GHC.Parser.Annotation (LocatedN, getLocA, noAnnSrcSpan)
+import GHC.Parser.Annotation (LocatedN, getLocA, noAnn, noAnnSrcSpan)
 import GHC.Types.Name.Occurrence
   ( OccName,
     isTvOcc,
@@ -111,10 +118,18 @@ import GHC.Types.Name.Occurrence
     occNameString,
   )
 import GHC.Types.Name.Reader (RdrName (..), rdrNameOcc)
-import GHC.Types.SrcLoc (GenLocated (..), RealSrcSpan, SrcSpan (..), unLoc)
+import GHC.Types.SrcLoc
+  ( GenLocated (..),
+    RealSrcSpan,
+    SrcSpan (..),
+    getLoc,
+    leftmost_smallest,
+    unLoc,
+  )
 import GHC.Utils.Monad.State.Strict (State, evalState, get, gets, modify, put, runState)
 import GHC.Utils.Outputable (text)
 import GHC.Utils.Panic (pprPanic)
+import Language.Haskell.Syntax.Extension (noExtField)
 import Macrame.Internal.Compat
   ( SpecialiseParts (..),
     bindsList,
@@ -128,9 +143,17 @@ import Macrame.Internal.Diagnostic
     UnusedMacroLocal (MkUnusedMacroLocal),
   )
 import Macrame.Internal.Diagnostic qualified as Diagnostic
+import Macrame.Internal.NameBinding
+  ( BindingValue (..),
+    NameBinding (..),
+    NameBindings,
+    nameBindings,
+  )
 import Macrame.Internal.Regroup (isApart)
 import Macrame.Internal.Term
-  ( Code,
+  ( Bound (MkBound),
+    Code,
+    Elements (..),
     Hole (..),
     Identifier (..),
     Loop (..),
@@ -139,6 +162,7 @@ import Macrame.Internal.Term
     Piece (..),
     Qualifier (..),
     RepeatedSyntax (..),
+    SiteKind (..),
     Syntax (..),
     Term (..),
     Use (..),
@@ -148,6 +172,7 @@ import Macrame.Internal.Term
     useWithArguments,
     withHoles,
   )
+import Macrame.Internal.Walk (bareWord, patSpread)
 
 {- Note [Hygiene]
 
@@ -185,6 +210,14 @@ identical.
 The read body still has raw loops. scopingOf walks them too: their
 loop variables and let placeholders hide outer binders. Renaming runs
 only on checked bodies, which have no raw loops.
+
+In a raw loop, a Spread in a pattern has no hole yet. Its operand is
+walked as a use of a name, or it would be a binder.
+
+The operand of a Spread in a pattern is a hole, and its placeholder is
+no binder. The walk also records these Spreads, with the binding that
+makes each list, since a list can be the operand of only one Spread
+(spreadClashes). A Spread in a loop counts once, for all the copies.
 
 See Note [What is not renamed].
 -}
@@ -238,8 +271,27 @@ data Scoping = Scoping
   { binders :: [Binder],
     occurrences :: [Occurrence],
     -- | Where the opaque forms are.
-    opaqueForms :: [SrcSpan]
+    opaqueForms :: [SrcSpan],
+    -- | In the order the walk met them, which is not source order.
+    patternSpreads :: [PatternSpread]
   }
+
+-- | A @Spread@ in a pattern, as written: one for all the copies of a
+-- loop.
+data PatternSpread = PatternSpread
+  { -- | The operand, a fresh list.
+    list :: LocatedN RdrName,
+    origin :: ListOrigin
+  }
+
+-- | Which binding makes a fresh list. Two lists can have one spelling:
+-- the lets of two loops side by side.
+data ListOrigin
+  = -- | A binding of the where part.
+    InWherePart
+  | -- | Where the placeholder is bound.
+    InLoopLet SrcSpan
+  deriving (Eq)
 
 -- | A binder, unique within one walk.
 newtype BinderId = BinderId Int
@@ -337,6 +389,24 @@ unusedLocals ta macro t =
     take 1 (occNameString (rdrNameOcc (unLoc b.written))) /= "_"
   ]
 
+-- | An error at each @Spread@ of a fresh list but the leftmost one, in
+-- source order.
+spreadClashes :: TypeArguments -> Term -> [Diagnostic]
+spreadClashes ta t =
+  [ FreshNameScope
+      Diagnostic.MkFreshNameScope
+        { Diagnostic.at = place s,
+          Diagnostic.list = unLoc s.list,
+          Diagnostic.problem = Diagnostic.SpreadTwice (place first)
+        }
+  | (s, before) <- zip sorted (inits sorted),
+    Just first <- [find (sameList s) before]
+  ]
+  where
+    sorted = sortBy (leftmost_smallest `on` place) (scopingOf ta t).patternSpreads
+    place s = getLocA s.list
+    sameList a b = unLoc a.list == unLoc b.list && a.origin == b.origin
+
 -- | @_name%n@, in the namespace of the name.
 freshName :: FreshCount -> RdrName -> RdrName
 freshName (FreshCount n) r = case r of
@@ -364,17 +434,31 @@ data Env = Env
     visibility :: Visibility,
     -- | The role of a name met as it is, outside an expression or a
     -- pattern.
-    nameRole :: Role
+    nameRole :: Role,
+    -- | The fresh lists of the lets of the loops around, and where they
+    -- are bound.
+    freshLists :: Map LexicalFastString SrcSpan
   }
 
 -- | The same scope, after something that may bind names unseen.
 possiblyBound :: Env -> Env
 possiblyBound env =
-  Env {scope = env.scope, visibility = PossiblyBound, nameRole = env.nameRole}
+  Env
+    { scope = env.scope,
+      visibility = PossiblyBound,
+      nameRole = env.nameRole,
+      freshLists = env.freshLists
+    }
 
 -- | The same scope, for names of another role.
 withRole :: Role -> Env -> Env
-withRole r env = Env {scope = env.scope, visibility = env.visibility, nameRole = r}
+withRole r env =
+  Env
+    { scope = env.scope,
+      visibility = env.visibility,
+      nameRole = r,
+      freshLists = env.freshLists
+    }
 
 -- | A spelling in scope.
 data Entry
@@ -385,7 +469,13 @@ data Entry
 
 -- | Nothing in scope.
 emptyEnv :: Env
-emptyEnv = Env {scope = Map.empty, visibility = Visible, nameRole = PlainUse}
+emptyEnv =
+  Env
+    { scope = Map.empty,
+      visibility = Visible,
+      nameRole = PlainUse,
+      freshLists = Map.empty
+    }
 
 -- | Whether the walk renames, or only records.
 data Mode
@@ -416,7 +506,12 @@ data St = St
     -- | Whether the tree being walked changed.
     changed :: Bool,
     -- | The facts of the kept nodes. See 'gatherBody'.
-    facts :: Map Key Facts
+    facts :: Map Key Facts,
+    -- | The holes, of the code being walked, that are the operand of a
+    -- @Spread@ in a pattern.
+    spreadHoles :: Set Int,
+    -- | Last first.
+    foundSpreads :: [PatternSpread]
   }
 
 -- | The walk.
@@ -437,7 +532,9 @@ start m ta (FreshCount n) fs =
       visited = Set.empty,
       edited = Set.empty,
       changed = False,
-      facts = fs
+      facts = fs,
+      spreadHoles = Set.empty,
+      foundSpreads = []
     }
 
 -- | What a walk recorded.
@@ -446,7 +543,8 @@ scopingFrom s =
   Scoping
     { binders = Map.elems s.foundBinders,
       occurrences = reverse s.foundOccurrences,
-      opaqueForms = reverse s.foundOpaque
+      opaqueForms = reverse s.foundOpaque,
+      patternSpreads = reverse s.foundSpreads
     }
 
 -- | How a name is spelled, as a key of the scope.
@@ -572,30 +670,57 @@ piece env p = (\fs -> p {fields = fs}) <$> traverse (term env) p.fields
 -- | A checked loop: its lists and what it repeats. The binders of the
 -- repeated term are shared by the copies.
 loop :: Env -> Loop -> M Loop
-loop env l =
-  (\qs r -> MkLoop {at = l.at, qualifiers = qs, repeated = r})
-    <$> traverse qualifier l.qualifiers
-    <*> term env l.repeated
+loop env l = do
+  (env', qs) <- mapAccumM qualifier env l.qualifiers
+  r <- term env' l.repeated
+  pure MkLoop {at = l.at, qualifiers = qs, repeated = r}
   where
-    qualifier q = case q of
-      Generator p xs -> Generator p <$> term env xs
-      LetBindings _ -> pure q
+    qualifier e q = case q of
+      Generator p xs -> (\xs' -> (e, Generator p xs')) <$> term e xs
+      LetBindings ns -> pure (withFreshLists ns e, q)
+
+-- | The scope after a loop's let: its fresh lists are known.
+withFreshLists :: NameBindings -> Env -> Env
+withFreshLists ns env = env {freshLists = Map.union new env.freshLists}
+  where
+    new =
+      Map.fromList
+        [ (spellingOf (rdrNameOcc (unLoc b.placeholder)), getLocA b.placeholder)
+        | b <- nameBindings ns,
+          FreshList _ <- [b.value]
+        ]
 
 -- | A raw loop, for scoping only. See Note [Hygiene].
 unchecked :: Env -> LoopSyntax -> M ()
 unchecked env l = do
-  env' <- foldM qualifier env l.qualifiers
+  env' <- foldM qualifier env (map withoutSpreads l.qualifiers)
   case l.repeated of
-    ElementSyntax e -> () <$ syntax env' e
-    EquationSyntax b -> () <$ syntax env' b
-    AlternativeSyntax m -> () <$ syntax env' m
-    SignatureSyntax s -> () <$ syntax env' s
+    ElementSyntax e -> () <$ syntax env' (withoutSpreads e)
+    EquationSyntax b -> () <$ syntax env' (withoutSpreads b)
+    AlternativeSyntax m -> () <$ syntax env' (withoutSpreads m)
+    SignatureSyntax s -> () <$ syntax env' (withoutSpreads s)
   where
     qualifier e (L _ q) = case q of
       BindStmt _ p xs -> hide (patNames p) e <$ syntax e xs
       -- Name bindings: nothing to scope.
       LetStmt _ bs -> pure (hide (groupNamesOf Map.empty bs) e)
       _ -> e <$ syntax e q
+
+-- | Raw loop syntax with each @Spread xs@ in a pattern as the view
+-- pattern @xs -> _@: the operand is a use of a name, not a binder. An
+-- operand that is not a bare word gives @_@. Only for raw loops: in
+-- module code @Spread@ is an ordinary name.
+withoutSpreads :: forall a. (Data a) => a -> a
+withoutSpreads x
+  | Just Refl <- eqT @a @(LPat GhcPs),
+    Just operand <- patSpread x =
+      let wild = L (getLoc x) (WildPat noExtField)
+          use n = L (noAnnSrcSpan (getLocA n)) (HsVar noExtField n)
+       in case bareWord operand of
+            Just n -> L (getLoc x) (ViewPat noAnn (use n) wild)
+            Nothing -> wild
+  | noSyntaxInside x = x
+  | otherwise = gmapT withoutSpreads x
 
 -- | Opaque code: its tree, then the holes not reached. It is rebuilt
 -- only if something changed.
@@ -608,6 +733,9 @@ codeIn env c = do
       { holes = Map.fromList (zip [0 ..] (map (.term) c.holes)),
         visited = Set.empty,
         edited = Set.empty,
+        spreadHoles =
+          Set.fromList
+            [i | (i, h) <- zip [0 ..] c.holes, h.site == SpreadSite PatternElements],
         changed = False
       }
   -- The tree, entering holes at their placeholders.
@@ -618,7 +746,13 @@ codeIn env c = do
     AltSyntax a -> AltSyntax <$> syntax env a
   treeChanged <- gets (.changed)
   -- The holes not reached, with an empty scope.
-  let empty = Env {scope = Map.empty, visibility = Visible, nameRole = env.nameRole}
+  let empty =
+        Env
+          { scope = Map.empty,
+            visibility = Visible,
+            nameRole = env.nameRole,
+            freshLists = env.freshLists
+          }
   traverse_ (enter empty) [0 .. length c.holes - 1]
   -- Rebuild if needed, and put the outer code's holes back.
   inner <- get
@@ -633,6 +767,7 @@ codeIn env c = do
       { holes = outer.holes,
         visited = outer.visited,
         edited = outer.edited,
+        spreadHoles = outer.spreadHoles,
         changed = outer.changed || treeChanged || holesChanged
       }
   pure c'
@@ -645,7 +780,12 @@ enter env i = do
   s <- get
   case Map.lookup i s.holes of
     Just t | not (Set.member i s.visited) -> do
-      put s {visited = Set.insert i s.visited, changed = False}
+      put
+        s
+          { visited = Set.insert i s.visited,
+            changed = False,
+            foundSpreads = spreads s t ++ s.foundSpreads
+          }
       t' <- term env t
       ch <- gets (.changed)
       modify $ \x ->
@@ -655,6 +795,16 @@ enter env i = do
             changed = s.changed
           }
     _ -> pure ()
+  where
+    -- A Spread in a pattern, if the hole is its operand.
+    spreads s t =
+      [ PatternSpread {list = n, origin = originOf n}
+      | Set.member i s.spreadHoles,
+        Bound (MkBound n _) <- [t.node]
+      ]
+    originOf n =
+      maybe InWherePart InLoopLet $
+        Map.lookup (spellingOf (rdrNameOcc (unLoc n))) env.freshLists
 
 -- Syntax
 

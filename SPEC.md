@@ -1594,10 +1594,10 @@ renderShape (Rect x1 x2) = unwords ("Rect" : [show x1, show x2])
 ```
 
 `x1` and `x2` stand for fresh names, spelled as section 6 says.
-Section 9 has the whole macro. The fresh binding and the sort `Local`
-are implemented **(verified: fixtures)**. The uses of a fresh list are
-not yet (section 15.2): each one is an error. The name
-`FreshNameScope` is provisional.
+Section 9 has the whole macro. The fresh binding, the sort `Local` and
+`Spread` in a pattern are implemented **(verified: fixtures)**.
+Reading a fresh list is not yet (section 15.2): a generator over one,
+or a `spread` of one, is an error.
 
 This first version is small on purpose. A fresh name stays in the
 clause that makes it, `Spread` binds only in the arguments of a
@@ -1999,15 +1999,20 @@ f (C (Spread xs)) = expand m [spread xs]           -- passes them to a macro
 
 **In a pattern.** `Spread xs`, as an argument of a constructor
 pattern, stands for one variable pattern per name of the fresh list
-`xs`, in order. Not implemented yet (section 15.2). What is refused
-below as `MalformedSpread` is implemented **(verified: fixtures)**.
+`xs`, in order. Implemented, with the rules of the list below and the
+first of the four scope rules **(verified: fixtures)**. The other
+three are about reading a fresh list, which is not implemented yet
+(section 15.2).
 
 - An empty list contributes nothing: `C (Spread xs)` is then the
-  pattern `C`.
+  pattern `C`. In a `let` or `where` binding, GHC then warns that the
+  pattern binds no variables (`-Wunused-pattern-binds`)
+  **(verified)**.
 - The operand is a fresh list, written as a bare word. Any other bare
-  word is `SortMismatch`: a variable or a placeholder of another
-  sort, or a name that the clause does not bind. Such a name is never
-  read as a pattern variable.
+  word is `SortMismatch`: a variable or a placeholder of another sort,
+  or a name that the clause does not bind. Such a name is never read
+  as a pattern variable. One of the four words of
+  [Repetition](#repetition) is a `ReservedName`, here as everywhere.
 - A bare word is an unqualified identifier, of either case. So
   `Spread Xs` is `SortMismatch`: a fresh list is lowercase. An
   operand that is not a bare word is `MalformedSpread`: `_`, a
@@ -2036,7 +2041,10 @@ below as `MalformedSpread` is implemented **(verified: fixtures)**.
   `Each C (Spread xs) | … -> e` and `each f (C (Spread xs)) | … = e`.
 - The pattern of a generator of a loop is not a pattern of the body:
   it is read against a sort (section 5). `Spread` cannot be written
-  there (`MalformedSpread`).
+  there (`MalformedSpread`). The left side of a `let` qualifier, or of
+  an item of the `where` part, is not one either: only a name binding
+  can stand there (`MalformedNameBinding`), also inside the forms of
+  the last bullet.
 - In any other place of a pattern, `Spread` is an error
   (`MalformedSpread`): as a function argument (`f (Spread xs) = …`,
   `\(Spread xs) -> …`), in a tuple or a list pattern, in a record
@@ -2788,8 +2796,8 @@ constructors one by one with a recursive helper, since a list of
 helper outputs one equation per constructor, and the equations are
 joined ([above](#expanding-a-declaration-macro)). The fields of a
 positional constructor are bound with a fresh list and a `Spread` in
-a pattern (section 7). None of this is implemented yet
-(section 15.2).
+a pattern (section 7). Reading a fresh list is not implemented yet
+(section 15.2), so neither are these examples.
 
 **A fold: rendering a value.**
 
@@ -4320,23 +4328,25 @@ chain **(verified)**.
   `descOf` is marked as used like that of any macro **(verified)**, and
   the type is local, so there is no new dependency.
 
-**Fresh names and `Spread` in a pattern** (section 7). Not implemented
-yet, except where a note says so. The other notes come from reading
-the code, not from trying.
+**Fresh names and `Spread` in a pattern** (section 7). Reading a fresh
+list is not implemented yet. The notes on it come from reading the
+code, not from trying.
 
-- The reader already knows `Spread p` in a pattern, and refuses it. It
-  becomes a site of its own, like the spread sites of expressions and
-  types.
-- The writer gets one more container: the arguments of a constructor
-  pattern.
+- `Spread xs` as an argument of a constructor pattern is a site of its
+  own, like the spread sites of expressions and types. Its placeholder
+  is a pattern variable **(verified: fixtures)**.
+- The writer has one more container: the arguments of a constructor
+  pattern **(verified: fixtures)**.
 - Expansion carries the counter of fresh names. A fresh binding takes
   numbers from it, after the local binders of the body
   **(verified: fixtures)**.
-- The hygiene walk must not take the placeholder of the spread for a
-  local binder. It already knows the scope of each pattern, which is
-  what the scope check needs. The qualifiers of a loop stand where
-  guards do, and the walk already reads them outside the loop's
-  patterns.
+- The hygiene walk does not take the placeholder of the spread for a
+  local binder, as for any placeholder **(verified: fixtures)**. The
+  same walk, run on the checked body, counts the `Spread`s of each
+  fresh list. It already knows the scope of each pattern, which is
+  what the rest of the scope check needs. The qualifiers of a loop
+  stand where guards do, and the walk already reads them outside the
+  loop's patterns.
 - The leaf sort `Local` is implemented. It touches the sort checker
   and the matching of sort variables. The exhaustiveness check needed
   no change: it treats every leaf alike. Neither did the macro
@@ -4494,8 +4504,6 @@ left to the implementation:
   module that provides a macro is correct but coarse. A finer scheme,
   such as a dependency on a hash of the macro table, is optional
   (section 14).
-- **The name `FreshNameScope`** (section 7). It is provisional, and is
-  settled when the scope check of fresh names is implemented.
 
 The limits of repetition (no record fields by name, no two lists in
 step, no choice per element) are not open questions; they are listed
@@ -4614,13 +4622,14 @@ be settled with the spikes:
     expressions a `[Str]`. That holds in code and in a list read
     against `[Expr]` or `[Ty]`, a parameter of sort `[a]` included
     **(verified: fixtures)**. A fresh binding is implemented too, with
-    the sort `Local` **(verified: fixtures)**. The rest is not
-    implemented: the uses of a fresh list, and `Spread` in a pattern. Of
-    that rest, the forms of `Spread` in a pattern that section 7 refuses
-    are reported **(verified: fixtures)**, and the parsing of the others
-    has been tried (below); the design was judged by reading this
-    document and the code (section 14). The examples that use fresh
-    names, in sections 7 and 9, are not fixtures.
+    the sort `Local`, and so is `Spread` in a pattern: the forms that
+    section 7 refuses as `MalformedSpread`, the pattern that binds a
+    fresh list, and the limit of one `Spread` per list **(verified:
+    fixtures)**. The rest is not implemented: reading a fresh list,
+    with a generator or a `spread`, and the scope rules for a read.
+    Its design was judged by reading this document and the code
+    (section 14). The examples that read a fresh list, in sections 7
+    and 9, are not fixtures.
     `Spread` in a pattern parses to the same pattern on every supported
     GHC, in the places and with the operands that section 7 names, the
     refused ones included, when the extensions that the surrounding

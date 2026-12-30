@@ -1,0 +1,17 @@
+PatternReservedOperand.hs:8:41: error:
+    [Macrame] 'each' is reserved and cannot be used as an ordinary name in a macro clause
+
+PatternReservedOperand.hs:11:43: error:
+    [Macrame] 'spread' is reserved and cannot be used as an ordinary name in a macro clause
+
+PatternReservedOperand.hs:14:41: error:
+    [Macrame] 'Each' is reserved and cannot be used as an ordinary name in a macro clause
+
+PatternReservedOperand.hs:17:43: error:
+    [Macrame] 'Spread' is reserved and cannot be used as an ordinary name in a macro clause
+
+PatternReservedOperand.hs:20:42: error:
+    [Macrame] 'expand' is reserved and cannot be bound
+
+PatternReservedOperand.hs:23:41: error:
+    [Macrame] 'macro' is reserved and cannot be bound

@@ -1,17 +1,17 @@
 MisplacedConstructor.hs:12:16: error:
-    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, written 'Spread xs'
+    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, as in 'data T = Spread xs', or an argument of a constructor pattern, as in 'C (Spread xs)'
 
 MisplacedConstructor.hs:15:24: error:
-    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, written 'Spread xs'
+    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, as in 'data T = Spread xs', or an argument of a constructor pattern, as in 'C (Spread xs)'
 
 MisplacedConstructor.hs:18:20: error:
-    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, written 'Spread xs'
+    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, as in 'data T = Spread xs', or an argument of a constructor pattern, as in 'C (Spread xs)'
 
 MisplacedConstructor.hs:21:26: error:
-    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, written 'Spread xs'
+    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, as in 'data T = Spread xs', or an argument of a constructor pattern, as in 'C (Spread xs)'
 
 MisplacedConstructor.hs:24:29: error:
-    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, written 'Spread xs'
+    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, as in 'data T = Spread xs', or an argument of a constructor pattern, as in 'C (Spread xs)'
 
 MisplacedConstructor.hs:27:27: error:
     [Macrame] In a pattern, 'Spread' can only be an argument of a constructor in prefix form, as in 'C (Spread xs)'
@@ -20,31 +20,31 @@ MisplacedConstructor.hs:30:33: error:
     [Macrame] In a pattern, 'Spread' can only be an argument of a constructor in prefix form, as in 'C (Spread xs)'
 
 MisplacedConstructor.hs:34:17: error:
-    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, written 'Spread xs'
+    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, as in 'data T = Spread xs', or an argument of a constructor pattern, as in 'C (Spread xs)'
 
 MisplacedConstructor.hs:39:17: error:
-    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, written 'Spread xs'
+    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, as in 'data T = Spread xs', or an argument of a constructor pattern, as in 'C (Spread xs)'
 
 MisplacedConstructor.hs:45:7: error:
-    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, written 'Spread xs'
+    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, as in 'data T = Spread xs', or an argument of a constructor pattern, as in 'C (Spread xs)'
 
 MisplacedConstructor.hs:50:20: error:
-    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, written 'Spread xs'
+    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, as in 'data T = Spread xs', or an argument of a constructor pattern, as in 'C (Spread xs)'
 
 MisplacedConstructor.hs:55:14: error:
-    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, written 'Spread xs'
+    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, as in 'data T = Spread xs', or an argument of a constructor pattern, as in 'C (Spread xs)'
 
 MisplacedConstructor.hs:60:14: error:
-    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, written 'Spread xs'
+    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, as in 'data T = Spread xs', or an argument of a constructor pattern, as in 'C (Spread xs)'
 
 MisplacedConstructor.hs:65:14: error:
-    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, written 'Spread xs'
+    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, as in 'data T = Spread xs', or an argument of a constructor pattern, as in 'C (Spread xs)'
 
 MisplacedConstructor.hs:70:14: error:
-    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, written 'Spread xs'
+    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, as in 'data T = Spread xs', or an argument of a constructor pattern, as in 'C (Spread xs)'
 
 MisplacedConstructor.hs:75:14: error:
-    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, written 'Spread xs'
+    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, as in 'data T = Spread xs', or an argument of a constructor pattern, as in 'C (Spread xs)'
 
 MisplacedConstructor.hs:80:14: error:
-    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, written 'Spread xs'
+    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, as in 'data T = Spread xs', or an argument of a constructor pattern, as in 'C (Spread xs)'

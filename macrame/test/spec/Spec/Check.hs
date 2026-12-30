@@ -1379,7 +1379,8 @@ placeholderTests tc =
       (inResult "same" "Var" "'expand same label', a use of sort Str")
   ]
 
--- | A fresh list, @xs@. Nothing takes it yet, a sort variable included.
+-- | A fresh list, @xs@. Only a @Spread@ in a pattern takes it. A sort
+-- variable doesn't.
 freshListTests :: Toolchain -> [Test]
 freshListTests tc =
   [ -- At a known sort.
@@ -1420,6 +1421,24 @@ freshListTests tc =
       (ds "data T = T {spread :: xs}")
       (Body ReturnsDecls)
       (inSpread "[Var ::: Ty]" xs),
+    -- A Spread in a pattern.
+    fresh
+      (ex "\\(C (Spread xs)) -> 1")
+      (At expr)
+      (ok "{e: \\ (C Hole%0) -> 1 | Hole%0 = <xs>}"),
+    fresh (ex "\\(C (Spread tys)) -> 1") (At expr) (inSpread "[Local]" tysFound),
+    fresh
+      (ex "\\(C (Spread ys)) -> 1")
+      (At expr)
+      (inSpread "[Local]" "'ys', a name that the clause does not bind"),
+    fresh
+      (ex "\\(C (Spread Xs)) -> 1")
+      (At expr)
+      (inSpread "[Local]" "'Xs', an uppercase name"),
+    fresh
+      (ex "\\ys (C (Spread ys)) -> 1")
+      (At expr)
+      (inSpread "[Local]" "'ys', a local binder of the body"),
     -- The list of a generator.
     fresh (ex "each [1 | x <- xs]") (At (listOf expr)) (inGenerator "a list of any sort"),
     fresh
@@ -1452,8 +1471,10 @@ freshListTests tc =
         ("e", expr),
         ("v", varS),
         ("es", listOf expr),
-        ("vars", listOf varS)
+        ("vars", listOf varS),
+        ("tys", listOf tyS)
       ]
+    tysFound = "'tys', a variable of sort [Ty]"
     xs = "'xs', a placeholder of sort [Local]"
     inExpr = Outermost UseInExpression
     inGenerator e = mismatchIn "in the list of a generator" e xs

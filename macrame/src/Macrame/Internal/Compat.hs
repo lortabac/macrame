@@ -51,6 +51,7 @@ module Macrame.Internal.Compat
     h98PrefixFields,
     h98RecordFields,
     gadtRecordFields,
+    prefixPatArgs,
 
     -- * Hygiene
     SpecialiseParts (..),
@@ -777,6 +778,25 @@ gadtRecordFields ::
 gadtRecordFields k d = case d of
   RecConGADT x (L l fs) -> Just (RecConGADT x . L l <$> k fs)
   _ -> Nothing
+
+-- | Change the arguments of a constructor pattern in prefix form;
+-- Nothing for other forms. Before 9.14 type arguments are a list apart,
+-- which stays. From 9.14 they are among the arguments, so the function
+-- gets them too.
+prefixPatArgs ::
+  (Applicative f) =>
+  ([LPat GhcPs] -> f [LPat GhcPs]) ->
+  HsConPatDetails GhcPs ->
+  Maybe (f (HsConPatDetails GhcPs))
+#if MIN_VERSION_ghc(9,14,0)
+prefixPatArgs k d = case d of
+  PrefixCon ps -> Just (PrefixCon <$> k ps)
+  _ -> Nothing
+#else
+prefixPatArgs k d = case d of
+  PrefixCon ts ps -> Just (PrefixCon ts <$> k ps)
+  _ -> Nothing
+#endif
 
 -- | A copy of an H98 constructor, with no doc.
 prefixConFrom :: LocatedN RdrName -> [PrefixField] -> ConDecl GhcPs -> ConDecl GhcPs

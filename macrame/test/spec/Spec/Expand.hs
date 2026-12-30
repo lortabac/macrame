@@ -1170,7 +1170,7 @@ loopTests tc =
     prefixM =
       ["macro prefixL vs = each [n | v <- vs, let n = show (dropPrefix \"get\" v)]"]
 
--- | Nothing can use a fresh list yet, so these look at the numbers that
+-- | Nothing can read a fresh list yet, so these look at the numbers that
 -- the binders of a nested use get after it.
 freshTests :: Toolchain -> [Test]
 freshTests tc =

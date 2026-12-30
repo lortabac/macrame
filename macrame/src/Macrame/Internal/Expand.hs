@@ -239,7 +239,8 @@ metadata is dropped. A tuple left with one part is that part, with the
 tuple's metadata after its own; with none it is (). An application
 left with no argument is its function, with the metadata after its
 own. A spread site in code gets the list as its term: the writer puts
-the elements in.
+the elements in. In a pattern the elements are fresh names, and they
+bind.
 
 Loops: a loop becomes the list of its copies. Its qualifiers run left
 to right, with the bindings so far: a generator's list is
@@ -1274,6 +1275,7 @@ holeLanding env c i h = case h.site of
   OperatorSite -> atName
   SpreadSite ExprElements -> Just ValueLanding
   SpreadSite TypeElements -> Just TypeLanding
+  SpreadSite PatternElements -> Just BinderLanding
   SpreadSite _ -> Nothing
   LoopSite _ -> Nothing
   LineSite -> Nothing

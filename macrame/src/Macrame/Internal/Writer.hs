@@ -83,7 +83,7 @@ import GHC.Types.Name.Occurrence
   )
 import GHC.Types.Name.Reader (RdrName (..))
 import GHC.Types.SourceText (IntegralLit (..), SourceText (..))
-import GHC.Types.SrcLoc (GenLocated (..), SrcSpan, unLoc)
+import GHC.Types.SrcLoc (GenLocated (..), SrcSpan, getLoc, unLoc)
 import GHC.Utils.Lexeme (isLexCon, isLexVarId)
 import Language.Haskell.Syntax.Extension (noExtField)
 import Macrame.Internal.Compat
@@ -100,6 +100,7 @@ import Macrame.Internal.Compat
     newRecordField,
     prefixConFrom,
     prefixFields,
+    prefixPatArgs,
     recordConFrom,
     recordFieldForm,
     recordFieldLabels,
@@ -303,8 +304,8 @@ filled c x = do
   if hasPlaceholder y then Nothing else Just y
 
 -- | Fill each placeholder by where it stands: an expression, a type, or
--- a name. A spread's placeholder gives the elements, in the containers
--- that take them, and a loop's the copies.
+-- a name. A spread's placeholder gives the elements, or in a constructor
+-- pattern one variable per fresh name, and a loop's the copies.
 fill :: forall a. (Data a) => [Hole] -> a -> Maybe a
 fill hs x
   -- A whole list, so a line can become several declarations. All of it
@@ -332,6 +333,10 @@ fill hs x
           Ident _ -> gmapM (fill hs) x
           Lit l | StringLit s <- l.value -> Just (L (noAnnSrcSpan t.at) (stringPat l s))
           _ -> Nothing
+      -- First the spreads, then the parts as usual.
+      ConPat ext c args
+        | Just spliced <- prefixPatArgs (fmap concat . traverse patPart) args ->
+            spliced >>= \args' -> gmapM (fill hs) (L (getLoc x) (ConPat ext c args'))
       _ -> gmapM (fill hs) x
   -- The name keeps the argument's location.
   | Just Refl <- eqT @a @(LocatedN RdrName) = case x of
@@ -344,6 +349,20 @@ fill hs x
   | noSyntaxInside x = Just x
   | otherwise = gmapM (fill hs) x
   where
+    -- An argument of a constructor pattern: a spread gives one variable
+    -- per name.
+    patPart :: LPat GhcPs -> Maybe [LPat GhcPs]
+    patPart p = case unLoc p of
+      VarPat _ (L _ r)
+        | Just sp <- spreadOf hs r,
+          PatternElements <- sp.elements ->
+            traverse variable =<< listed sp
+      _ -> Just [p]
+    variable t = case t.node of
+      Ident i ->
+        Just . L (noAnnSrcSpan i.at) . VarPat noExtField $
+          name i.at (exprName (emitted i))
+      _ -> Nothing
     -- A spread's or a loop's placeholder can't stand for one term.
     hole n = case listToMaybe (drop n hs) of
       Just h | SpreadSite _ <- h.site -> Nothing

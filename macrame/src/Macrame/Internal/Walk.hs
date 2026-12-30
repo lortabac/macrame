@@ -29,6 +29,7 @@ module Macrame.Internal.Walk
     exprSpread,
     typeSpread,
     patSpread,
+    bareWord,
 
     -- * Walking
     walk,
@@ -350,6 +351,19 @@ patSpread lp = case unLoc lp of
       PrefixArgs [p] <- conPatArgs args ->
         Just p
   _ -> Nothing
+
+-- | The operand of a @Spread@ in a pattern as a bare word: an
+-- unqualified name that is not an operator, maybe in parentheses.
+bareWord :: LPat GhcPs -> Maybe (LocatedN RdrName)
+bareWord lp = case unLoc lp of
+  ParPat _ p -> bareWord p
+  VarPat _ n -> plain n
+  ConPat _ n args | PrefixArgs [] <- conPatArgs args -> plain n
+  _ -> Nothing
+  where
+    plain n = case unLoc n of
+      Unqual o | not (isSymOcc o) -> Just n
+      _ -> Nothing
 
 -- | Which spread word a name is, unqualified.
 spreadWord :: RdrName -> Maybe SpreadForm
