@@ -1,0 +1,86 @@
+PatternPlace.hs:15:8: error:
+    [Macrame] In a pattern, 'Spread' can only be an argument of a constructor in prefix form, as in 'C (Spread xs)'
+
+PatternPlace.hs:20:5: error:
+    [Macrame] In a pattern, 'Spread' can only be an argument of a constructor in prefix form, as in 'C (Spread xs)'
+
+PatternPlace.hs:25:11: error:
+    [Macrame] In a pattern, 'Spread' can only be an argument of a constructor in prefix form, as in 'C (Spread xs)'
+
+PatternPlace.hs:30:6: error:
+    [Macrame] In a pattern, 'Spread' can only be an argument of a constructor in prefix form, as in 'C (Spread xs)'
+
+PatternPlace.hs:36:10: error:
+    [Macrame] In a pattern, 'Spread' can only be an argument of a constructor in prefix form, as in 'C (Spread xs)'
+
+PatternPlace.hs:40:20: error:
+    [Macrame] In a pattern, 'Spread' can only be an argument of a constructor in prefix form, as in 'C (Spread xs)'
+
+PatternPlace.hs:43:33: error:
+    [Macrame] In a pattern, 'Spread' can only be an argument of a constructor in prefix form, as in 'C (Spread xs)'
+
+PatternPlace.hs:46:25: error:
+    [Macrame] In a pattern, 'Spread' can only be an argument of a constructor in prefix form, as in 'C (Spread xs)'
+
+PatternPlace.hs:49:28: error:
+    [Macrame] In a pattern, 'Spread' can only be an argument of a constructor in prefix form, as in 'C (Spread xs)'
+
+PatternPlace.hs:52:31: error:
+    [Macrame] In a pattern, 'Spread' can only be an argument of a constructor in prefix form, as in 'C (Spread xs)'
+
+PatternPlace.hs:55:40: error:
+    [Macrame] In a pattern, 'Spread' can only be an argument of a constructor in prefix form, as in 'C (Spread xs)'
+
+PatternPlace.hs:58:24: error:
+    [Macrame] In a pattern, 'Spread' can only be an argument of a constructor in prefix form, as in 'C (Spread xs)'
+
+PatternPlace.hs:61:28: error:
+    [Macrame] In a pattern, 'Spread' can only be an argument of a constructor in prefix form, as in 'C (Spread xs)'
+
+PatternPlace.hs:64:37: error:
+    [Macrame] In a pattern, 'Spread' can only be an argument of a constructor in prefix form, as in 'C (Spread xs)'
+
+PatternPlace.hs:67:35: error:
+    [Macrame] In a pattern, 'Spread' can only be an argument of a constructor in prefix form, as in 'C (Spread xs)'
+
+PatternPlace.hs:70:27: error:
+    [Macrame] In a pattern, 'Spread' can only be an argument of a constructor in prefix form, as in 'C (Spread xs)'
+
+PatternPlace.hs:73:35: error:
+    [Macrame] In a pattern, 'Spread' can only be an argument of a constructor in prefix form, as in 'C (Spread xs)'
+
+PatternPlace.hs:76:34: error:
+    [Macrame] In a pattern, 'Spread' can only be an argument of a constructor in prefix form, as in 'C (Spread xs)'
+
+PatternPlace.hs:79:40: error:
+    [Macrame] In a pattern, 'Spread' can only be an argument of a constructor in prefix form, as in 'C (Spread xs)'
+
+PatternPlace.hs:82:35: error:
+    [Macrame] In a pattern, 'Spread' can only be an argument of a constructor in prefix form, as in 'C (Spread xs)'
+
+PatternPlace.hs:85:42: error:
+    [Macrame] In a pattern, 'Spread' can only be an argument of a constructor in prefix form, as in 'C (Spread xs)'
+
+PatternPlace.hs:88:27: error:
+    [Macrame] In a pattern, 'Spread' can only be an argument of a constructor in prefix form, as in 'C (Spread xs)'
+
+PatternPlace.hs:91:30: error:
+    [Macrame] In a pattern, 'Spread' can only be an argument of a constructor in prefix form, as in 'C (Spread xs)'
+
+PatternPlace.hs:94:30: error:
+    [Macrame] In a pattern, 'Spread' can only be an argument of a constructor in prefix form, as in 'C (Spread xs)'
+
+PatternPlace.hs:97:36: error:
+    [Macrame] In a pattern, 'Spread' can only be an argument of a constructor in prefix form, as in 'C (Spread xs)'
+
+PatternPlace.hs:100:41: error:
+    [Macrame] In a pattern, 'Spread' can only be an argument of a constructor in prefix form, as in 'C (Spread xs)'
+
+PatternPlace.hs:103:34: error:
+    [Macrame] In a pattern, 'Spread' can only be an argument of a constructor in prefix form, as in 'C (Spread xs)'
+
+PatternPlace.hs:106:44: error:
+    [Macrame] In a pattern, 'Spread' can only be an argument of a constructor in prefix form, as in 'C (Spread xs)'
+
+PatternPlace.hs:110:13: error:
+    [Macrame] In a pattern, 'Spread' can only be an argument of a constructor in prefix form, as in 'C (Spread xs)'

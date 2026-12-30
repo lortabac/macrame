@@ -1999,7 +1999,8 @@ f (C (Spread xs)) = expand m [spread xs]           -- passes them to a macro
 
 **In a pattern.** `Spread xs`, as an argument of a constructor
 pattern, stands for one variable pattern per name of the fresh list
-`xs`, in order. Not implemented yet (section 15.2).
+`xs`, in order. Not implemented yet (section 15.2). What is refused
+below as `MalformedSpread` is implemented **(verified: fixtures)**.
 
 - An empty list contributes nothing: `C (Spread xs)` is then the
   pattern `C`.
@@ -2010,14 +2011,19 @@ pattern, stands for one variable pattern per name of the fresh list
 - A bare word is an unqualified identifier, of either case. So
   `Spread Xs` is `SortMismatch`: a fresh list is lowercase. An
   operand that is not a bare word is `MalformedSpread`: `_`, a
-  qualified name, anything larger.
+  qualified name, anything larger. Parentheses around the word are
+  ignored, and so are those around the `Spread`: `C ((Spread (xs)))`
+  is `C (Spread xs)`.
 - `Spread _` does not stand for the remaining fields: without a list,
   the number of fields is not known. `C{}` ignores every field, and a
   fresh list that nothing reads ignores some.
 - Each name is bound as a plain variable. There is no strictness
   mark, no type annotation and no sub-pattern per field.
 - The constructor is written in prefix form. It can be a fixed
-  constructor, an uppercase variable or an uppercase placeholder.
+  constructor, an uppercase variable or an uppercase placeholder. It
+  can have type arguments: `C @t (Spread xs)`.
+- `Spread` itself takes no type argument: `Spread @t xs` is a
+  `ReservedName` **(verified: fixtures)**.
 - Fixed patterns can stand on either side: `C a (Spread xs) _`. Two
   spreads can stand in one pattern, with two lists:
   `C (Spread xs) (Spread ys)`.
@@ -2044,7 +2050,8 @@ pattern, stands for one variable pattern per name of the fresh list
   binders (section 6), and a fresh name never defines anything there.
 - Nor can a pattern inside a form that the hygiene rule does not look
   into (`MalformedSpread`): arrow notation, a Template Haskell splice,
-  a pattern synonym declaration.
+  a pattern synonym declaration. This holds for everything written
+  inside the form, the arguments of an `expand` included.
 
 A fresh list is bound like a variable of the pattern where its
 `Spread` stands. Four rules, all checked when the macro is defined
@@ -4336,8 +4343,10 @@ the code, not from trying.
   tables, which hold the text of a clause **(verified for the tables:
   a fixture uses a fresh binding of another module)**.
 - Substitution reaches inside arrow notation, splices and pattern
-  synonym declarations, but the hygiene walk does not. So the refusals there need a check of their
-  own.
+  synonym declarations, but the hygiene walk does not. So a check of
+  its own refuses a `Spread` in a pattern there **(verified:
+  fixtures)**. Reads of a fresh list there have to be refused too,
+  which is not done yet.
 - For the sorts that a `spread` in code takes, the checker changed in
   four places: a spread site in opaque code; a spread in a list, a
   tuple or an application read as a term in code; a spread in a list
@@ -4607,15 +4616,16 @@ be settled with the spikes:
     **(verified: fixtures)**. A fresh binding is implemented too, with
     the sort `Local` **(verified: fixtures)**. The rest is not
     implemented: the uses of a fresh list, and `Spread` in a pattern. Of
-    that rest, only the parsing of `Spread` in a pattern has been tried
-    (below); the design was judged by reading this document and the code
-    (section 14). The examples that use fresh names, in sections 7 and
-    9, are not fixtures.
+    that rest, the forms of `Spread` in a pattern that section 7 refuses
+    are reported **(verified: fixtures)**, and the parsing of the others
+    has been tried (below); the design was judged by reading this
+    document and the code (section 14). The examples that use fresh
+    names, in sections 7 and 9, are not fixtures.
     `Spread` in a pattern parses to the same pattern on every supported
     GHC, in the places and with the operands that section 7 names, the
     refused ones included, when the extensions that the surrounding
     syntax needs are on **(verified: unit tests)**. So the plugin can
-    refuse each form with its own error.
+    tell the forms apart.
 
 ### 15.3 Set aside
 

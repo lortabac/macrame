@@ -1,0 +1,53 @@
+PatternHidden.hs:13:33: error:
+    [Macrame] 'Spread' cannot be in a pattern inside arrow notation, a Template Haskell splice or a pattern synonym declaration
+
+PatternHidden.hs:16:36: error:
+    [Macrame] 'Spread' cannot be in a pattern inside arrow notation, a Template Haskell splice or a pattern synonym declaration
+
+PatternHidden.hs:19:45: error:
+    [Macrame] 'Spread' cannot be in a pattern inside arrow notation, a Template Haskell splice or a pattern synonym declaration
+
+PatternHidden.hs:22:52: error:
+    [Macrame] 'Spread' cannot be in a pattern inside arrow notation, a Template Haskell splice or a pattern synonym declaration
+
+PatternHidden.hs:25:50: error:
+    [Macrame] 'Spread' cannot be in a pattern inside arrow notation, a Template Haskell splice or a pattern synonym declaration
+
+PatternHidden.hs:28:66: error:
+    [Macrame] 'Spread' cannot be in a pattern inside arrow notation, a Template Haskell splice or a pattern synonym declaration
+
+PatternHidden.hs:31:28: error:
+    [Macrame] 'Spread' cannot be in a pattern inside arrow notation, a Template Haskell splice or a pattern synonym declaration
+
+PatternHidden.hs:34:34: error:
+    [Macrame] 'Spread' cannot be in a pattern inside arrow notation, a Template Haskell splice or a pattern synonym declaration
+
+PatternHidden.hs:37:41: error:
+    [Macrame] 'Spread' cannot be in a pattern inside arrow notation, a Template Haskell splice or a pattern synonym declaration
+
+PatternHidden.hs:40:40: error:
+    [Macrame] 'Spread' cannot be in a pattern inside arrow notation, a Template Haskell splice or a pattern synonym declaration
+
+PatternHidden.hs:43:45: error:
+    [Macrame] 'Spread' cannot be in a pattern inside arrow notation, a Template Haskell splice or a pattern synonym declaration
+
+PatternHidden.hs:46:53: error:
+    [Macrame] 'Spread' cannot be in a pattern inside arrow notation, a Template Haskell splice or a pattern synonym declaration
+
+PatternHidden.hs:50:15: error:
+    [Macrame] 'Spread' cannot be in a pattern inside arrow notation, a Template Haskell splice or a pattern synonym declaration
+
+PatternHidden.hs:55:13: error:
+    [Macrame] 'Spread' cannot be in a pattern inside arrow notation, a Template Haskell splice or a pattern synonym declaration
+
+PatternHidden.hs:60:23: error:
+    [Macrame] 'Spread' cannot be in a pattern inside arrow notation, a Template Haskell splice or a pattern synonym declaration
+
+PatternHidden.hs:66:24: error:
+    [Macrame] 'Spread' cannot be in a pattern inside arrow notation, a Template Haskell splice or a pattern synonym declaration
+
+PatternHidden.hs:73:10: error:
+    [Macrame] 'Spread' cannot be in a pattern inside arrow notation, a Template Haskell splice or a pattern synonym declaration
+
+PatternHidden.hs:79:28: error:
+    [Macrame] 'Spread' cannot be in a pattern inside arrow notation, a Template Haskell splice or a pattern synonym declaration

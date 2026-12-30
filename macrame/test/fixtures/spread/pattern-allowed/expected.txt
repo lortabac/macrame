@@ -1,0 +1,74 @@
+PatternAllowed.hs:14:36: error:
+    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, written 'Spread xs'
+
+PatternAllowed.hs:17:31: error:
+    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, written 'Spread xs'
+
+PatternAllowed.hs:20:28: error:
+    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, written 'Spread xs'
+
+PatternAllowed.hs:23:23: error:
+    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, written 'Spread xs'
+
+PatternAllowed.hs:27:11: error:
+    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, written 'Spread xs'
+
+PatternAllowed.hs:33:13: error:
+    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, written 'Spread xs'
+
+PatternAllowed.hs:37:27: error:
+    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, written 'Spread xs'
+
+PatternAllowed.hs:40:28: error:
+    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, written 'Spread xs'
+
+PatternAllowed.hs:45:16: error:
+    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, written 'Spread xs'
+
+PatternAllowed.hs:49:31: error:
+    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, written 'Spread xs'
+
+PatternAllowed.hs:52:34: error:
+    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, written 'Spread xs'
+
+PatternAllowed.hs:55:43: error:
+    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, written 'Spread xs'
+
+PatternAllowed.hs:58:33: error:
+    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, written 'Spread xs'
+
+PatternAllowed.hs:58:48: error:
+    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, written 'Spread xs'
+
+PatternAllowed.hs:61:38: error:
+    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, written 'Spread xs'
+
+PatternAllowed.hs:64:46: error:
+    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, written 'Spread xs'
+
+PatternAllowed.hs:68:16: error:
+    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, written 'Spread xs'
+
+PatternAllowed.hs:74:16: error:
+    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, written 'Spread xs'
+
+PatternAllowed.hs:78:42: error:
+    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, written 'Spread xs'
+
+PatternAllowed.hs:81:40: error:
+    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, written 'Spread xs'
+
+PatternAllowed.hs:84:40: error:
+    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, written 'Spread xs'
+
+PatternAllowed.hs:87:34: error:
+    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, written 'Spread xs'
+
+PatternAllowed.hs:90:47: error:
+    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, written 'Spread xs'
+
+PatternAllowed.hs:94:14: error:
+    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, written 'Spread xs'
+
+PatternAllowed.hs:99:20: error:
+    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, written 'Spread xs'

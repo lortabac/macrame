@@ -331,6 +331,24 @@ message d = case d of
         "The field of 'Spread' cannot have a strictness mark or an UNPACK or \
         \NOUNPACK pragma"
     InExpand f -> spreadForm f <+> text "cannot be a direct argument of 'expand'"
+    SpreadInPattern NotConstructorArgument ->
+      text
+        "In a pattern, 'Spread' can only be an argument of a constructor in \
+        \prefix form, as in 'C (Spread xs)'"
+    SpreadInPattern OperandNotAName ->
+      text
+        "In a pattern, the operand of 'Spread' must be the name of a fresh list, \
+        \as in 'C (Spread xs)'"
+    SpreadInPattern InDefinition ->
+      text
+        "'Spread' binds local variables, so it cannot be in a pattern binding at \
+        \the top level of a declaration body, or in a class or instance body"
+    SpreadInPattern InHiddenForm ->
+      text
+        "'Spread' cannot be in a pattern inside arrow notation, a Template \
+        \Haskell splice or a pattern synonym declaration"
+    SpreadInPattern InGenerator ->
+      text "'Spread' cannot be in the pattern of a generator of a loop"
   ReservedName p -> line $ case p.use of
     KeywordMisused k u ->
       quoted (keyword k) <+> text "is reserved and cannot be" <+> keywordUse u

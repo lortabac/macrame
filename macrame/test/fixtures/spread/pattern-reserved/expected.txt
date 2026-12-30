@@ -1,0 +1,23 @@
+PatternReserved.hs:10:34: error:
+    [Macrame] 'Spread' is reserved and cannot be used as an ordinary name in a macro clause
+
+PatternReserved.hs:13:37: error:
+    [Macrame] 'Spread' is reserved and cannot be used as an ordinary name in a macro clause
+
+PatternReserved.hs:16:37: error:
+    [Macrame] 'Spread' is reserved and cannot be used as an ordinary name in a macro clause
+
+PatternReserved.hs:19:33: error:
+    [Macrame] 'Spread' is reserved and cannot be used as an ordinary name in a macro clause
+
+PatternReserved.hs:22:32: error:
+    [Macrame] 'Spread' is reserved and cannot be used as an ordinary name in a macro clause
+
+PatternReserved.hs:25:38: error:
+    [Macrame] 'Spread' is reserved and cannot be used as an ordinary name in a macro clause
+
+PatternReserved.hs:28:36: error:
+    [Macrame] 'Spread' is reserved and cannot be used as an ordinary name in a macro clause
+
+PatternReserved.hs:31:41: error:
+    [Macrame] 'Spread' is reserved and cannot be used as a tag in a macro clause

@@ -55,6 +55,7 @@ module Macrame.Internal.Diagnostic
     MalformedSpread (..),
     SpreadForm (..),
     SpreadProblem (..),
+    PatternSpreadProblem (..),
 
     -- * Definitions and uses
     ReservedName (..),
@@ -543,6 +544,22 @@ data SpreadProblem
     MarkedField SpreadForm
   | -- | A direct argument of @expand@.
     InExpand SpreadForm
+  | -- | In a pattern.
+    SpreadInPattern PatternSpreadProblem
+
+-- | What is wrong with a @Spread@ in a pattern. See Note [Spread in
+-- patterns] in "Macrame.Internal.PatternSpread".
+data PatternSpreadProblem
+  = -- | Not an argument of a constructor in prefix form.
+    NotConstructorArgument
+  | -- | The operand is not an unqualified name.
+    OperandNotAName
+  | -- | In a pattern binding that defines names of the using module.
+    InDefinition
+  | -- | Inside arrow notation, a splice or a pattern synonym.
+    InHiddenForm
+  | -- | In the pattern of a generator of a loop.
+    InGenerator
 
 -- Definitions and uses
 

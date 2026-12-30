@@ -44,7 +44,7 @@ import Data.Data (Data, gmapM, gmapQ)
 import Data.Foldable (toList, traverse_)
 import Data.Functor.Compose (Compose (..))
 import Data.List (sortBy)
-import Data.List.NonEmpty (NonEmpty (..))
+import Data.List.NonEmpty (NonEmpty (..), appendList)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust, listToMaybe)
@@ -142,6 +142,7 @@ import Macrame.Internal.Clause
     eachAlternative,
     eachApplied,
     eachEquation,
+    eachPattern,
     eachSignature,
     exprEach,
     keywordOf,
@@ -157,7 +158,6 @@ import Macrame.Internal.Compat
     rhsList,
     simpleMatch,
     stringLiteral,
-    withConPat,
     withMatchPats,
   )
 import Macrame.Internal.Compat qualified as Compat
@@ -181,6 +181,7 @@ import Macrame.Internal.Diagnostic
     UnknownTag (..),
     location,
   )
+import Macrame.Internal.PatternSpread (patternSpreads)
 import Macrame.Internal.Regroup (markApart)
 import Macrame.Internal.Scope (Entity, toGlobal)
 import Macrame.Internal.Sort (Sort)
@@ -217,6 +218,7 @@ import Macrame.Internal.Walk
     exprSpread,
     exprUse,
     lineUse,
+    patSpread,
     stripPar,
     typeSpread,
     typeUse,
@@ -308,6 +310,9 @@ A misplaced form gets one problem, the first that applies:
 3. InParentheses;
 4. MarkedField.
 
+A Spread in a pattern can have a better reason than Misplaced: see
+Note [Spread in patterns] in "Macrame.Internal.PatternSpread".
+
 The checker adds InStructure. The span is the form; for a record field
 it is the label.
 
@@ -346,6 +351,9 @@ sorts] in "Macrame.Internal.Check".
 An Each that is not the whole pattern of a case alternative is
 EachNotOutermost, wherever it is: Each a : as, f (Each x), a \cases
 alternative, a generator pattern.
+
+A Spread in the pattern of a generator has its own error: see Note
+[Spread in patterns] in "Macrame.Internal.PatternSpread".
 
 Loop forms are looked at before spreads and reserved words. An each
 that is not in front of a comprehension, or a binding of each that is
@@ -447,12 +455,16 @@ readTypeUse tags here =
 -- | Read an expression body, with the head's variables.
 readBodyExpr ::
   (Applicative m) => Tags m -> Module -> Variables -> LHsExpr GhcPs -> m (Got Term)
-readBodyExpr tags here variables = getCompose . expr (clauseEnv tags here variables)
+readBodyExpr tags here variables e =
+  getCompose $
+    withPatternSpreads (ExprSyntax e) (expr (clauseEnv tags here variables) e)
 
 -- | Read a type body (inside @[t| |]@), with the head's variables.
 readBodyType ::
   (Applicative m) => Tags m -> Module -> Variables -> LHsType GhcPs -> m (Got Term)
-readBodyType tags here variables = getCompose . ty (clauseEnv tags here variables)
+readBodyType tags here variables t =
+  getCompose $
+    withPatternSpreads (TySyntax t) (ty (clauseEnv tags here variables) t)
 
 -- | Read a declarations body (inside @[d| |]@), with the head's
 -- variables. Always opaque code; the span is the quotation's.
@@ -465,7 +477,24 @@ readBodyDecls ::
   [LHsDecl GhcPs] ->
   m (Got Term)
 readBodyDecls tags here variables at ds =
-  getCompose (opaque (clauseEnv tags here variables) (DeclsSyntax ds) at)
+  getCompose $
+    withPatternSpreads s (opaque (clauseEnv tags here variables) s at)
+  where
+    s = DeclsSyntax ds
+
+-- | A body as read, with the errors of the spreads in its patterns.
+-- They replace the reader's own error at the same place. See
+-- Note [Spread in patterns] in "Macrame.Internal.PatternSpread".
+withPatternSpreads :: (Functor m) => Syntax -> Reading m Term -> Reading m Term
+withPatternSpreads s r = case patternSpreads s of
+  [] -> r
+  d : ds -> Compose (Rejected . together <$> getCompose r)
+    where
+      together g = (d :| ds) `appendList` others g
+      others g = case g of
+        Got _ -> []
+        Rejected es -> filter elsewhere (toList es)
+      elsewhere e = location e `notElem` map location (d : ds)
 
 -- | Read the code a loop repeats, with the variables in scope. See
 -- Note [Loops].
@@ -1596,18 +1625,20 @@ sweepDecl cx ld = case ld of
   _ -> gmapM (sweep cx) ld
 
 -- | A head variable as a pattern variable is a pattern site. In clause
--- mode, @Spread p@ is a misplaced spread.
+-- mode, @Spread p@ is a misplaced spread, unless there is a better
+-- reason: see Note [Spread in patterns] in
+-- "Macrame.Internal.PatternSpread".
 sweepPat :: SweepEnv -> LPat GhcPs -> Sweep (LPat GhcPs)
 sweepPat cx lp = case lp of
   L l (VarPat x n@(L nl r))
     | Just srt <- boundSort cx.variables r ->
         (\i -> L l (VarPat x (L nl (placeholder i varName))))
           <$> addSite PatternSite (AName n srt)
-  L l (ConPat _ (L _ (Unqual o)) args)
+  _
     | InClause <- cx.mode,
-      occNameString o == "Spread",
-      PrefixArgs [_] <- conPatArgs args ->
-        lp <$ refuse (locA l) (Misplaced UpperSpread)
+      Just _ <- patSpread lp ->
+        lp <$ refuse (getLocA lp) (Misplaced UpperSpread)
+  L l (ConPat _ (L _ (Unqual o)) args)
     | InClause <- cx.mode,
       occNameString o == "Each",
       PrefixArgs (_ : _) <- conPatArgs args ->
@@ -1814,27 +1845,23 @@ equationLoop (L bl b) (L ml m) = case (m.m_ctxt, matchPats m) of
 -- repeats @C a b@.
 alternativeLoop ::
   LMatch GhcPs (LHsExpr GhcPs) -> LPat GhcPs -> Either (NonEmpty Diagnostic) LoopSyntax
-alternativeLoop (L ml m) each = case unLoc each of
-  ConPat _ _ args | PrefixArgs (p : ps) <- conPatArgs args -> case (ps, unLoc p) of
-    ([], _) -> loop p []
-    (_, ConPat _ c args')
-      | PrefixArgs [] <- conPatArgs args' ->
-          loop (L (noAnnSrcSpan at) (withConPat c ps (unLoc each))) []
-    _ -> loop p [Just (eachError at EachPatternNotOne)]
-  _ -> Left (eachError at EachNotOutermost :| [])
+alternativeLoop (L ml m) each =
+  loopChecked
+    (oneRhs at m ++ onePattern ++ qualifiersOf at m)
+    MkLoopSyntax
+      { word = at,
+        at = locA ml,
+        qualifiers = guardsOf m,
+        repeated =
+          AlternativeSyntax
+            (L ml (withMatchPats [repeats] m {m_grhss = withoutGuards m.m_grhss}))
+      }
   where
     at = getLocA each
-    loop p shape =
-      loopChecked
-        (oneRhs at m ++ shape ++ qualifiersOf at m)
-        MkLoopSyntax
-          { word = at,
-            at = locA ml,
-            qualifiers = guardsOf m,
-            repeated =
-              AlternativeSyntax
-                (L ml (withMatchPats [p] m {m_grhss = withoutGuards m.m_grhss}))
-          }
+    -- With EachPatternNotOne the loop fails, so the pattern is not read.
+    (repeats, onePattern) = case eachPattern each of
+      Just p -> (p, [])
+      Nothing -> (each, [Just (eachError at EachPatternNotOne)])
 
 -- | One right side.
 oneRhs :: SrcSpan -> Match GhcPs (LHsExpr GhcPs) -> [Maybe Diagnostic]
@@ -1874,29 +1901,34 @@ badQualifier qs =
 
 -- | The problems of the patterns of the qualifiers, in source order:
 -- reserved words, Each. A generator pattern is a pattern of a macro, as
--- a head is: a loop word after ':@' is a tag there.
+-- a head is: a loop word after ':@' is a tag there. A @Spread@ in a let
+-- is left out: only a name can stand there, so the let has its own error.
 qualifierRefusals :: [ExprLStmt GhcPs] -> [Diagnostic]
 qualifierRefusals qs =
   sortBy (\a b -> leftmost_smallest (location a) (location b)) (tags ++ others)
   where
     tags = concat [loopTags p | L _ (BindStmt _ p _) <- qs]
-    others =
-      [ d
-      | Refused d <- reverse end.found,
-        location d `notElem` map location tags
-      ]
+    others = filter (\d -> location d `notElem` map location tags) (concatMap refusals qs)
     cx = SweepEnv {variables = Map.empty, mode = InClause}
-    ((), end) = runState (traverse_ qualifier qs) SweepState {count = 0, found = []}
-    qualifier q = case unLoc q of
-      BindStmt _ p _ -> () <$ sweepPat cx p
-      LetStmt _ (HsValBinds _ (ValBinds _ bs _)) -> traverse_ lhs (bindsList bs)
-      _ -> pure ()
+    refusals q = case unLoc q of
+      BindStmt _ p _ -> refused (sweepPat cx p)
+      LetStmt _ (HsValBinds _ (ValBinds _ bs _)) ->
+        filter (not . isSpread) (refused (traverse_ lhs (bindsList bs)))
+      _ -> []
+    refused :: Sweep a -> [Diagnostic]
+    refused s = [d | Refused d <- reverse end.found]
+      where
+        (_, end) = runState s SweepState {count = 0, found = []}
+    isSpread d = case d of
+      MalformedSpread _ -> True
+      _ -> False
     lhs lb = case unLoc lb of
       FunBind {fun_id = n} -> () <$ sweepName cx NameSite n
       PatBind {pat_lhs = p} -> () <$ sweepPat cx p
       _ -> pure ()
 
--- | The loop words used as tags after ':@' in a pattern.
+-- | The loop words used as tags after ':@' in a pattern. @Spread p@ is
+-- a spread, not a tag.
 loopTags :: (Data a) => a -> [Diagnostic]
 loopTags x = case cast x of
   Just (L _ (ConPat _ (L _ (Unqual o)) args) :: LPat GhcPs)
@@ -1908,6 +1940,7 @@ loopTags x = case cast x of
     | otherwise -> concat (gmapQ loopTags x)
   where
     tagOf t = case unLoc (stripParPat t) of
+      _ | Just _ <- patSpread (stripParPat t) -> []
       ConPat _ (L l r) _ | Just w <- loopWordOf r -> [reservedLoop (locA l) w LoopAsTag]
       _ -> []
     stripParPat p = case unLoc p of
