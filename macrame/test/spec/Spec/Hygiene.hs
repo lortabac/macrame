@@ -8,15 +8,19 @@ module Spec.Hygiene
 where
 
 import Control.Exception (SomeException, evaluate, try)
-import Data.List (sort)
+import Data.List (elemIndex, sort, sortBy)
 import Data.Set qualified as Set
+import GHC.Hs (HsModule (..))
+import GHC.Parser.Annotation (getLocA)
 import GHC.Types.Name.Occurrence (mkVarOcc, occNameString)
 import GHC.Types.Name.Reader (RdrName, mkRdrUnqual, rdrNameOcc)
-import GHC.Types.SrcLoc (unLoc)
+import GHC.Types.SrcLoc (leftmost_smallest, unLoc)
 import GHC.Utils.Outputable (defaultSDocContext, ppr, showSDocOneLine)
 import Macrame.Internal.Diagnostic
   ( Diagnostic (..),
+    FreshNameScope (..),
     LocalBinder (..),
+    ScopeProblem (..),
     UnusedMacroLocal (..),
   )
 import Macrame.Internal.Hygiene
@@ -24,21 +28,26 @@ import Macrame.Internal.Hygiene
     FreshCount (..),
     NewName (..),
     Occurrence (..),
+    PatternSpread (..),
     Renaming (..),
     Role (..),
     Scoping (..),
     TypeArguments (..),
     Visibility (..),
+    emptyEnv,
     freshName,
     isFreshName,
     locallyBound,
     renameLocals,
+    scopeSyntax,
     scopingOf,
+    spreadClashes,
     unusedLocals,
   )
-import Macrame.Internal.Sort (Result (..))
+import Macrame.Internal.Sort (Result (..), freshListSort)
 import Macrame.Internal.Term (Term, pprTerm)
 import Spec.Check (Source, Vars, checkedText, ds, ex, readTextIn)
+import Spec.Parse (parseModuleText)
 import Spec.Pattern (conS, expr, listOf)
 import Spec.Session (Toolchain)
 import Spec.Test (Test (..), Verdict (..))
@@ -51,6 +60,7 @@ hygieneTests tc =
     ++ opaqueTests tc
     ++ scopingTests tc
     ++ loopTests tc
+    ++ patternSpreadTests tc
 
 -- Helpers
 
@@ -435,4 +445,84 @@ loopTests tc =
         Left e -> FailedWith e
         Right t ->
           let got = printed (rename 1 t).term
+           in if got == want then Passed else FailedWith ("got " ++ show got)
+
+-- | A @Spread@ in a pattern: no binder, and one per fresh list.
+patternSpreadTests :: Toolchain -> [Test]
+patternSpreadTests tc =
+  [ binds tc "the operand is no binder" fresh (ex "\\(P (Spread xs)) -> 1") [],
+    renames
+      tc
+      "the binders next to a spread are renamed"
+      fresh
+      (ex "\\(C a (Spread xs)) -> a")
+      "{e: \\ (C _a%1 Hole%0) -> _a%1 | Hole%0 = <xs>}",
+    binds
+      tc
+      "in a raw loop, the operand is no binder"
+      exprs
+      (ex "each [ \\(P (Spread ys)) -> n | n <- xs ]")
+      [],
+    -- The binder and the operand.
+    onBody tc "in a raw loop, the operand can be a local binder" exprs outer $ \t ->
+      let n = Set.size (locallyBound (scope t))
+       in if n == 2 then Nothing else Just (show n),
+    Test "hygiene: in module code, Spread is a constructor" $ do
+      m <- parseModuleText tc [] "module M where\nf = \\(P (Spread ys)) -> ys\n"
+      let found = [name (unLoc b.written) | b <- maybe [] inModule m]
+      pure (if found == ["ys"] then Passed else FailedWith ("got " ++ show found)),
+    onBody tc "each spread is recorded" fresh two $ \t ->
+      let n = length (scope t).patternSpreads
+       in if n == 2 then Nothing else Just (show n),
+    clashes "one spread" (reads' (ex "\\(P (Spread xs)) -> 1")) [],
+    clashes "two spreads" (reads' two) [(0, 1)],
+    clashes
+      "three spreads"
+      (reads' (ex "\\(C (Spread xs) (Spread xs) (Spread xs)) -> 1"))
+      [(0, 1), (0, 2)],
+    clashes
+      "a where is walked before the right side"
+      (reads' (ds "f = \\(P (Spread xs)) -> 1 where P (Spread xs) = f"))
+      [(0, 1)],
+    clashes
+      "a generator's list is walked before the element"
+      (checks (ex inList))
+      [(0, 1)],
+    clashes
+      "two loops, each with its list"
+      (checks (ex ("\\_ -> (" ++ perList ++ ", " ++ perList ++ ")")))
+      [],
+    clashes
+      "two spreads of the list of one loop"
+      (checks (ex ("\\_ -> " ++ perListTwice)))
+      [(0, 1)]
+  ]
+  where
+    fresh = [("xs", freshListSort), ("ess", listOf (listOf expr))]
+    outer = ex "\\ys -> each [ \\(P (Spread ys)) -> n | n <- xs ]"
+    two = ex "\\(P (Spread xs)) (P (Spread xs)) -> 1"
+    inList = "\\_ -> each [ \\(P (Spread xs)) -> x | x <- [\\(P (Spread xs)) -> 1] ]"
+    perList = "each [ \\(P (Spread zs)) -> 1 " ++ zsPerList
+    perListTwice = "each [ \\(P (Spread zs)) (P (Spread zs)) -> 1 " ++ zsPerList
+    zsPerList = "| es <- ess, let zs = freshLocals es ]"
+    inModule HsModule {hsmodDecls = decls} = (scopeSyntax flags emptyEnv decls).binders
+    reads' = readBody tc fresh
+    checks s = checkedText tc fresh s (Returns expr)
+    -- The first spread and the one reported, by their place in the
+    -- source, from 0.
+    clashes n get want = Test ("hygiene: spreads: " ++ n) $ do
+      r <- get
+      pure $ case r of
+        Left e -> FailedWith e
+        Right t ->
+          let places =
+                sortBy leftmost_smallest [getLocA s.list | s <- (scope t).patternSpreads]
+              place at = elemIndex at places
+              got =
+                [ (i, j)
+                | FreshNameScope p <- spreadClashes flags t,
+                  SpreadTwice first <- [p.problem],
+                  Just i <- [place first],
+                  Just j <- [place p.at]
+                ]
            in if got == want then Passed else FailedWith ("got " ++ show got)

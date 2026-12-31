@@ -252,6 +252,3 @@ Uses.hs:271:17: error:
     [Macrame] Wrong sort in the body of a clause of 'm51'
         expected: Decls
         found:    'xs', an expression
-
-Uses.hs:276:36: error:
-    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, written 'Spread xs'

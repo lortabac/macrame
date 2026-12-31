@@ -197,7 +197,9 @@ Spreads: in a clause, spread xs where a sequence goes (an argument, an
 element of a list, a part of a tuple) reads as Spreading. In opaque
 code the spread is a site of kind SpreadSite, and the placeholder takes
 the place of the element. Expansion puts the elements of the list in
-its place: see Note [Spreads] in "Macrame.Internal.Reader".
+its place: see Note [Spreads] in "Macrame.Internal.Reader". Spread xs as
+an argument of a constructor pattern is a spread site too: its
+placeholder is a pattern variable.
 
 Loops: see Note [Loops] in "Macrame.Internal.Reader". The clause
 readers keep a loop's syntax as Unchecked; the checker turns it into a
@@ -564,6 +566,8 @@ data Elements
     FieldElements
   | -- | Constructors of a data declaration.
     ConstructorElements
+  | -- | Fresh names: the arguments of a constructor pattern.
+    PatternElements
   deriving (Eq, Show)
 
 -- | Opaque code, with its text and node count worked out once.

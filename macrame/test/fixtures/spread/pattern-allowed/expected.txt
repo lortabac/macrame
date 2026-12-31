@@ -1,74 +1,158 @@
-PatternAllowed.hs:14:36: error:
-    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, written 'Spread xs'
+==================== Macrame: expansion of PatternAllowed ====================
 
-PatternAllowed.hs:17:31: error:
-    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, written 'Spread xs'
-
-PatternAllowed.hs:20:28: error:
-    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, written 'Spread xs'
-
-PatternAllowed.hs:23:23: error:
-    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, written 'Spread xs'
-
-PatternAllowed.hs:27:11: error:
-    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, written 'Spread xs'
-
-PatternAllowed.hs:33:13: error:
-    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, written 'Spread xs'
-
-PatternAllowed.hs:37:27: error:
-    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, written 'Spread xs'
-
-PatternAllowed.hs:40:28: error:
-    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, written 'Spread xs'
-
-PatternAllowed.hs:45:16: error:
-    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, written 'Spread xs'
-
-PatternAllowed.hs:49:31: error:
-    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, written 'Spread xs'
-
-PatternAllowed.hs:52:34: error:
-    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, written 'Spread xs'
-
-PatternAllowed.hs:55:43: error:
-    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, written 'Spread xs'
-
-PatternAllowed.hs:58:33: error:
-    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, written 'Spread xs'
-
-PatternAllowed.hs:58:48: error:
-    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, written 'Spread xs'
-
-PatternAllowed.hs:61:38: error:
-    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, written 'Spread xs'
-
-PatternAllowed.hs:64:46: error:
-    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, written 'Spread xs'
-
-PatternAllowed.hs:68:16: error:
-    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, written 'Spread xs'
-
-PatternAllowed.hs:74:16: error:
-    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, written 'Spread xs'
-
-PatternAllowed.hs:78:42: error:
-    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, written 'Spread xs'
-
-PatternAllowed.hs:81:40: error:
-    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, written 'Spread xs'
-
-PatternAllowed.hs:84:40: error:
-    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, written 'Spread xs'
-
-PatternAllowed.hs:87:34: error:
-    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, written 'Spread xs'
-
-PatternAllowed.hs:90:47: error:
-    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, written 'Spread xs'
-
-PatternAllowed.hs:94:14: error:
-    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, written 'Spread xs'
-
-PatternAllowed.hs:99:20: error:
-    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, written 'Spread xs'
+module PatternAllowed where
+import Macrame
+data P = P Int Bool
+data Q = Q Char
+data R = R Int Bool Char Int
+data S = S Int Bool Char
+data D = D P
+data Box a = Box a Int
+data T = T0 | T1 Int | T2 Bool Char
+data N = N1 | N2
+data Pos = Pos Con [Ty]
+class K a where
+  k :: a -> Int
+alternative :: Macro (Expr -> [Ty] -> Expr)
+alternative = Macro
+useAlternative :: P -> Int
+useAlternative p = (case p of P _xs%1 _xs%2 -> 1)
+lambdaCase :: Macro ([Ty] -> Expr)
+lambdaCase = Macro
+useLambdaCase :: P -> Int
+useLambdaCase = (\case P _xs%1 _xs%2 -> 1)
+cases :: Macro ([Ty] -> Expr)
+cases = Macro
+useCases :: P -> Int -> Int
+useCases = (\cases (P _xs%2 _xs%3) _y%1 -> _y%1)
+lambda :: Macro ([Ty] -> Expr)
+lambda = Macro
+useLambda :: P -> Int
+useLambda = (\ (P _xs%1 _xs%2) -> 1)
+equation :: Macro ([Ty] -> Decls)
+equation = Macro
+equationF :: P -> Int
+equationF (P _xs%1 _xs%2) = 1
+localEquation :: Macro (Expr -> [Ty] -> Expr)
+localEquation = Macro
+useLocalEquation :: P -> Int
+useLocalEquation p = (let _g%1 (P _xs%2 _xs%3) = 1 in _g%1 p)
+instanceMethod :: Macro ([Ty] -> Decls)
+instanceMethod = Macro
+instance K P where
+  k (P _xs%1 _xs%2) = 1
+classDefault :: Macro ([Ty] -> Decls)
+classDefault = Macro
+class L a where
+  l :: a -> P -> Int
+  l _ (P _xs%1 _xs%2) = 1
+localLet :: Macro (Expr -> [Ty] -> Expr)
+localLet = Macro
+useLocalLet :: P -> Int
+useLocalLet p = (let P _xs%1 _xs%2 = p in 1)
+bangLet :: Macro (Expr -> [Ty] -> Expr)
+bangLet = Macro
+useBangLet :: P -> Int
+useBangLet p = (let !(P _xs%1 _xs%2) = p in 1)
+localWhere :: Macro ([Ty] -> Decls)
+localWhere = Macro
+localWhereF :: P -> Int
+localWhereF _y%1
+  = 1
+  where
+      P _xs%2 _xs%3 = _y%1
+doGenerator :: Macro (Expr -> [Ty] -> Expr)
+doGenerator = Macro
+useDoGenerator :: IO P -> IO Int
+useDoGenerator p
+  = (do P _xs%1 _xs%2 <- p
+        pure 1)
+letStatement :: Macro (Expr -> [Ty] -> Expr)
+letStatement = Macro
+useLetStatement :: P -> IO Int
+useLetStatement p
+  = (do let P _xs%1 _xs%2 = p
+        pure 1)
+recStatement :: Macro (Expr -> [Ty] -> Expr)
+recStatement = Macro
+useRecStatement :: IO P -> IO Int
+useRecStatement p
+  = (do rec P _xs%1 _xs%2 <- p
+        pure 1)
+mdoStatement :: Macro (Expr -> [Ty] -> Expr)
+mdoStatement = Macro
+useMdoStatement :: IO P -> IO Int
+useMdoStatement p
+  = (mdo P _xs%1 _xs%2 <- p
+         pure 1)
+comprehension :: Macro (Expr -> [Ty] -> Expr)
+comprehension = Macro
+useComprehension :: [P] -> [Int]
+useComprehension p = ([1 | P _xs%1 _xs%2 <- p])
+patternGuard :: Macro (Expr -> [Ty] -> Expr)
+patternGuard = Macro
+usePatternGuard :: P -> Int
+usePatternGuard p = (case p of _y%1 | P _xs%2 _xs%3 <- _y%1 -> 1)
+inTuple :: Macro (Expr -> [Ty] -> [Ty] -> Expr)
+inTuple = Macro
+useInTuple :: (P, Q) -> Int
+useInTuple p = (case p of (P _xs%1 _xs%2, Q _ys%3) -> 1)
+amongOthers :: Macro (Expr -> [Ty] -> Expr)
+amongOthers = Macro
+useAmongOthers :: R -> Int
+useAmongOthers r = (case r of R _a%1 _xs%2 _xs%3 _ -> _a%1)
+twoSpreads :: Macro (Expr -> [Ty] -> [Ty] -> Expr)
+twoSpreads = Macro
+useTwoSpreads :: S -> Int
+useTwoSpreads s = (case s of S _xs%1 _ys%2 _ys%3 -> 1)
+wordInParentheses :: Macro (Expr -> [Ty] -> Expr)
+wordInParentheses = Macro
+useWordInParentheses :: P -> Int
+useWordInParentheses p = (case p of P _xs%1 _xs%2 -> 1)
+twoParentheses :: Macro (Expr -> [Ty] -> Expr)
+twoParentheses = Macro
+useTwoParentheses :: P -> Int
+useTwoParentheses p = (case p of P _xs%1 _xs%2 -> 1)
+typeArgument :: Macro (Expr -> [Ty] -> Expr)
+typeArgument = Macro
+useTypeArgument :: Box Bool -> Int
+useTypeArgument b = (case b of Box @_t _xs%1 _xs%2 -> 1)
+eachAlternative :: Macro (Expr -> [Pos] -> Expr)
+eachAlternative = Macro
+useEachAlternative :: T -> Int
+useEachAlternative t
+  = (case t of
+       T0 -> 1
+       T1 _xs%1 -> 1
+       T2 _xs%2 _xs%3 -> 1)
+eachEquation :: Macro ([Pos] -> Decls)
+eachEquation = Macro
+eachEquationF :: T -> Int
+eachEquationF (T0) = 1
+eachEquationF (T1 _xs%1) = 1
+eachEquationF (T2 _xs%2 _xs%3) = 1
+eachWhere :: Macro ([Con] -> [Ty] -> Decls)
+eachWhere = Macro
+eachWhereF :: N -> P -> Int
+eachWhereF N1 _y%1
+  = 1
+  where
+      P _xs%2 _xs%3 = _y%1
+eachWhereF N2 _y%1
+  = 1
+  where
+      P _xs%2 _xs%3 = _y%1
+generatorList :: Macro ([Ty] -> Expr)
+generatorList = Macro
+useGeneratorList :: [P -> Int]
+useGeneratorList = [\ (P _xs%1 _xs%2) -> 1]
+viewFunction :: Macro (Expr -> [Ty] -> Decls)
+viewFunction = Macro
+viewed :: Int
+D ((\ (P _xs%1 _xs%2) -> 1) -> viewed) = (D (P 1 True))
+define :: Macro (Expr -> Decls)
+define = Macro
+lineArgument :: Macro ([Ty] -> Decls)
+lineArgument = Macro
+defined :: P -> Int
+defined = (\ (P _xs%1 _xs%2) -> 1)

@@ -310,8 +310,9 @@ message d = case d of
         \deriving clause, a context or a record declaration"
     Misplaced UpperSpread ->
       text
-        "'Spread' can only be a constructor of a 'data' declaration, written \
-        \'Spread xs'"
+        "'Spread' can only be a constructor of a 'data' declaration, as in \
+        \'data T = Spread xs', or an argument of a constructor pattern, as in \
+        \'C (Spread xs)'"
     InOtherForm ->
       text
         "'spread' cannot be a component of an unboxed or promoted tuple or of a \
@@ -349,6 +350,16 @@ message d = case d of
         \Haskell splice or a pattern synonym declaration"
     SpreadInPattern InGenerator ->
       text "'Spread' cannot be in the pattern of a generator of a loop"
+  FreshNameScope p -> case p.problem of
+    SpreadTwice first ->
+      lines'
+        ( text "The fresh list"
+            <+> q p.list
+            <+> text "can be the operand of only one 'Spread'"
+        )
+        ( positionLines
+            [(first, text "first 'Spread'"), (p.at, text "this 'Spread'")]
+        )
   ReservedName p -> line $ case p.use of
     KeywordMisused k u ->
       quoted (keyword k) <+> text "is reserved and cannot be" <+> keywordUse u
@@ -823,6 +834,7 @@ termKind k = case k of
   LowercaseName -> text "a lowercase name"
   OperatorName -> text "an operator"
   LocalBinderTerm -> text "a local binder of the body"
+  UnboundName -> text "a name that the clause does not bind"
 
 patternKind :: PatternKind -> SDoc
 patternKind k = text $ case k of

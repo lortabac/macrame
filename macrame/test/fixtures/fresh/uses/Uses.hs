@@ -1,6 +1,6 @@
 {-# LANGUAGE TemplateHaskellQuotes #-}
 
--- Nothing can use a fresh list yet: one macro per use.
+-- Nothing can read a fresh list yet: one macro per use.
 module Uses where
 
 import Macrame
@@ -269,9 +269,4 @@ macro m50 tys = xs
 
 m51 :: Macro ([Ty] -> Decls)
 macro m51 tys = xs
-  where xs = freshLocals tys
-
--- Spread in a pattern.
-m52 :: Macro ([Ty] -> Expr)
-macro m52 tys = \e -> case e of C (Spread xs) -> 1
   where xs = freshLocals tys

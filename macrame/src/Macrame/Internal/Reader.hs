@@ -215,6 +215,7 @@ import Macrame.Internal.Walk
   ( ExprUse (..),
     SpreadOf (..),
     TypeUse (..),
+    bareWord,
     exprSpread,
     exprUse,
     lineUse,
@@ -310,8 +311,11 @@ A misplaced form gets one problem, the first that applies:
 3. InParentheses;
 4. MarkedField.
 
-A Spread in a pattern can have a better reason than Misplaced: see
-Note [Spread in patterns] in "Macrame.Internal.PatternSpread".
+Spread xs as an argument of a constructor pattern in prefix form, with a
+bare word as xs, is a SpreadSite too. Its term is the word: the checker
+decides if it is a fresh list. A Spread in a pattern, of this form or
+not, can get another error: see Note [Spread in patterns] in
+"Macrame.Internal.PatternSpread".
 
 The checker adds InStructure. The span is the form; for a record field
 it is the label.
@@ -1211,6 +1215,8 @@ data Found
     ALine ExprUse
   | -- | A loop that repeats equations, alternatives or signatures.
     ALoop LoopSyntax
+  | -- | The operand of a @Spread@ in a pattern: a bare word.
+    AWord (LocatedN RdrName)
 
 -- | What the sweep finds: a site, or a spread or a loop word where it
 -- can't be. See Note [Spreads].
@@ -1244,6 +1250,9 @@ opaque env s at =
           AName n srt -> pure (boundTerm n srt)
           ALine u -> exprUseTerm env u
           ALoop l -> pure Term {at = l.at, metadata = [], node = Unchecked l}
+          AWord n -> case boundSort env.variables (unLoc n) of
+            Just srt -> pure (boundTerm n srt)
+            Nothing -> plainAt (getLocA n) (Ident (identifier env (getLocA n) (unLoc n)))
 
 -- | What the sweep carries: the head variables, and whether it is in
 -- clause mode.
@@ -1625,8 +1634,9 @@ sweepDecl cx ld = case ld of
   _ -> gmapM (sweep cx) ld
 
 -- | A head variable as a pattern variable is a pattern site. In clause
--- mode, @Spread p@ is a misplaced spread, unless there is a better
--- reason: see Note [Spread in patterns] in
+-- mode, the arguments of a prefix constructor go to 'spreadArg' first.
+-- Any @Spread p@ met here is a misplaced spread, unless there is a
+-- better reason: see Note [Spread in patterns] in
 -- "Macrame.Internal.PatternSpread".
 sweepPat :: SweepEnv -> LPat GhcPs -> Sweep (LPat GhcPs)
 sweepPat cx lp = case lp of
@@ -1643,7 +1653,34 @@ sweepPat cx lp = case lp of
       occNameString o == "Each",
       PrefixArgs (_ : _) <- conPatArgs args ->
         lp <$ noted (Refused (eachError (locA l) EachNotOutermost))
+  -- First the spreads, then the parts as usual.
+  L l (ConPat x c args)
+    | InClause <- cx.mode,
+      Just swept <- Compat.prefixPatArgs (traverse spreadArg) args ->
+        swept >>= \args' -> gmapM (sweep cx) (L l (ConPat x c args'))
   _ -> gmapM (sweep cx) lp
+
+-- | An argument of a prefix constructor pattern. @Spread xs@ with a bare
+-- word, maybe in parentheses, is a site: its placeholder is a pattern
+-- variable. A loop word as the operand is refused; the argument becomes
+-- @_@, since the reading fails anyway. Any other argument is left to the
+-- sweep.
+spreadArg :: LPat GhcPs -> Sweep (LPat GhcPs)
+spreadArg lp
+  | Just n <- bareWord =<< patSpread (stripParPat lp) = case loopWordOf (unLoc n) of
+      Just w -> at (WildPat noExtField) <$ refuseName (getLocA n) w
+      Nothing ->
+        (\i -> at (VarPat noExtField (hole (getLocA lp) i varName)))
+          <$> addSite (SpreadSite PatternElements) (AWord n)
+  | otherwise = pure lp
+  where
+    at = L (noAnnSrcSpan (getLocA lp))
+
+-- | A pattern without the parentheses around it.
+stripParPat :: LPat GhcPs -> LPat GhcPs
+stripParPat p = case unLoc p of
+  ParPat _ inner -> stripParPat inner
+  _ -> p
 
 -- | A group of bindings with its signatures and pragmas (a let, a
 -- where, a class or instance body), with markers where a signature, a
@@ -1943,9 +1980,6 @@ loopTags x = case cast x of
       _ | Just _ <- patSpread (stripParPat t) -> []
       ConPat _ (L l r) _ | Just w <- loopWordOf r -> [reservedLoop (locA l) w LoopAsTag]
       _ -> []
-    stripParPat p = case unLoc p of
-      ParPat _ inner -> stripParPat inner
-      _ -> p
 
 -- | A loop of the wrong form.
 eachError :: SrcSpan -> EachProblem -> Diagnostic

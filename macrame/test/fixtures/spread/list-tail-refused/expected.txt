@@ -10,7 +10,7 @@ ListTailRefused.hs:22:39: error:
     [Macrame] 'spread' can only be an argument, or an element of a list, a tuple, a deriving clause, a context or a record declaration
 
 ListTailRefused.hs:25:38: error:
-    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, written 'Spread xs'
+    [Macrame] 'Spread' can only be a constructor of a 'data' declaration, as in 'data T = Spread xs', or an argument of a constructor pattern, as in 'C (Spread xs)'
 
 ListTailRefused.hs:28:46: error:
     [Macrame] 'spread' cannot be a component of an unboxed or promoted tuple or of a tuple section, an element of an enumeration, the element of a comprehension, an argument after '@', or the operand of another spread

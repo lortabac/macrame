@@ -1,0 +1,43 @@
+==================== Macrame: expansion of PatternNames ====================
+
+module PatternNames where
+import Macrame
+data N = N
+data I = I Int
+data P = P Int Bool
+data R = R Int Bool Char Int
+data W = W {a :: Int}
+counter :: Macro ([Ty] -> Expr)
+counter = Macro
+useCounter :: R -> Int
+useCounter = (\ _b%1 -> case _b%1 of R _a%2 _xs%3 _xs%4 _ -> _a%2)
+inner :: Macro (Expr -> Expr)
+inner = Macro
+nested :: Macro ([Ty] -> Expr)
+nested = Macro
+useNested :: Char -> P -> Int -> (Char, Int)
+useNested = (\ _b%1 (P _xs%2 _xs%3) -> (\ _c%4 -> (_b%1, _c%4)))
+constructor :: Macro (Con -> [Ty] -> Expr)
+constructor = Macro
+none :: N -> Int
+none = (\ (N) -> 1)
+one :: I -> Int
+one = (\ (I _xs%1) -> 1)
+three :: (Int, Bool, Char) -> Int
+three = (\ ((,,) _xs%1 _xs%2 _xs%3) -> 1)
+twice :: (P -> Int, P -> Int)
+twice = ((\ (P _xs%1 _xs%2) -> 1), (\ (P _xs%1 _xs%2) -> 1))
+wildcard :: Macro (Expr -> [Ty] -> Expr)
+wildcard = Macro
+useWildcard :: R -> W
+useWildcard r = (case r of R a _xs%1 _xs%2 _ -> W {..})
+typeVariable :: Macro (Expr -> [Ty] -> Expr)
+typeVariable = Macro
+useTypeVariable :: R -> Int
+useTypeVariable r
+  = (case r of
+       R a _xs%3 _xs%4 _
+         -> let
+              _f%1 :: forall a. a -> a
+              _f%1 _y%2 = _y%2
+            in _f%1 a)

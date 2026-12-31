@@ -28,8 +28,6 @@ import GHC.Hs
     StmtLR (..),
   )
 import GHC.Parser.Annotation (getLocA)
-import GHC.Types.Name.Occurrence (isSymOcc)
-import GHC.Types.Name.Reader (RdrName (..))
 import GHC.Types.SrcLoc (GenLocated (..), unLoc)
 import Macrame.Internal.Clause
   ( Comprehension (..),
@@ -49,7 +47,7 @@ import Macrame.Internal.Diagnostic
   )
 import Macrame.Internal.Hygiene (opaqueExpr)
 import Macrame.Internal.Term (Syntax (..), noSyntaxInside)
-import Macrame.Internal.Walk (lineUse, patSpread, stripPar)
+import Macrame.Internal.Walk (bareWord, lineUse, patSpread, stripPar)
 
 {- Note [Spread in patterns]
 
@@ -72,9 +70,12 @@ sweep of the reader doesn't know what is around a site, and loops are
 only opened later, by the checker. So this is a pass of its own, over
 the raw body, from the top.
 
-The sweep still refuses every Spread p, as Misplaced. The reader keeps
-the errors of this pass, and the sweep's at any other place. So what
-this pass lets through, or misses, is still an error.
+The sweep makes a site of Spread xs where it is an argument of a prefix
+constructor and xs is a bare word. It refuses any other Spread p as
+Misplaced, so a wrong place or operand is an error even if this pass
+misses it. Only this pass knows about hidden forms, definitions and
+generators. The reader keeps the errors of this pass, and the sweep's at
+any other place.
 
 Left to their own errors: what is inside a refused Spread or a
 misplaced Each, and the lets of a loop. These take only name bindings,
@@ -235,17 +236,5 @@ problemOf cx role place operand = case (cx.reach, role, place) of
   (Seen, Definitions, _) -> Just InDefinition
   (Seen, LocalBinders, OtherPlace) -> Just NotConstructorArgument
   (Seen, LocalBinders, ConstructorArgument)
-    | isBareWord operand -> Nothing
+    | Just _ <- bareWord operand -> Nothing
     | otherwise -> Just OperandNotAName
-
--- | An unqualified name that is not an operator, maybe in parentheses.
-isBareWord :: LPat GhcPs -> Bool
-isBareWord lp = case unLoc lp of
-  ParPat _ p -> isBareWord p
-  VarPat _ (L _ r) -> plain r
-  ConPat _ (L _ r) args | PrefixArgs [] <- conPatArgs args -> plain r
-  _ -> False
-  where
-    plain r = case r of
-      Unqual o -> not (isSymOcc o)
-      _ -> False
