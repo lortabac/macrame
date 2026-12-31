@@ -3,7 +3,7 @@ ListTailRefused.hs:16:45: error:
 
 ListTailRefused.hs:19:50: error:
     [Macrame] Wrong sort in the list of a spread
-        expected: [Expr], [Var], [Con] or [Str]
+        expected: [Expr], [Var], [Con], [Str] or [Local]
         found:    'tys', a variable of sort [Ty]
 
 ListTailRefused.hs:22:39: error:

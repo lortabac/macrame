@@ -20,22 +20,22 @@ SortMismatchCode.hs:19:64: error:
 
 SortMismatchCode.hs:22:35: error:
     [Macrame] Wrong sort in the list of a spread
-        expected: [Expr], [Var], [Con] or [Str]
+        expected: [Expr], [Var], [Con], [Str] or [Local]
         found:    'xs', a variable of sort [Ty]
 
 SortMismatchCode.hs:25:48: error:
     [Macrame] Wrong sort in the list of a spread
-        expected: [Expr], [Var], [Con] or [Str]
+        expected: [Expr], [Var], [Con], [Str] or [Local]
         found:    'xs', a variable of sort [Ty]
 
 SortMismatchCode.hs:28:38: error:
     [Macrame] Wrong sort in the list of a spread
-        expected: [Expr], [Var], [Con] or [Str]
+        expected: [Expr], [Var], [Con], [Str] or [Local]
         found:    'xs', a variable of sort [Constr]
 
 SortMismatchCode.hs:31:51: error:
     [Macrame] Wrong sort in the list of a spread
-        expected: [Expr], [Var], [Con] or [Str]
+        expected: [Expr], [Var], [Con], [Str] or [Local]
         found:    'xs', a variable of sort [Constr]
 
 SortMismatchCode.hs:34:44: error:

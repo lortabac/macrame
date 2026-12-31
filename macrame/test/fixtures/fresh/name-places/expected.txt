@@ -120,7 +120,7 @@ NamePlaces.hs:157:22: error:
 
 NamePlaces.hs:162:21: error:
     [Macrame] Wrong sort in the list of a spread
-        expected: [Expr], [Var], [Con] or [Str]
+        expected: [Expr], [Var], [Con], [Str] or [Local]
         found:    'x', a variable of sort Local
 
 NamePlaces.hs:167:28: error:
@@ -157,3 +157,8 @@ NamePlaces.hs:196:21: error:
     [Macrame] Wrong sort in the body of a clause of 'bodyVar'
         expected: [Var]
         found:    'xs', a placeholder of sort [Local]
+
+NamePlaces.hs:202:21: error:
+    [Macrame] Wrong sort in the first argument of 'var'
+        expected: Var
+        found:    'y', a variable of sort Expr

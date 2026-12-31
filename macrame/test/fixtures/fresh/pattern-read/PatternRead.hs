@@ -1,5 +1,5 @@
--- Reads of a fresh list that a pattern binds: a generator can, a spread
--- can't yet.
+-- Reads of a fresh list that a pattern binds, by a generator or by a
+-- spread. Only the last macro is an error.
 module PatternRead where
 
 import Macrame
@@ -19,7 +19,7 @@ spreadInList :: Macro ([Ty] -> Expr)
 macro spreadInList tys = \(P (Spread xs)) -> expand exprs [spread xs]
   where xs = freshLocals tys
 
--- With a second Spread of the list too: only the read is reported.
+-- With a second Spread of the list too: only the second Spread is reported.
 twice :: Macro ([Ty] -> Expr)
 macro twice tys = \(P (Spread xs)) (P (Spread xs)) -> P (spread xs)
   where xs = freshLocals tys

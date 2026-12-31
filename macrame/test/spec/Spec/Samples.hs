@@ -385,7 +385,7 @@ builders =
       termMismatch
         h
         InSpreadList
-        (sortsOr (map (List . Leaf) [ExprSort, VarSort, ConSort, StrSort]))
+        (sortsOr (map (List . Leaf) [ExprSort, VarSort, ConSort, StrSort, LocalSort]))
         (VariableTerm (shown "[Ty]"))
         "tys",
     \h -> mismatch h InNameExpressionOperand,
@@ -895,6 +895,13 @@ builders =
              h
              InGeneratorTail
              listNotFresh
+             (PlaceholderTerm (shown "[Local]"))
+             "xs",
+         \h ->
+           termMismatch
+             h
+             InSpreadTail
+             (sortsOr (map (List . Leaf) [ExprSort, VarSort, ConSort, StrSort]))
              (PlaceholderTerm (shown "[Local]"))
              "xs"
        ]

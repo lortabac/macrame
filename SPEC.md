@@ -1594,10 +1594,8 @@ renderShape (Rect x1 x2) = unwords ("Rect" : [show x1, show x2])
 ```
 
 `x1` and `x2` stand for fresh names, spelled as section 6 says.
-Section 9 has the whole macro. The fresh binding, the sort `Local`,
-`Spread` in a pattern and a generator over a fresh list are
-implemented, and this example is a fixture **(verified: fixtures)**. A
-`spread` of a fresh list is not yet (section 15.2): it is an error.
+Section 9 has the whole macro. All of it is implemented, and this
+example is a fixture **(verified: fixtures)**.
 
 This first version is small on purpose. A fresh name stays in the
 clause that makes it, `Spread` binds only in the arguments of a
@@ -1641,7 +1639,9 @@ expression.
   list, as `y : xs`, is a `SortMismatch`.
 - Be the operand of a `spread` whose elements are expressions, which
   puts its names there as variables: `C (spread xs)` in code,
-  `[spread xs]` in a list read against `[Expr]`.
+  `[spread xs]` in a list read against `[Expr]`. Here too the list is
+  the placeholder itself: `spread (y : xs)` is a `SortMismatch`. Write
+  `[y, spread xs]`.
 
 The last two *read* the list.
 
@@ -1964,10 +1964,8 @@ rows:
 **Where the elements are code.** A `spread` whose elements are
 expressions or types accepts a list of any sort that a hole there
 accepts (section 6). This is the rule for every such sort, not an
-exception for fresh lists. It is implemented for `[Var]` and `[Con]`,
-and for `[Str]` where the elements are expressions, in code and in a
-list of terms **(verified: fixtures)**. It is not implemented yet
-(section 15.2) for fresh lists.
+exception for fresh lists. It is implemented in code and in a list of
+terms **(verified: fixtures)**.
 
 ```haskell
 f (C (Spread xs)) = C (spread xs)                  -- rebuilds the value
@@ -2004,9 +2002,7 @@ f (C (Spread xs)) = expand m [spread xs]           -- passes them to a macro
 **In a pattern.** `Spread xs`, as an argument of a constructor
 pattern, stands for one variable pattern per name of the fresh list
 `xs`, in order. Implemented, with the rules of the list below and the
-four scope rules **(verified: fixtures)**. Of the two ways to read a
-fresh list, only the generator is implemented: a `spread` of one is not
-yet (section 15.2).
+four scope rules **(verified: fixtures)**.
 
 - An empty list contributes nothing: `C (Spread xs)` is then the
   pattern `C`. In a `let` or `where` binding, GHC then warns that the
@@ -2804,9 +2800,10 @@ constructors one by one with a recursive helper, since a list of
 helper outputs one equation per constructor, and the equations are
 joined ([above](#expanding-a-declaration-macro)). The fields of a
 positional constructor are bound with a fresh list and a `Spread` in
-a pattern (section 7). The first example is implemented **(verified:
-fixture)**. The other two spread a fresh list, which is not implemented
-yet (section 15.2).
+a pattern (section 7). All three examples are implemented. The first
+one is a fixture, and so are the helpers `equalEqs` and `allEqual` of
+the second **(verified: fixtures)**. `equal`, `otherwiseFalse`,
+`bumpEqs` and `bumpAll` are not fixtures yet.
 
 **A fold: rendering a value.**
 
@@ -4337,9 +4334,8 @@ chain **(verified)**.
   `descOf` is marked as used like that of any macro **(verified)**, and
   the type is local, so there is no new dependency.
 
-**Fresh names and `Spread` in a pattern** (section 7). A `spread` of a
-fresh list is not implemented yet. The notes on it come from reading
-the code, not from trying.
+**Fresh names and `Spread` in a pattern** (section 7). All of it is
+implemented.
 
 - `Spread xs` as an argument of a constructor pattern is a site of its
   own, like the spread sites of expressions and types. Its placeholder
@@ -4352,18 +4348,18 @@ the code, not from trying.
 - The hygiene walk does not take the placeholder of the spread for a
   local binder, as for any placeholder **(verified: fixtures)**. The
   same walk, run on the checked body, counts the `Spread`s of each
-  fresh list and checks the scope of each generator over one
-  **(verified: fixtures)**. A `Spread` puts its list in scope where the
-  walk puts the variables of its pattern. The qualifiers of a loop
-  stand where guards do, and the walk reads them outside the loop's
-  patterns. For a `let` or `where` group, a `rec` block and `mdo`, the
-  walk keeps two sets of lists: all those of the group, for the right
-  sides and the body, and those from outside the group and from the
-  `Spread`s to the left, for a view pattern of the group. In a body
-  with a loop whose list is a use of a macro whose signature has an
-  error, the reads are not checked: the loop is not checked either, so
-  a `Spread` in it is not seen. The module fails on the error of the
-  signature.
+  fresh list and checks the scope of each generator over one and of
+  each `spread` of one **(verified: fixtures)**. A `Spread` puts its
+  list in scope where the walk puts the variables of its pattern. The
+  qualifiers of a loop stand where guards do, and the walk reads them
+  outside the loop's patterns. For a `let` or `where` group, a `rec`
+  block and `mdo`, the walk keeps two sets of lists: all those of the
+  group, for the right sides and the body, and those from outside the
+  group and from the `Spread`s to the left, for a view pattern of the
+  group. In a body with a loop whose list is a use of a macro whose
+  signature has an error, the reads are not checked: the loop is not
+  checked either, so a `Spread` in it is not seen. The module fails on
+  the error of the signature.
 - The leaf sort `Local` is implemented. It touches the sort checker
   and the matching of sort variables. The exhaustiveness check needed
   no change: it treats every leaf alike. Neither did the macro
@@ -4372,22 +4368,25 @@ the code, not from trying.
 - Substitution reaches inside arrow notation, splices and pattern
   synonym declarations, but the hygiene walk does not. So a check of
   its own refuses a `Spread` in a pattern there **(verified:
-  fixtures)**. A generator over a fresh list there is refused too, and
-  so is a loop variable of sort `Local`: the walk enters the holes it
-  did not reach last, and knows them by that **(verified: fixtures)**.
+  fixtures)**. A generator over a fresh list or a `spread` of one
+  there is refused too, and so is a loop variable of sort `Local`: the
+  walk enters the holes it did not reach last, and knows them by that
+  **(verified: fixtures)**.
 - For the sorts that a `spread` in code takes, the checker changed in
   four places: a spread site in opaque code; a spread in a list, a
   tuple or an application read as a term in code; a spread in a list
   of terms at `[Expr]` or `[Ty]`; and the operand of a `spread` at a
   parameter of sort `[a]`, which was checked by plain equality once
   the variable was determined. All four are implemented for `[Var]`,
-  `[Con]` and `[Str]`. They share one function for the lists they
-  take, so they give the same answer. Expansion and the writer needed
-  no change: they land and write each element by its position, also
-  when the list goes on as a term, through a use, a generator or a
-  body **(verified: fixtures)**. One fixture changed: `listSort` in
-  `spread/sort-mismatch`, a `[Var]` spread into a list read against
-  `[Expr]`, is accepted, and moved to `spread/list-names`.
+  `[Con]`, `[Str]` and a fresh list. They share one function for the
+  lists they take, so they give the same answer. At `[a]` a fresh list
+  waits until the other terms have determined the variable. Expansion
+  and the writer needed no change: they land and write each element by
+  its position, also when the list goes on as a term, through a use, a
+  generator or a body **(verified: fixtures)**. One fixture changed:
+  `listSort` in `spread/sort-mismatch`, a `[Var]` spread into a list
+  read against `[Expr]`, is accepted, and moved to
+  `spread/list-names`.
 
 **Considered and rejected: a marker for macro variables.**
 
@@ -4643,12 +4642,11 @@ be settled with the spikes:
     the sort `Local`, and so is `Spread` in a pattern: the forms that
     section 7 refuses as `MalformedSpread`, the pattern that binds a
     fresh list, and the limit of one `Spread` per list **(verified:
-    fixtures)**. A generator over a fresh list is implemented too, with
-    the sort `Local` of its loop variable and the scope rules for a
-    read **(verified: fixtures)**. The rest is not implemented: a
-    `spread` of a fresh list. Its design was judged by reading this
-    document and the code (section 14). The examples that spread a
-    fresh list, in sections 7 and 9, are not fixtures.
+    fixtures)**. Reading a fresh list, with a generator or a `spread`,
+    is implemented too, with the sort `Local` of a loop variable and
+    the scope rules for a read **(verified: fixtures)**. Of the
+    examples of section 9, `equal`, `otherwiseFalse`, `bumpEqs` and
+    `bumpAll` are not fixtures yet.
     `Spread` in a pattern parses to the same pattern on every supported
     GHC, in the places and with the operands that section 7 names, the
     refused ones included, when the extensions that the surrounding

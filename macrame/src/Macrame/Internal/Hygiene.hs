@@ -227,14 +227,19 @@ makes each list, since a list can be the operand of only one Spread
 (spreadClashes). A Spread in a loop counts once, for all the copies.
 
 A Spread puts its list in scope like the variables of its pattern. A
-generator over a fresh list is a read: the walk records whether its list
-is in scope there (strayReads). A loop's qualifiers are walked where the
-loop stands, so they don't see the patterns it repeats. In a let or
-where group, a rec block and mdo, a view pattern sees only the lists
-from outside the group and from the Spreads to its left: GHC lets it use
-no other variable of the group. The holes walked at the end are inside a
-form the walk skips: a read there, or a loop variable that holds a fresh
-name, is an error.
+generator over a fresh list and a spread of one are reads. In a checked
+body a fresh list is one of these or the operand of a Spread, with one
+exception: the arguments of a use of a macro whose signature the plugin
+rejects are not sort-checked, so a fresh list can stand anywhere there.
+It counts as a read too. The walk records whether the list is in scope
+at each read (strayReads).
+
+A loop's qualifiers are walked where the loop stands, so they don't see
+the patterns it repeats. In a let or where group, a rec block and mdo, a
+view pattern sees only the lists from outside the group and from the
+Spreads to its left: GHC lets it use no other variable of the group. The
+holes walked at the end are inside a form the walk skips: a read there,
+or a loop variable that holds a fresh name, is an error.
 
 See Note [What is not renamed].
 -}
@@ -310,7 +315,7 @@ data PatternSpread = PatternSpread
     repeatedBy :: [SrcSpan]
   }
 
--- | A generator over a fresh list.
+-- | A read of a fresh list. See 'listRead'.
 data ListRead = ListRead
   { -- | At the read.
     list :: LocatedN RdrName,
@@ -484,10 +489,10 @@ strayReads sc
       b.verdict == NoPatternAround
         && listKey a.list a.origin == listKey b.list b.origin
 
--- | What tells fresh lists apart: the name and the binding that makes
--- it.
-listKey :: LocatedN RdrName -> ListOrigin -> (RdrName, ListOrigin)
-listKey n o = (unLoc n, o)
+-- | What tells fresh lists apart: the spelling and the binding that makes
+-- it. Not the name: one written in a type is in another namespace.
+listKey :: LocatedN RdrName -> ListOrigin -> (LexicalFastString, ListOrigin)
+listKey n o = (nameSpelling n, o)
 
 -- | An error at a fresh list, or at a loop variable.
 scopeError :: LocatedN RdrName -> Diagnostic.ScopeProblem -> Diagnostic
@@ -821,6 +826,7 @@ term env t = do
     Lit _ -> pure t.node
     Unit -> pure t.node
     Bound (MkBound n s) -> do
+      when (s == freshListSort) (listRead env n)
       case env.lists.reach of
         Skipped
           | s == freshNameSort,
@@ -849,6 +855,26 @@ term env t = do
     Code c -> Code <$> codeIn env c
   pure t {metadata = ms, node = n}
 
+-- | Record a read of a fresh list: the list of a generator or of a
+-- spread, or anything in the arguments of a use of a macro whose
+-- signature the plugin rejects. Not for the operand of a Spread in a
+-- pattern. See Note [Hygiene].
+listRead :: Env -> LocatedN RdrName -> M ()
+listRead env n = modify (\s -> s {foundReads = new : s.foundReads})
+  where
+    known = env.lists
+    new =
+      ListRead
+        { list = n,
+          origin = originIn env n,
+          verdict = case known.reach of
+            Skipped -> InSkippedForm
+            Seen
+              | Set.member (nameSpelling n) known.bound -> Reaches
+              | otherwise -> NoPatternAround,
+          qualifierOf = known.inQualifiers
+        }
+
 -- | A piece of metadata: its fields.
 piece :: Env -> Piece -> M Piece
 piece env p = (\fs -> p {fields = fs}) <$> traverse (term env) p.fields
@@ -866,31 +892,16 @@ loop env l = do
     qualifier e q = case q of
       Generator p xs -> do
         xs' <- term (inQualifierOf e) xs
-        e' <- generatorRead e p xs
-        pure (e', Generator p xs')
+        pure (afterGenerator e p xs, Generator p xs')
       LetBindings ns -> pure (withFreshLists ns e, q)
-    -- Records a generator over a fresh list. In a skipped form the read
-    -- is an error, so its loop variables get no error of their own.
-    generatorRead e p xs = case xs.node of
-      Bound (MkBound n s) | s == freshListSort -> do
-        let known = e.lists
-            (verdict, e') = case known.reach of
-              Skipped -> (InSkippedForm, reportedToo (variables p) e)
-              Seen
-                | Set.member (nameSpelling n) known.bound -> (Reaches, e)
-                | otherwise -> (NoPatternAround, e)
-            new =
-              ListRead
-                { list = n,
-                  origin = originIn e n,
-                  verdict,
-                  qualifierOf = l.at : known.inQualifiers
-                }
-        modify (\x -> x {foundReads = new : x.foundReads})
-        pure e'
-      _ -> pure e
-    reportedToo vs e =
-      e {lists = e.lists {reported = foldr Set.insert e.lists.reported vs}}
+    -- In a skipped form a generator over a fresh list is an error, so its
+    -- loop variables get no error of their own.
+    afterGenerator e p xs = case (xs.node, e.lists.reach) of
+      (Bound (MkBound _ s), Skipped)
+        | s == freshListSort ->
+            let known = foldr Set.insert e.lists.reported (variables p)
+             in e {lists = e.lists {reported = known}}
+      _ -> e
     -- The variables of a pattern on a fresh list. Importing variablesOf
     -- from "Macrame.Internal.Pattern" would be a cycle.
     variables :: Term.Pattern -> [LexicalFastString]
@@ -1019,7 +1030,10 @@ enter env i = do
             changed = False,
             foundSpreads = spreads s t ++ s.foundSpreads
           }
-      t' <- term env t
+      t' <- case t.node of
+        -- The operand of a Spread in a pattern is no read.
+        Bound _ | Set.member i s.spreadHoles -> pure t
+        _ -> term env t
       ch <- gets (.changed)
       modify $ \x ->
         x

@@ -176,7 +176,8 @@ macros =
     ("outline", macroOf [dataDescS] expr),
     ("conC", macroOf [] conS),
     ("mkVar", macroOf [varS] expr),
-    ("ofTy", macroOf [tyS] expr)
+    ("ofTy", macroOf [tyS] expr),
+    ("tyOfAll", macroOf [listOf expr] tyS)
   ]
 
 -- | Look a macro name up by its spelling.
@@ -310,7 +311,7 @@ spreadTests tc =
       types
       (ex "f (spread (expand same xs))")
       (At expr)
-      (inResult "same" exprLists "'expand same xs', a use of sort [Ty]"),
+      (inResult "same" exprTails "'expand same xs', a use of sort [Ty]"),
     gives
       tc
       []
@@ -385,7 +386,7 @@ spreadTests tc =
       types
       (ex "[spread (expand same xs)]")
       (At (listOf expr))
-      (inResult "same" exprLists "'expand same xs', a use of sort [Ty]"),
+      (inResult "same" exprTails "'expand same xs', a use of sort [Ty]"),
     gives
       tc
       []
@@ -882,15 +883,17 @@ inResult x = mismatchIn ("in the result of '" ++ x ++ "'")
 inSpread :: String -> String -> String
 inSpread = mismatchIn "in the list of a spread"
 
--- | The lists a spread takes, where the elements are code.
-exprLists, typeLists :: String
-exprLists = "[Expr], [Var], [Con] or [Str]"
+-- | The lists a spread takes, where the elements are code. 'exprTails'
+-- is for the tail of a chain, or a use.
+exprLists, exprTails, typeLists :: String
+exprLists = "[Expr], [Var], [Con], [Str] or [Local]"
+exprTails = "[Expr], [Var], [Con] or [Str]"
 typeLists = "[Ty], [Var] or [Con]"
 
 -- | A spread chain that ends in this @[Ty]@ variable, where the elements
 -- are expressions. The same text at @[Expr]@ and at @[a]@.
 wrongTail :: String -> String
-wrongTail x = inSpread exprLists ("'" ++ x ++ "', a variable of sort [Ty]")
+wrongTail x = inSpread exprTails ("'" ++ x ++ "', a variable of sort [Ty]")
 
 -- | What a hole takes from a variable, and from a use.
 exprHole, useHole, typeHole :: String
@@ -1390,8 +1393,8 @@ placeholderTests tc =
       (inResult "same" "Var" "'expand same label', a use of sort Str")
   ]
 
--- | A fresh list, @xs@. Only a @Spread@ in a pattern and a generator
--- take it. A sort variable doesn't.
+-- | A fresh list, @xs@. Only a @Spread@ in a pattern, a generator and a
+-- @spread@ in an expression take it. It fixes no sort variable.
 freshListTests :: Toolchain -> [Test]
 freshListTests tc =
   [ -- At a known sort.
@@ -1420,10 +1423,21 @@ freshListTests tc =
       (Body ReturnsDecls)
       (mismatchIn "in the body of a clause of 'm'" "Decls" "'xs', an expression"),
     -- The list of a spread.
-    fresh (ex "f (spread xs)") (At expr) (inSpread exprLists xs),
-    fresh (ex "f (spread (1 : xs))") (At expr) (inSpread exprLists xs),
-    fresh (ex "\\y -> f y (spread xs)") (At expr) (inSpread exprLists xs),
-    fresh (ex "[spread xs]") (At (listOf expr)) (inSpread exprLists xs),
+    fresh (ex "f (spread xs)") (At expr) (ok "f (spread <xs>)"),
+    fresh (ex "[1, spread xs]") (At expr) (ok "[1, spread <xs>]"),
+    fresh (ex "(1, spread xs)") (At expr) (ok "(1, spread <xs>)"),
+    fresh
+      (ex "\\y -> f y (spread xs)")
+      (At expr)
+      (ok "{e: \\ y -> f y Hole%0 | Hole%0 = <xs>}"),
+    fresh (ex "[spread xs]") (At (listOf expr)) (ok "[spread <xs>]"),
+    fresh (ex "1 : [spread xs]") (At (listOf expr)) (ok "[1, spread <xs>]"),
+    fresh (ex "f (spread (1 : xs))") (At expr) (afterCons xs),
+    fresh (ex "[spread (1 : 2 : xs)]") (At (listOf expr)) (afterCons xs),
+    fresh
+      (ex "f (spread (1 : e))")
+      (At expr)
+      (inSpread exprTails "'e', a variable of sort Expr"),
     fresh (ty "T (spread xs)") (At tyS) (inSpread typeLists xs),
     fresh (ex "[spread xs]") (At (listOf tyS)) (inSpread typeLists xs),
     fresh (ex "[spread xs]") (At (listOf varS)) (inSpread "[Var]" xs),
@@ -1463,8 +1477,13 @@ freshListTests tc =
     fresh
       (ex "each [1 | x <- [spread xs]]")
       (At (listOf expr))
-      (inSpread exprLists xs),
-    -- At a sort variable: a mismatch, never an ambiguous sort.
+      (ok "each [1 | x <- [spread <xs>]]"),
+    -- Its loop variable is an Expr.
+    fresh
+      (ex "each [expand mkVar y | y <- [spread xs]]")
+      (At (listOf expr))
+      (inArgOf "mkVar" "Var" "'y', a variable of sort Expr"),
+    -- At a sort variable: the list itself is a mismatch.
     fresh (ex "expand same xs") inExpr (inArgOf "same" "a" xs),
     fresh (ex "expand listy xs") inExpr (inArgOf "listy" "[a]" xs),
     fresh (ex "expand listy (1 : xs)") inExpr (inArgOf "listy" "[a]" xs),
@@ -1473,14 +1492,32 @@ freshListTests tc =
     fresh (ex "expand pick v xs") inExpr (inSecond "Var"),
     fresh (ex "expand pick e xs") inExpr (forName "xs" exprHole xs),
     fresh (ex "expand pick xs e") inExpr (forName "xs" exprHole xs),
-    fresh (ex "expand listy [spread xs]") inExpr (inSpread "[a]" xs),
+    -- In a spread it waits.
+    fresh (ex "expand listy [spread xs]") inExpr (unfixed "listy"),
+    fresh (ex "expand listy [1, spread xs]") inExpr (unfixed "listy"),
+    fresh (ex "expand same [spread xs]") inExpr (unfixed "same"),
+    fresh (ex "expand same (xs, 1)") inExpr (unfixed "same"),
+    fresh (ex "expand listy [(xs, 1)]") inExpr (unfixed "listy"),
+    fresh (ex "expand same [xs]") inExpr (unfixed "same"),
     fresh (ex "expand listy [spread (1 : xs)]") inExpr (inSpread "[a]" xs),
-    fresh (ex "expand listy [spread es, spread xs]") inExpr (inSpread exprLists xs),
-    fresh (ex "expand listy [spread xs, spread es]") inExpr (inSpread exprLists xs),
-    fresh (ex "expand listy [spread vars, spread xs]") inExpr (inSpread "[Var]" xs)
+    accepted
+      "expand listy [spread es, spread xs]"
+      "expand listy [spread <es>, spread <xs>]",
+    accepted
+      "expand listy [spread xs, spread es]"
+      "expand listy [spread <xs>, spread <es>]",
+    accepted "expand listy [spread xs, e]" "expand listy [spread <xs>, <e>]",
+    fresh (ex "expand listy [spread es, spread (1 : xs)]") inExpr (afterCons xs),
+    fresh (ex "expand listy [spread (1 : xs), spread es]") inExpr (afterCons xs),
+    fresh (ex "expand listy [spread tys, spread xs]") inExpr (inSpread typeLists xs),
+    fresh (ex "expand listy [spread vars, spread xs]") inExpr (inSpread "[Var]" xs),
+    fresh (ex "expand listy [spread xs, spread vars]") inExpr (inSpread "[Var]" xs)
   ]
   where
     fresh = givesWith tc vs ["xs"]
+    accepted x y = fresh (ex x) inExpr (ok y)
+    unfixed m = "No argument of '" ++ m ++ "' fixes its sort variable 'a'"
+    afterCons = mismatchIn "after ':' in the list of a spread" exprTails
     vs =
       [ ("xs", freshListSort),
         ("e", expr),
@@ -1844,13 +1881,13 @@ polymorphicUseTests tc =
       lists
       (ex "[spread (cons : e)]")
       (At (listOf expr))
-      (inSpread exprLists "'e', a variable of sort Expr"),
+      (inSpread exprTails "'e', a variable of sort Expr"),
     gives
       tc
       lists
       (ex "expand listy [spread es, spread (cons : e)]")
       inExpr
-      (inSpread exprLists "'e', a variable of sort Expr"),
+      (inSpread exprTails "'e', a variable of sort Expr"),
     gives
       tc
       lists
@@ -1862,13 +1899,13 @@ polymorphicUseTests tc =
       lists
       (ex "expand listy [spread es, spread (v : expand answer)]")
       inExpr
-      (inResult "answer" exprLists "'expand answer', a use of sort Expr"),
+      (inResult "answer" exprTails "'expand answer', a use of sort Expr"),
     gives
       tc
       lists
       (ex "expand listy [spread es, spread (cons : expand answer)]")
       inExpr
-      (inResult "answer" exprLists "'expand answer', a use of sort Expr"),
+      (inResult "answer" exprTails "'expand answer', a use of sort Expr"),
     -- A head that returns Decls, under a tail that fixes the variable.
     gives
       tc
@@ -1934,7 +1971,7 @@ polymorphicUseTests tc =
       lists
       (ex "expand listy [spread es, spread (expand same tys)]")
       inExpr
-      (inResult "same" exprLists "'expand same tys', a use of sort [Ty]"),
+      (inResult "same" exprTails "'expand same tys', a use of sort [Ty]"),
     -- Not a list.
     gives
       tc

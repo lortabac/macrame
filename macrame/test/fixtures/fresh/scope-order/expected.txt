@@ -1,7 +1,7 @@
 ScopeOrder.hs:12:67: error:
     [Macrame] Wrong sort in the list of a spread
-        expected: [Expr], [Var], [Con] or [Str]
-        found:    'xs', a placeholder of sort [Local]
+        expected: [Expr], [Var], [Con], [Str] or [Local]
+        found:    'tys', a variable of sort [Ty]
 
 ScopeOrder.hs:16:48: error:
     [Macrame] The fresh list 'xs' is read outside the scope of the pattern that binds it

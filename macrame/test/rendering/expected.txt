@@ -344,7 +344,7 @@ Empty.hs:100:1: error:
 
 Empty.hs:101:1: error:
     [Macrame] Wrong sort in the list of a spread
-        expected: [Expr], [Var], [Con] or [Str]
+        expected: [Expr], [Var], [Con], [Str] or [Local]
         found:    'tys', a variable of sort [Ty]
 
 Empty.hs:102:1: error:
@@ -838,4 +838,9 @@ Empty.hs:214:1: error:
 Empty.hs:215:1: error:
     [Macrame] Wrong sort after ':' in the list of a generator
         expected: a list of any sort but [Local]
+        found:    'xs', a placeholder of sort [Local]
+
+Empty.hs:216:1: error:
+    [Macrame] Wrong sort after ':' in the list of a spread
+        expected: [Expr], [Var], [Con] or [Str]
         found:    'xs', a placeholder of sort [Local]

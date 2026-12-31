@@ -1,0 +1,18 @@
+==================== Macrame: expansion of SpreadHidden ====================
+
+module SpreadHidden where
+import Macrame
+data P = P Int Int
+inProc :: Macro ([Expr] -> Expr)
+inProc = Macro
+throughMacro :: Macro ([Ty] -> Expr)
+throughMacro = Macro
+useThroughMacro :: P -> Int -> [Int]
+useThroughMacro
+  = (\ (P _xs%1 _xs%2) -> (proc y -> id -< [y, _xs%1, _xs%2]))
+throughLoop :: Macro ([Ty] -> Expr)
+throughLoop = Macro
+useThroughLoop :: P -> [Int -> [Int]]
+useThroughLoop
+  = (\ (P _xs%1 _xs%2)
+       -> [proc y -> id -< [_xs%1, y], proc y -> id -< [_xs%2, y]])

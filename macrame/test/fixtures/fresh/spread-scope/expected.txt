@@ -1,0 +1,96 @@
+SpreadScope.hs:28:39: error:
+    [Macrame] The fresh list 'xs' is read outside the scope of the pattern that binds it
+      SpreadScope.hs:28:18: the 'Spread'
+      SpreadScope.hs:28:39: the read
+
+SpreadScope.hs:33:31: error:
+    [Macrame] The fresh list 'xs' is read, but no 'Spread' in a pattern binds it
+
+SpreadScope.hs:37:40: error:
+    [Macrame] The fresh list 'xs' is read, but no 'Spread' in a pattern binds it
+
+SpreadScope.hs:41:42: error:
+    [Macrame] The fresh list 'xs' is read, but no 'Spread' in a pattern binds it
+
+SpreadScope.hs:46:86: error:
+    [Macrame] The fresh list 'xs' is read outside the scope of the pattern that binds it
+      SpreadScope.hs:46:54: the 'Spread'
+      SpreadScope.hs:46:86: the read
+
+SpreadScope.hs:50:56: error:
+    [Macrame] The fresh list 'xs' is read outside the scope of the pattern that binds it
+      SpreadScope.hs:50:34: the 'Spread'
+      SpreadScope.hs:50:56: the read
+
+SpreadScope.hs:50:72: error:
+    [Macrame] The fresh list 'xs' is read outside the scope of the pattern that binds it
+      SpreadScope.hs:50:34: the 'Spread'
+      SpreadScope.hs:50:72: the read
+
+SpreadScope.hs:50:87: error:
+    [Macrame] The fresh list 'xs' is read outside the scope of the pattern that binds it
+      SpreadScope.hs:50:34: the 'Spread'
+      SpreadScope.hs:50:87: the read
+
+SpreadScope.hs:54:69: error:
+    [Macrame] The fresh list 'xs' is read outside the scope of the pattern that binds it
+      SpreadScope.hs:54:37: the 'Spread'
+      SpreadScope.hs:54:69: the read
+
+SpreadScope.hs:58:70: error:
+    [Macrame] The fresh list 'xs' is read outside the scope of the pattern that binds it
+      SpreadScope.hs:58:33: the 'Spread'
+      SpreadScope.hs:58:70: the read
+
+SpreadScope.hs:62:67: error:
+    [Macrame] The fresh list 'xs' is read outside the scope of the pattern that binds it
+      SpreadScope.hs:62:35: the 'Spread'
+      SpreadScope.hs:62:67: the read
+
+SpreadScope.hs:66:73: error:
+    [Macrame] The fresh list 'xs' is read outside the scope of the pattern that binds it
+      SpreadScope.hs:66:38: the 'Spread'
+      SpreadScope.hs:66:73: the read
+
+SpreadScope.hs:70:77: error:
+    [Macrame] The fresh list 'xs' is read outside the scope of the pattern that binds it
+      SpreadScope.hs:70:38: the 'Spread'
+      SpreadScope.hs:70:77: the read
+
+SpreadScope.hs:74:34: error:
+    [Macrame] The fresh list 'xs' is read outside the scope of the pattern that binds it
+      SpreadScope.hs:74:34: the read
+      SpreadScope.hs:74:54: the 'Spread'
+
+SpreadScope.hs:78:65: error:
+    [Macrame] The fresh list 'xs' is read outside the scope of the pattern that binds it
+      SpreadScope.hs:78:45: the 'Spread'
+      SpreadScope.hs:78:65: the read
+
+SpreadScope.hs:82:37: error:
+    [Macrame] The fresh list 'xs' is read outside the scope of the pattern that binds it
+      SpreadScope.hs:82:37: the read
+      SpreadScope.hs:82:56: the 'Spread'
+
+SpreadScope.hs:88:43: error:
+    [Macrame] The fresh list 'xs' is read in a qualifier of the loop that repeats its 'Spread'
+      SpreadScope.hs:88:23: the 'Spread'
+      SpreadScope.hs:88:43: the read
+
+SpreadScope.hs:94:60: error:
+    [Macrame] The fresh list 'xs' cannot be read inside arrow notation, a Template Haskell splice or a pattern synonym declaration
+
+SpreadScope.hs:98:84: error:
+    [Macrame] The fresh list 'xs' cannot be read inside arrow notation, a Template Haskell splice or a pattern synonym declaration
+
+SpreadScope.hs:102:54: error:
+    [Macrame] The fresh list 'xs' cannot be read inside arrow notation, a Template Haskell splice or a pattern synonym declaration
+
+SpreadScope.hs:106:64: error:
+    [Macrame] The fresh list 'xs' cannot be read inside arrow notation, a Template Haskell splice or a pattern synonym declaration
+
+SpreadScope.hs:111:31: error:
+    [Macrame] The fresh list 'xs' cannot be read inside arrow notation, a Template Haskell splice or a pattern synonym declaration
+
+SpreadScope.hs:116:86: error:
+    [Macrame] The fresh list 'xs' cannot be read inside arrow notation, a Template Haskell splice or a pattern synonym declaration

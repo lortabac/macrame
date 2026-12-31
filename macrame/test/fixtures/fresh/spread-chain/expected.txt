@@ -1,0 +1,59 @@
+SpreadChain.hs:17:55: error:
+    [Macrame] Wrong sort after ':' in the list of a spread
+        expected: [Expr], [Var], [Con] or [Str]
+        found:    'xs', a placeholder of sort [Local]
+
+SpreadChain.hs:21:62: error:
+    [Macrame] Wrong sort after ':' in the list of a spread
+        expected: [Expr], [Var], [Con] or [Str]
+        found:    'xs', a placeholder of sort [Local]
+
+SpreadChain.hs:25:66: error:
+    [Macrame] Wrong sort after ':' in the list of a spread
+        expected: [Expr], [Var], [Con] or [Str]
+        found:    'xs', a placeholder of sort [Local]
+
+SpreadChain.hs:29:59: error:
+    [Macrame] Wrong sort after ':' in the list of a spread
+        expected: [Expr], [Var], [Con] or [Str]
+        found:    'xs', a placeholder of sort [Local]
+
+SpreadChain.hs:33:66: error:
+    [Macrame] Wrong sort after ':' in the list of a spread
+        expected: [Expr], [Var], [Con] or [Str]
+        found:    'xs', a placeholder of sort [Local]
+
+SpreadChain.hs:37:46: error:
+    [Macrame] Wrong sort in the list of a spread
+        expected: [Ty], [Var] or [Con]
+        found:    'xs', a placeholder of sort [Local]
+
+SpreadChain.hs:41:34: error:
+    [Macrame] Wrong sort in the list of a spread
+        expected: [Var]
+        found:    'xs', a placeholder of sort [Local]
+
+SpreadChain.hs:46:65: error:
+    [Macrame] Wrong sort in the list of a spread
+        expected: [a]
+        found:    'xs', a placeholder of sort [Local]
+
+SpreadChain.hs:50:83: error:
+    [Macrame] Wrong sort after ':' in the list of a spread
+        expected: [Expr], [Var], [Con] or [Str]
+        found:    'xs', a placeholder of sort [Local]
+
+SpreadChain.hs:55:36: error:
+    [Macrame] Wrong sort after ':' in the list of a spread
+        expected: [Expr], [Var], [Con] or [Str]
+        found:    'xs', a placeholder of sort [Local]
+
+SpreadChain.hs:59:82: error:
+    [Macrame] Wrong sort in the list of a spread
+        expected: [Var]
+        found:    'xs', a placeholder of sort [Local]
+
+SpreadChain.hs:64:60: error:
+    [Macrame] Wrong sort in the list of a spread
+        expected: [Expr], [Var], [Con] or [Str]
+        found:    'e', a variable of sort Expr

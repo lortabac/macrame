@@ -1,14 +1,4 @@
-PatternRead.hs:15:56: error:
-    [Macrame] Wrong sort in the list of a spread
-        expected: [Expr], [Var], [Con] or [Str]
-        found:    'xs', a placeholder of sort [Local]
-
-PatternRead.hs:19:67: error:
-    [Macrame] Wrong sort in the list of a spread
-        expected: [Expr], [Var], [Con] or [Str]
-        found:    'xs', a placeholder of sort [Local]
-
-PatternRead.hs:24:65: error:
-    [Macrame] Wrong sort in the list of a spread
-        expected: [Expr], [Var], [Con] or [Str]
-        found:    'xs', a placeholder of sort [Local]
+PatternRead.hs:24:47: error:
+    [Macrame] The fresh list 'xs' can be the operand of only one 'Spread'
+      PatternRead.hs:24:31: first 'Spread'
+      PatternRead.hs:24:47: this 'Spread'
