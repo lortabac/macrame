@@ -9,6 +9,7 @@ where
 
 import Control.Exception (SomeException, evaluate, try)
 import Data.List (elemIndex, sort, sortBy)
+import Data.Maybe (fromMaybe)
 import Data.Set qualified as Set
 import GHC.Hs (HsModule (..))
 import GHC.Parser.Annotation (getLocA)
@@ -26,6 +27,7 @@ import Macrame.Internal.Diagnostic
 import Macrame.Internal.Hygiene
   ( Binder (..),
     FreshCount (..),
+    ListRead (..),
     NewName (..),
     Occurrence (..),
     PatternSpread (..),
@@ -42,11 +44,21 @@ import Macrame.Internal.Hygiene
     scopeSyntax,
     scopingOf,
     spreadClashes,
+    strayReads,
     unusedLocals,
   )
 import Macrame.Internal.Sort (Result (..), freshListSort)
 import Macrame.Internal.Term (Term, pprTerm)
-import Spec.Check (Source, Vars, checkedText, ds, ex, readTextIn)
+import Spec.Check
+  ( Kind (..),
+    Source (..),
+    Vars,
+    checkedText,
+    checkedTextIn,
+    ds,
+    ex,
+    readTextIn,
+  )
 import Spec.Parse (parseModuleText)
 import Spec.Pattern (conS, expr, listOf)
 import Spec.Session (Toolchain)
@@ -61,6 +73,7 @@ hygieneTests tc =
     ++ scopingTests tc
     ++ loopTests tc
     ++ patternSpreadTests tc
+    ++ listReadTests tc
 
 -- Helpers
 
@@ -74,7 +87,8 @@ extensions =
     "RecursiveDo",
     "ParallelListComp",
     "TransformListComp",
-    "MultiWayIf"
+    "MultiWayIf",
+    "ViewPatterns"
   ]
 
 -- | The flags the bodies are scoped with: the test modules turn
@@ -520,9 +534,169 @@ patternSpreadTests tc =
               place at = elemIndex at places
               got =
                 [ (i, j)
-                | FreshNameScope p <- spreadClashes flags t,
+                | FreshNameScope p <- spreadClashes (scope t),
                   SpreadTwice first <- [p.problem],
                   Just i <- [place first],
                   Just j <- [place p.at]
                 ]
+           in if got == want then Passed else FailedWith ("got " ++ show got)
+
+-- | An error of a read, and the read and the @Spread@ it is about, by
+-- their order in the source, from 0.
+data Stray
+  = Unbound Int
+  | Outside Int Int
+  | OwnQualifier Int Int
+  | Hidden Int
+  | -- | At a loop variable, not at a read.
+    HiddenVariable
+  | -- | Another problem, or a place that is not a read or a Spread.
+    OtherProblem
+  deriving (Eq, Show)
+
+-- | Generators over a fresh list. @R@ in a body stands for a read of
+-- @xs@.
+listReadTests :: Toolchain -> [Test]
+listReadTests tc =
+  [ stray "a lambda" (ex "\\(P (Spread xs)) -> R") [],
+    stray "an alternative" (ex "case 1 of P (Spread xs) -> R") [],
+    stray "a local equation" (ex "let g (P (Spread xs)) = R in g") [],
+    stray "a let pattern" (ex "let P (Spread xs) = g in R") [],
+    stray "another binding of a let" (ex "let { r = R; P (Spread xs) = g } in r") [],
+    stray "a where" (ds "f = R where P (Spread xs) = g") [],
+    stray "a do bind" (ex "do { P (Spread xs) <- g; R }") [],
+    stray "a do let" (ex "do { let { P (Spread xs) = g }; R }") [],
+    stray "a rec" (ex "do { rec { r <- R; P (Spread xs) <- g }; R }") [],
+    stray "an mdo" (ex "mdo { r <- R; P (Spread xs) <- g; R }") [],
+    stray
+      "a later rec"
+      (ex "do { P (Spread xs) <- g; rec { (h R -> y) <- k }; y }")
+      [],
+    stray
+      "a later mdo"
+      (ex "do { P (Spread xs) <- g; mdo { (h R -> y) <- k; y } }")
+      [],
+    stray "a comprehension" (ex "[R | P (Spread xs) <- g]") [],
+    stray "a parallel comprehension" (ex "[R | P (Spread xs) <- g | y <- h]") [],
+    stray "the last block" (ex "[R | y <- h | P (Spread xs) <- g]") [],
+    stray "a pattern guard" (ds "f y | P (Spread xs) <- y = R") [],
+    stray "a view pattern to the right" (ex "\\(P (Spread xs), (g R -> y)) -> y") [],
+    stray "a later argument" (ds "f (P (Spread xs)) (g R -> y) = y") [],
+    stray "to the right in a let" (ex "let (P (Spread xs), (g R -> y)) = h in y") [],
+    stray "a list from outside" (ds "f (P (Spread xs)) = y where (g R -> y) = h") [],
+    stray
+      "parts of terms"
+      (ex "\\(P (Spread xs)) -> (R, [R], expand swap (R, 1))")
+      [],
+    stray
+      "a let of the same loop"
+      (ex ("each [\\(P (Spread zs)) -> " ++ readZs ++ " | " ++ makeZs ++ "]"))
+      [],
+    -- View patterns of a group.
+    stray
+      "a view in a let"
+      (ex "let { P (Spread xs) = g; (h R -> y) = k } in y")
+      [Outside 0 0],
+    stray
+      "a view in a where"
+      (ds "f = y where { P (Spread xs) = g; (h R -> y) = k }")
+      [Outside 0 0],
+    stray
+      "a view in a rec"
+      (ex "do { rec { P (Spread xs) <- g; (h R -> y) <- k }; y }")
+      [Outside 0 0],
+    stray
+      "a view in an mdo"
+      (ex "mdo { P (Spread xs) <- g; (h R -> y) <- k; y }")
+      [Outside 0 0],
+    stray
+      "to the left in a let"
+      (ex "let ((h R -> y), P (Spread xs)) = g in y")
+      [Outside 0 0],
+    stray
+      "a lambda in a view"
+      (ex "let { P (Spread xs) = g; ((\\z -> R) -> y) = k } in y")
+      [Outside 0 0],
+    -- No Spread.
+    stray "no spread" (ex "f R") [Unbound 0],
+    stray "no spread, three reads" (ex "\\y -> (R, y, [R], R)") [Unbound 0],
+    stray
+      "two loops, a spread in the first"
+      ( ex $
+          "\\_ -> (each [\\(P (Spread zs)) -> "
+            ++ readZs
+            ++ " | "
+            ++ makeZs
+            ++ "], each ["
+            ++ readZs
+            ++ " | "
+            ++ makeZs
+            ++ "])"
+      )
+      [Unbound 1],
+    -- Outside the scope.
+    stray "outside the lambda" (ex "\\_ -> (\\(P (Spread xs)) -> 1, R)") [Outside 0 0],
+    stray "another branch" (ex "case 1 of { P (Spread xs) -> 1; _ -> R }") [Outside 0 0],
+    stray "an earlier statement" (ex "do { R; P (Spread xs) <- g; 1 }") [Outside 0 0],
+    stray
+      "a view pattern to the left"
+      (ex "\\(g R -> y) (P (Spread xs)) -> y")
+      [Outside 0 0],
+    -- In a qualifier of the loop.
+    stray
+      "a qualifier of an equation"
+      (ds "each f (P (Spread xs)) | x <- xs = x")
+      [OwnQualifier 0 0],
+    stray
+      "a qualifier of an alternative"
+      (ex "case 1 of Each P (Spread xs) | x <- xs -> x")
+      [OwnQualifier 0 0],
+    stray "a nested list" (ds "each f (P (Spread xs)) | y <- R = y") [OwnQualifier 0 0],
+    -- In a skipped form.
+    stray
+      "a generator and its variable in proc"
+      (ex "\\(P (Spread xs)) -> proc y -> g R -< y")
+      [Hidden 0],
+    stray
+      "a variable in proc"
+      (ex "\\(P (Spread xs)) -> each [proc y -> g x -< y | x <- xs]")
+      [HiddenVariable],
+    stray "a raw loop" (ex "\\_ -> (R, each [y | y <- expand skipped 1])") [],
+    Test "hygiene: reads: after the second spreads" $ do
+      r <- body (ex "\\_ -> (R, \\(P (Spread xs)) (P (Spread xs)) -> 1)")
+      pure $ case r of
+        Left e -> FailedWith e
+        Right b ->
+          let sc = scope b
+           in case [p.problem | FreshNameScope p <- spreadClashes sc ++ strayReads sc] of
+                [SpreadTwice _, ReadOutsideScope _] -> Passed
+                ps -> FailedWith (show (length ps) ++ " errors, or the wrong ones")
+  ]
+  where
+    makeZs = "es <- ess, let zs = freshLocals es"
+    readZs = "each [z | z <- zs]"
+    vars = [("xs", freshListSort), ("ess", listOf (listOf expr))]
+    body (Source k t) =
+      checkedTextIn tc extensions vars (Source k (concatMap written t)) $ case k of
+        DeclsText -> ReturnsDecls
+        _ -> Returns expr
+    written c = if c == 'R' then "(each [x | x <- xs])" else [c]
+    stray n src want = Test ("hygiene: reads: " ++ n) $ do
+      r <- body src
+      pure $ case r of
+        Left e -> FailedWith e
+        Right b ->
+          let sc = scope b
+              spreads = sortBy leftmost_smallest [getLocA s.list | s <- sc.patternSpreads]
+              places = sortBy leftmost_smallest [getLocA x.list | x <- sc.listReads]
+              readAt p = elemIndex p.at places
+              spreadAt s = elemIndex s spreads
+              one p = fromMaybe OtherProblem $ case p.problem of
+                NoSpread -> Unbound <$> readAt p
+                ReadOutsideScope s -> Outside <$> readAt p <*> spreadAt s
+                ReadInOwnQualifier s -> OwnQualifier <$> readAt p <*> spreadAt s
+                ReadInSkippedForm -> Hidden <$> readAt p
+                LocalInSkippedForm -> Just HiddenVariable
+                SpreadTwice _ -> Nothing
+              got = [one p | FreshNameScope p <- strayReads sc]
            in if got == want then Passed else FailedWith ("got " ++ show got)

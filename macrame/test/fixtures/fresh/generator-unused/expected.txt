@@ -1,0 +1,5 @@
+GeneratorUnused.hs:11:50: warning: [-Wunused-matches]
+    [Macrame] The loop variable 'x' is not used in its clause
+
+GeneratorUnused.hs:23:54: warning: [-Wunused-matches]
+    [Macrame] The loop variable 'y' is not used in its clause

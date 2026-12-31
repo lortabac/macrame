@@ -10,6 +10,7 @@ module Macrame.Internal.Sort
     arity,
     hasVariables,
     macroHasVariables,
+    freshNameSort,
     freshListSort,
 
     -- * Sort variables
@@ -108,9 +109,13 @@ macroHasVariables m = any hasVariables m.parameters || inResult
       Returns r -> hasVariables r
       ReturnsDecls -> False
 
+-- | The sort of a fresh name: @Local@.
+freshNameSort :: Sort
+freshNameSort = Leaf LocalSort
+
 -- | The sort of a fresh list: @[Local]@.
 freshListSort :: Sort
-freshListSort = List (Leaf LocalSort)
+freshListSort = List freshNameSort
 
 -- | Whether a sort is @Local@, or a list of it. No other sort holds
 -- @Local@: signatures can't name it.

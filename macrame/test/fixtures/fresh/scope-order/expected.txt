@@ -1,0 +1,14 @@
+ScopeOrder.hs:12:67: error:
+    [Macrame] Wrong sort in the list of a spread
+        expected: [Expr], [Var], [Con] or [Str]
+        found:    'xs', a placeholder of sort [Local]
+
+ScopeOrder.hs:16:48: error:
+    [Macrame] The fresh list 'xs' is read outside the scope of the pattern that binds it
+      ScopeOrder.hs:16:48: the read
+      ScopeOrder.hs:16:66: the 'Spread'
+
+ScopeOrder.hs:16:82: error:
+    [Macrame] The fresh list 'xs' can be the operand of only one 'Spread'
+      ScopeOrder.hs:16:66: first 'Spread'
+      ScopeOrder.hs:16:82: this 'Spread'

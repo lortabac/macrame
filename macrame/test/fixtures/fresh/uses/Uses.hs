@@ -1,6 +1,6 @@
 {-# LANGUAGE TemplateHaskellQuotes #-}
 
--- Nothing can read a fresh list yet: one macro per use.
+-- Uses of a fresh list that are errors: one macro per use.
 module Uses where
 
 import Macrame

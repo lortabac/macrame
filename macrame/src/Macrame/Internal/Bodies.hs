@@ -47,6 +47,7 @@ import Macrame.Internal.Hygiene
   ( locallyBound,
     scopingOf,
     spreadClashes,
+    strayReads,
     typeArgumentsOf,
     unusedLocals,
   )
@@ -166,8 +167,9 @@ data MacroResult = MacroResult
 -- Then its unused head variables and placeholders are reported, even if
 -- the body check fails, and so are the unused loop variables and
 -- placeholders of loops the check reached. The unused local binders of
--- a body are reported only if it checks. Two Spreads of one fresh list
--- are also reported only if the body checks, and then it fails.
+-- a body are reported only if it checks. Two Spreads of one fresh list,
+-- and a read outside the scope of its Spread, are also reported only if
+-- the body checks, and then it fails.
 --
 -- A local binder is accepted only at @Expr@: the check gets the places
 -- of the local names, from the body as read.
@@ -291,14 +293,17 @@ readBodies cx ref ms macros groups held scanned heads = do
                 after <- blocked
                 pure $ case nonEmpty after of
                   Just bs -> Suspends bs
-                  Nothing -> spreadOnce (judge name v)
+                  Nothing -> checkFreshLists (judge name v)
                 where
                   w = writing eq.body
-                  -- A fresh list can be the operand of only one Spread.
-                  spreadOnce o = case o of
+                  -- A fresh list can be the operand of only one Spread,
+                  -- and is read in the scope of that pattern.
+                  checkFreshLists o = case o of
                     Checked s
-                      | d : ds <- spreadClashes typeArguments s.term ->
+                      | d : ds <- spreadClashes sc ++ strayReads sc ->
                           Failed (map owned (d : ds))
+                      where
+                        sc = scopingOf typeArguments s.term
                     _ -> o
       results <-
         sequenceA (zipWith equation (toList r.definition.equations) (toList h.heads))

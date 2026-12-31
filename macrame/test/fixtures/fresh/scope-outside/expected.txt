@@ -1,0 +1,114 @@
+ScopeOutside.hs:20:35: error:
+    [Macrame] The fresh list 'xs' is read outside the scope of the pattern that binds it
+      ScopeOutside.hs:19:19: the 'Spread'
+      ScopeOutside.hs:20:35: the read
+
+ScopeOutside.hs:26:34: error:
+    [Macrame] The fresh list 'xs' is read outside the scope of the pattern that binds it
+      ScopeOutside.hs:25:20: the 'Spread'
+      ScopeOutside.hs:26:34: the read
+
+ScopeOutside.hs:31:72: error:
+    [Macrame] The fresh list 'xs' is read outside the scope of the pattern that binds it
+      ScopeOutside.hs:31:40: the 'Spread'
+      ScopeOutside.hs:31:72: the read
+
+ScopeOutside.hs:36:36: error:
+    [Macrame] The fresh list 'xs' is read outside the scope of the pattern that binds it
+      ScopeOutside.hs:36:36: the read
+      ScopeOutside.hs:36:53: the 'Spread'
+
+ScopeOutside.hs:40:78: error:
+    [Macrame] The fresh list 'xs' is read outside the scope of the pattern that binds it
+      ScopeOutside.hs:40:47: the 'Spread'
+      ScopeOutside.hs:40:78: the read
+
+ScopeOutside.hs:44:51: error:
+    [Macrame] The fresh list 'xs' is read outside the scope of the pattern that binds it
+      ScopeOutside.hs:44:51: the read
+      ScopeOutside.hs:44:73: the 'Spread'
+
+ScopeOutside.hs:48:68: error:
+    [Macrame] The fresh list 'xs' is read outside the scope of the pattern that binds it
+      ScopeOutside.hs:48:68: the read
+      ScopeOutside.hs:48:84: the 'Spread'
+
+ScopeOutside.hs:53:25: error:
+    [Macrame] The fresh list 'xs' is read outside the scope of the pattern that binds it
+      ScopeOutside.hs:53:25: the read
+      ScopeOutside.hs:53:43: the 'Spread'
+
+ScopeOutside.hs:53:75: error:
+    [Macrame] The fresh list 'xs' is read outside the scope of the pattern that binds it
+      ScopeOutside.hs:53:43: the 'Spread'
+      ScopeOutside.hs:53:75: the read
+
+ScopeOutside.hs:58:56: error:
+    [Macrame] The fresh list 'xs' is read outside the scope of the pattern that binds it
+      ScopeOutside.hs:58:19: the 'Spread'
+      ScopeOutside.hs:58:56: the read
+
+ScopeOutside.hs:66:37: error:
+    [Macrame] The fresh list 'xs' is read outside the scope of the pattern that binds it
+      ScopeOutside.hs:65:19: the 'Spread'
+      ScopeOutside.hs:66:37: the read
+
+ScopeOutside.hs:72:62: error:
+    [Macrame] The fresh list 'xs' is read outside the scope of the pattern that binds it
+      ScopeOutside.hs:72:24: the 'Spread'
+      ScopeOutside.hs:72:62: the read
+
+ScopeOutside.hs:77:57: error:
+    [Macrame] The fresh list 'xs' is read outside the scope of the pattern that binds it
+      ScopeOutside.hs:77:19: the 'Spread'
+      ScopeOutside.hs:77:57: the read
+
+ScopeOutside.hs:82:63: error:
+    [Macrame] The fresh list 'xs' is read outside the scope of the pattern that binds it
+      ScopeOutside.hs:82:19: the 'Spread'
+      ScopeOutside.hs:82:63: the read
+
+ScopeOutside.hs:88:64: error:
+    [Macrame] The fresh list 'xs' is read outside the scope of the pattern that binds it
+      ScopeOutside.hs:88:25: the 'Spread'
+      ScopeOutside.hs:88:64: the read
+
+ScopeOutside.hs:93:63: error:
+    [Macrame] The fresh list 'xs' is read outside the scope of the pattern that binds it
+      ScopeOutside.hs:93:19: the 'Spread'
+      ScopeOutside.hs:93:63: the read
+
+ScopeOutside.hs:98:35: error:
+    [Macrame] The fresh list 'xs' is read outside the scope of the pattern that binds it
+      ScopeOutside.hs:98:35: the read
+      ScopeOutside.hs:98:57: the 'Spread'
+
+ScopeOutside.hs:103:65: error:
+    [Macrame] The fresh list 'xs' is read outside the scope of the pattern that binds it
+      ScopeOutside.hs:103:19: the 'Spread'
+      ScopeOutside.hs:103:65: the read
+
+ScopeOutside.hs:108:71: error:
+    [Macrame] The fresh list 'xs' is read outside the scope of the pattern that binds it
+      ScopeOutside.hs:108:20: the 'Spread'
+      ScopeOutside.hs:108:71: the read
+
+ScopeOutside.hs:112:88: error:
+    [Macrame] The fresh list 'xs' is read outside the scope of the pattern that binds it
+      ScopeOutside.hs:112:50: the 'Spread'
+      ScopeOutside.hs:112:88: the read
+
+ScopeOutside.hs:116:53: error:
+    [Macrame] The fresh list 'xs' is read outside the scope of the pattern that binds it
+      ScopeOutside.hs:116:53: the read
+      ScopeOutside.hs:116:73: the 'Spread'
+
+ScopeOutside.hs:121:38: error:
+    [Macrame] The fresh list 'xs' is read outside the scope of the pattern that binds it
+      ScopeOutside.hs:121:38: the read
+      ScopeOutside.hs:122:21: the 'Spread'
+
+ScopeOutside.hs:129:38: error:
+    [Macrame] The fresh list 'xs' is read outside the scope of the pattern that binds it
+      ScopeOutside.hs:128:21: the 'Spread'
+      ScopeOutside.hs:129:38: the read

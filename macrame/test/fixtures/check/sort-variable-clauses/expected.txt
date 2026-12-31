@@ -1,6 +1,6 @@
 SortVariableClauses.hs:19:14: error:
     [Macrame] Wrong sort for 'x'
-        expected: Expr, Var, Con or Str
+        expected: Expr, Var, Con, Str or Local
         found:    'x', a variable of sort a
 
 SortVariableClauses.hs:22:26: error:

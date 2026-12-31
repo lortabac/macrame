@@ -1,0 +1,2 @@
+ScopeRawLoop.hs:10:15: error:
+    [Macrame] 'Int' cannot be a shape: it has a field of type Int#, which is not a sort

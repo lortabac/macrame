@@ -30,12 +30,12 @@ SortVariables.hs:41:31: error:
 
 SortVariables.hs:45:31: error:
     [Macrame] Wrong sort for 'xs'
-        expected: Expr, Var, Con or Str
+        expected: Expr, Var, Con, Str or Local
         found:    'xs', a placeholder of sort [Local]
 
 SortVariables.hs:49:29: error:
     [Macrame] Wrong sort for 'xs'
-        expected: Expr, Var, Con or Str
+        expected: Expr, Var, Con, Str or Local
         found:    'xs', a placeholder of sort [Local]
 
 SortVariables.hs:54:37: error:

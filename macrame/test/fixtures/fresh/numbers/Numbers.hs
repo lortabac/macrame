@@ -1,5 +1,5 @@
--- The numbers a fresh list takes. Nothing can use one yet, so look at
--- the b of inner: its number comes after those of the list.
+-- The numbers a fresh list takes. Nothing reads the lists here: look at
+-- the b of inner, its number comes after those of the list.
 module Numbers where
 
 import Macrame

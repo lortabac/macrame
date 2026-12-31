@@ -205,7 +205,7 @@ data Diagnostic
     MalformedEach MalformedEach
   | -- | A @spread@ or @Spread@ in the wrong place.
     MalformedSpread MalformedSpread
-  | -- | A fresh list used against the scope of its @Spread@.
+  | -- | A fresh list, or a fresh name from one, used where it can't be.
     FreshNameScope FreshNameScope
   | -- | A reserved word (@macro@, @expand@, and in a clause @each@,
     -- @spread@, @Each@, @Spread@) used as a name.
@@ -567,10 +567,11 @@ data PatternSpreadProblem
   | -- | In the pattern of a generator of a loop.
     InGenerator
 
--- | A fresh list used against the scope of its @Spread@.
+-- | A fresh list, or a fresh name from one, used where it can't be.
 data FreshNameScope = MkFreshNameScope
   { at :: SrcSpan,
-    list :: RdrName,
+    -- | The fresh list, or the loop variable for 'LocalInSkippedForm'.
+    name :: RdrName,
     problem :: ScopeProblem
   }
 
@@ -579,6 +580,19 @@ data ScopeProblem
   = -- | The operand of a second @Spread@: where the operand of the first
     -- one is.
     SpreadTwice SrcSpan
+  | -- | No @Spread@ binds the list.
+    NoSpread
+  | -- | Outside the scope of the pattern: where the operand of the
+    -- @Spread@ is.
+    ReadOutsideScope SrcSpan
+  | -- | In a qualifier of the loop that repeats the @Spread@: where the
+    -- operand of the @Spread@ is.
+    ReadInOwnQualifier SrcSpan
+  | -- | Inside arrow notation, a splice or a pattern synonym.
+    ReadInSkippedForm
+  | -- | A loop variable that holds a fresh name, inside arrow notation
+    -- or a splice.
+    LocalInSkippedForm
 
 -- Definitions and uses
 
@@ -749,6 +763,8 @@ data Place
   | -- | For this variable.
     ForName RdrName
   | InGeneratorList
+  | -- | After @:@ in the list of a generator.
+    InGeneratorTail
   | InSpreadList
   | InNameExpressionOperand
   | InFreshLocalsOperand

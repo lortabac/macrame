@@ -1,0 +1,229 @@
+==================== Macrame: expansion of ScopeAllowed ====================
+
+module ScopeAllowed where
+import GHC.Exts ( sortWith )
+import Macrame
+data P = P Int Int
+data Q = Q Int
+data S = A Int | B Int Bool
+data T = T {field :: Int}
+data Pos = Pos Con [Ty]
+pick :: [String] -> Int -> Int
+pick ss n = length ss + n
+alternative :: Macro ([Ty] -> Expr)
+alternative = Macro
+useAlternative :: P -> [String]
+useAlternative
+  = (\ _v%1
+       -> case _v%1 of P _xs%2 _xs%3 -> [show _xs%2, show _xs%3])
+lambdaCase :: Macro ([Ty] -> Expr)
+lambdaCase = Macro
+useLambdaCase :: P -> [String]
+useLambdaCase = (\case P _xs%1 _xs%2 -> [show _xs%1, show _xs%2])
+lambda :: Macro ([Ty] -> Expr)
+lambda = Macro
+useLambda :: P -> [String]
+useLambda = (\ (P _xs%1 _xs%2) -> [show _xs%1, show _xs%2])
+equation :: Macro (Var -> [Ty] -> Decls)
+equation = Macro
+useEquation :: P -> [String]
+useEquation (P _xs%1 _xs%2) = [show _xs%1, show _xs%2]
+guard :: Macro (Var -> [Ty] -> Decls)
+guard = Macro
+useGuard :: P -> [String]
+useGuard (P _xs%1 _xs%2)
+  | null [show _xs%1, show _xs%2] = []
+  | otherwise = [show _xs%1, show _xs%2]
+whereBlock :: Macro (Var -> [Ty] -> Decls)
+whereBlock = Macro
+useWhereBlock :: P -> [String]
+useWhereBlock (P _xs%2 _xs%3)
+  = _r%1
+  where
+      _r%1 = [show _xs%2, show _xs%3]
+letBody :: Macro ([Ty] -> Expr)
+letBody = Macro
+useLetBody :: P -> [String]
+useLetBody
+  = (\ (P _xs%2 _xs%3)
+       -> let _r%1 = [show _xs%2, show _xs%3]
+          in _r%1 ++ [show _xs%2, show _xs%3])
+letPattern :: Macro ([Ty] -> Expr)
+letPattern = Macro
+useLetPattern :: P -> [String]
+useLetPattern
+  = (\ _v%1 -> let P _xs%2 _xs%3 = _v%1 in [show _xs%2, show _xs%3])
+letGroup :: Macro ([Ty] -> Expr)
+letGroup = Macro
+useLetGroup :: P -> [String]
+useLetGroup
+  = (\ _v%1
+       -> let
+            _r%2 = [show _xs%3, show _xs%4]
+            P _xs%3 _xs%4 = _v%1
+          in _r%2 :: [String])
+letOwnRight :: Macro ([Ty] -> Expr)
+letOwnRight = Macro
+useLetOwnRight :: (P, Int) -> Int
+useLetOwnRight
+  = (\ _v%1
+       -> let
+            (P _xs%3 _xs%4, (pick [show _xs%3, show _xs%4] -> _y%2)) = _v%1
+          in (_y%2 :: Int))
+wherePattern :: Macro (Var -> [Ty] -> Decls)
+wherePattern = Macro
+useWherePattern :: P -> [String]
+useWherePattern _v%1
+  = [show _xs%2, show _xs%3]
+  where
+      P _xs%2 _xs%3 = _v%1
+whereOuterList :: Macro (Var -> [Ty] -> Decls)
+whereOuterList = Macro
+useWhereOuterList :: P -> Int -> Int
+useWhereOuterList (P _xs%3 _xs%4) _w%1
+  = _y%2
+  where
+      (pick [show _xs%3, show _xs%4] -> _y%2) = _w%1
+viewOwnLet :: Macro ([Ty] -> Expr)
+viewOwnLet = Macro
+useViewOwnLet :: P -> [Int]
+useViewOwnLet
+  = (\ _v%1
+       -> let
+            ((\ _u%3 -> let P _xs%4 _xs%5 = _u%3 in [_xs%4, _xs%5]) -> _ys%2)
+              = _v%1
+          in _ys%2 :: [Int])
+doBind :: Macro ([Ty] -> Expr)
+doBind = Macro
+useDoBind :: Maybe P -> Maybe [String]
+useDoBind
+  = (\ _v%1
+       -> do P _xs%2 _xs%3 <- _v%1
+             pure [show _xs%2, show _xs%3])
+doLet :: Macro ([Ty] -> Expr)
+doLet = Macro
+useDoLet :: Maybe P -> Maybe [String]
+useDoLet
+  = (\ _v%1
+       -> do _u%2 <- _v%1
+             let P _xs%3 _xs%4 = _u%2
+             pure [show _xs%3, show _xs%4])
+recStatement :: Macro ([Ty] -> Expr)
+recStatement = Macro
+useRecStatement :: Maybe P -> Maybe [String]
+useRecStatement
+  = (\ _v%1
+       -> do rec _r%2 <- pure [show _xs%3, show _xs%4]
+                 P _xs%3 _xs%4 <- _v%1
+             pure (_r%2 ++ [show _xs%3, show _xs%4]))
+mdoStatement :: Macro ([Ty] -> Expr)
+mdoStatement = Macro
+useMdoStatement :: Maybe P -> Maybe [String]
+useMdoStatement
+  = (\ _v%1
+       -> mdo _r%2 <- pure [show _xs%3, show _xs%4]
+              P _xs%3 _xs%4 <- _v%1
+              pure (_r%2 :: [String]))
+doRecLater :: Macro ([Ty] -> Expr)
+doRecLater = Macro
+useDoRecLater :: Maybe P -> Maybe Int -> Maybe Int
+useDoRecLater
+  = (\ _v%1 _w%2
+       -> do P _xs%4 _xs%5 <- _v%1
+             rec (pick [show _xs%4, show _xs%5] -> _y%3) <- _w%2
+             pure _y%3)
+doMdoLater :: Macro ([Ty] -> Expr)
+doMdoLater = Macro
+useDoMdoLater :: Maybe P -> Maybe Int -> Maybe Int
+useDoMdoLater
+  = (\ _v%1 _w%2
+       -> do P _xs%4 _xs%5 <- _v%1
+             mdo (pick [show _xs%4, show _xs%5] -> _y%3) <- _w%2
+                 pure _y%3)
+mdoLetView :: Macro ([Ty] -> Expr)
+mdoLetView = Macro
+useMdoLetView :: Maybe P -> Maybe Int
+useMdoLetView
+  = (\ _v%1
+       -> mdo P _xs%4 _xs%5 <- _v%1
+              let _h%2 (pick [show _xs%4, show _xs%5] -> _y%3) = _y%3
+              pure (_h%2 1))
+comprehension :: Macro ([Ty] -> Expr)
+comprehension = Macro
+useComprehension :: [P] -> [[String]]
+useComprehension
+  = (\ _vs%1 -> [[show _xs%2, show _xs%3] | P _xs%2 _xs%3 <- _vs%1])
+parallelComprehension :: Macro ([Ty] -> Expr)
+parallelComprehension = Macro
+useParallelComprehension :: [P] -> [(Int, [String])]
+useParallelComprehension
+  = (\ _vs%1
+       -> [(_n%2, [show _xs%3, show _xs%4]) |
+             P _xs%3 _xs%4 <- _vs%1 |  _n%2 <- [1 .. ]])
+parallelSecond :: Macro ([Ty] -> Expr)
+parallelSecond = Macro
+useParallelSecond :: [P] -> [(Int, [String])]
+useParallelSecond
+  = (\ _vs%1
+       -> [(_n%2, [show _xs%3, show _xs%4]) |
+             _n%2 <- [1 .. ] |  P _xs%3 _xs%4 <- _vs%1])
+patternGuard :: Macro (Var -> [Ty] -> Decls)
+patternGuard = Macro
+usePatternGuard :: P -> [String]
+usePatternGuard _v%1
+  | P _xs%2 _xs%3 <- _v%1 = [show _xs%2, show _xs%3]
+transformBy :: Macro ([Ty] -> Expr)
+transformBy = Macro
+useTransformBy :: [P] -> [[String]]
+useTransformBy
+  = (\ _vs%1
+       -> [[show _xs%2, show _xs%3] |
+             P _xs%2 _xs%3 <- _vs%1,
+             then sortWith by (length [show _xs%2, show _xs%3])])
+viewRight :: Macro ([Ty] -> Expr)
+viewRight = Macro
+useViewRight :: (P, Int) -> Int
+useViewRight
+  = (\ (P _xs%2 _xs%3, (pick [show _xs%2, show _xs%3] -> _y%1))
+       -> _y%1 :: Int)
+laterArgument :: Macro (Var -> [Ty] -> Decls)
+laterArgument = Macro
+useLaterArgument :: P -> Int -> Int
+useLaterArgument
+  (P _xs%2 _xs%3)
+  (pick [show _xs%2, show _xs%3] -> _y%1)
+  = _y%1
+loopLet :: Macro (Var -> [Pos] -> Decls)
+loopLet = Macro
+useLoopLet :: P -> [String]
+useLoopLet (P _xs%1 _xs%2) = [show _xs%1, show _xs%2]
+eachAlternative :: Macro ([Pos] -> Expr)
+eachAlternative = Macro
+useEachAlternative :: S -> [String]
+useEachAlternative
+  = (\ _v%1
+       -> case _v%1 of
+            A _xs%2 -> [show _xs%2]
+            B _xs%3 _xs%4 -> [show _xs%3, show _xs%4])
+sharedWhere :: Macro ([Ty] -> [Expr] -> Expr)
+sharedWhere = Macro
+useSharedWhere :: [P -> [String]]
+useSharedWhere
+  = [\ (P _xs%1 _xs%2) -> "a" : [show _xs%1, show _xs%2],
+     \ (P _xs%1 _xs%2) -> "b" : [show _xs%1, show _xs%2]]
+loopInWhere :: Macro (Var -> [Ty] -> Decls)
+loopInWhere = Macro
+useLoopInWhere :: Q -> [Int]
+useLoopInWhere (Q _xs%4)
+  = _g%1
+  where
+      _g%1 :: [Int]
+      _r%2 :: Int -> [Int]
+      _g%1 = _r%2 0
+      _r%2 _n%3 = [_xs%4 + _n%3]
+recordWildcard :: Macro ([Ty] -> Expr)
+recordWildcard = Macro
+useRecordWildcard :: P -> T -> [String]
+useRecordWildcard
+  = (\ (P _xs%1 _xs%2) T {..}
+       -> show field : [show _xs%1, show _xs%2])
