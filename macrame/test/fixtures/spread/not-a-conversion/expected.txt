@@ -10,5 +10,5 @@ NotAConversion.hs:14:23: error:
 
 NotAConversion.hs:17:23: error:
     [Macrame] Wrong sort for 'vars'
-        expected: Expr, Var, Con or Str
+        expected: Expr, Var, Con, Str or Local
         found:    'vars', a variable of sort [Var]

@@ -37,6 +37,7 @@ import Macrame.Internal.Report
   ( addToParsed,
     anyList,
     bodyFound,
+    listNotFresh,
     patternFound,
     sortsOr,
     termFound,
@@ -395,7 +396,7 @@ builders =
       termMismatch
         h
         (ForName (var "xs"))
-        (sortsOr [Leaf ExprSort, Leaf VarSort, Leaf ConSort, Leaf StrSort])
+        (sortsOr (map Leaf [ExprSort, VarSort, ConSort, StrSort, LocalSort]))
         (VariableTerm (shown "[Expr]"))
         "xs",
     \h ->
@@ -881,11 +882,24 @@ builders =
            FreshNameScope
              MkFreshNameScope
                { at = h,
-                 list = var "xs",
+                 name = var "xs",
                  problem = SpreadTwice (loc "A.hs" 3 16)
-               }
+               },
+         \h -> scoped h "xs" NoSpread,
+         \h -> scoped h "xs" (ReadOutsideScope (loc "A.hs" 3 16)),
+         \h -> scoped h "xs" (ReadInOwnQualifier (loc "A.hs" 3 16)),
+         \h -> scoped h "xs" ReadInSkippedForm,
+         \h -> scoped h "x" LocalInSkippedForm,
+         \h ->
+           termMismatch
+             h
+             InGeneratorTail
+             listNotFresh
+             (PlaceholderTerm (shown "[Local]"))
+             "xs"
        ]
   where
+    scoped h n p = FreshNameScope MkFreshNameScope {at = h, name = var n, problem = p}
     throughWrap h =
       InExpansion
         Expansion

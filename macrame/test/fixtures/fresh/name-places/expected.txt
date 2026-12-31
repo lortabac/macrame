@@ -1,0 +1,159 @@
+NamePlaces.hs:42:14: error:
+    [Macrame] Wrong sort for 'x'
+        expected: Var
+        found:    'x', a variable of sort Local
+
+NamePlaces.hs:47:14: error:
+    [Macrame] Wrong sort for 'x'
+        expected: Var
+        found:    'x', a variable of sort Local
+
+NamePlaces.hs:52:11: error:
+    [Macrame] Wrong sort for 'x'
+        expected: Var or Str
+        found:    'x', a variable of sort Local
+
+NamePlaces.hs:57:20: error:
+    [Macrame] Wrong sort for 'x'
+        expected: Var or Str
+        found:    'x', a variable of sort Local
+
+NamePlaces.hs:62:13: error:
+    [Macrame] Wrong sort for 'x'
+        expected: Var
+        found:    'x', a variable of sort Local
+
+NamePlaces.hs:67:13: error:
+    [Macrame] Wrong sort for 'x'
+        expected: Var
+        found:    'x', a variable of sort Local
+
+NamePlaces.hs:72:16: error:
+    [Macrame] Wrong sort for 'x'
+        expected: Ty, Var or Con
+        found:    'x', a variable of sort Local
+
+NamePlaces.hs:77:23: error:
+    [Macrame] Wrong sort for 'x'
+        expected: Var
+        found:    'x', a variable of sort Local
+
+NamePlaces.hs:82:12: error:
+    [Macrame] Wrong sort for 'x'
+        expected: Var
+        found:    'x', a variable of sort Local
+
+NamePlaces.hs:87:11: error:
+    [Macrame] Wrong sort for 'x'
+        expected: Var
+        found:    'x', a variable of sort Local
+
+NamePlaces.hs:92:38: error:
+    [Macrame] Wrong sort in an operand of a name expression
+        expected: Var, Con or Str
+        found:    'x', a variable of sort Local
+
+NamePlaces.hs:97:64: error:
+    [Macrame] Wrong sort in the operand of 'freshLocals'
+        expected: a list of any sort
+        found:    'x', a variable of sort Local
+
+NamePlaces.hs:102:17: error:
+    [Macrame] Wrong sort for 'x'
+        expected: Macro (...)
+        found:    'x', a variable of sort Local
+
+NamePlaces.hs:107:21: error:
+    [Macrame] Wrong sort in the first argument of 'var'
+        expected: Var
+        found:    'x', a variable of sort Local
+
+NamePlaces.hs:112:21: error:
+    [Macrame] Wrong sort in the first argument of 'con'
+        expected: Con
+        found:    'x', a variable of sort Local
+
+NamePlaces.hs:117:21: error:
+    [Macrame] Wrong sort in the first argument of 'str'
+        expected: Str
+        found:    'x', a variable of sort Local
+
+NamePlaces.hs:122:20: error:
+    [Macrame] Wrong sort for 'x'
+        expected: Ty, Var or Con
+        found:    'x', a variable of sort Local
+
+NamePlaces.hs:127:24: error:
+    [Macrame] Wrong sort in the first argument of 'higher'
+        expected: Macro (Expr -> Expr)
+        found:    'x', a variable of sort Local
+
+NamePlaces.hs:132:23: error:
+    [Macrame] Wrong sort in the first argument of 'exprs'
+        expected: [Expr]
+        found:    'x', a variable of sort Local
+
+NamePlaces.hs:137:23: error:
+    [Macrame] Wrong sort in the first argument of 'pair'
+        expected: Var
+        found:    'x', a variable of sort Local
+
+NamePlaces.hs:142:22: error:
+    [Macrame] Wrong sort in the first argument of 'pair'
+        expected: (Var, Expr)
+        found:    'x', a variable of sort Local
+
+NamePlaces.hs:147:27: error:
+    [Macrame] Wrong sort in the first argument of 'shape'
+        expected: Var
+        found:    'x', a variable of sort Local
+
+NamePlaces.hs:152:23: error:
+    [Macrame] Wrong sort in the first argument of 'shape'
+        expected: Sh
+        found:    'x', a variable of sort Local
+
+NamePlaces.hs:157:22: error:
+    [Macrame] Wrong sort in the list of a spread
+        expected: [Local]
+        found:    'x', a variable of sort Local
+
+NamePlaces.hs:162:21: error:
+    [Macrame] Wrong sort in the list of a spread
+        expected: [Expr], [Var], [Con] or [Str]
+        found:    'x', a variable of sort Local
+
+NamePlaces.hs:167:28: error:
+    [Macrame] Wrong sort in the list of a generator
+        expected: a list of any sort
+        found:    'x', a variable of sort Local
+
+NamePlaces.hs:172:23: error:
+    [Macrame] Wrong sort for 'x'
+        expected: Var
+        found:    'x', a variable of sort Local
+
+NamePlaces.hs:177:14: error:
+    [Macrame] Wrong sort for 'x'
+        expected: Ty, Var or Con
+        found:    'x', a variable of sort Local
+
+NamePlaces.hs:182:13: error:
+    [Macrame] Wrong sort for 'x'
+        expected: Var
+        found:    'x', a variable of sort Local
+
+NamePlaces.hs:187:11: error:
+    [Macrame] Wrong sort for 'x'
+        expected: Var
+        found:    'x', a variable of sort Local
+
+NamePlaces.hs:192:11: error:
+    [Macrame] Wrong sort for 'x'
+        expected: Var
+        found:    'x', a variable of sort Local
+
+NamePlaces.hs:196:21: error:
+    [Macrame] Wrong sort in the body of a clause of 'bodyVar'
+        expected: [Var]
+        found:    'xs', a placeholder of sort [Local]

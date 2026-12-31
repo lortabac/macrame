@@ -1,8 +1,3 @@
-PatternRead.hs:11:59: error:
-    [Macrame] Wrong sort in the list of a generator
-        expected: a list of any sort
-        found:    'xs', a placeholder of sort [Local]
-
 PatternRead.hs:15:56: error:
     [Macrame] Wrong sort in the list of a spread
         expected: [Expr], [Var], [Con] or [Str]

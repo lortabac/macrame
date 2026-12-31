@@ -118,7 +118,7 @@ import Macrame.Internal.Reader
     readRepeated,
     toData,
   )
-import Macrame.Internal.Report (anyList, sortsOr, termFound)
+import Macrame.Internal.Report (anyList, listNotFresh, sortsOr, termFound)
 import Macrame.Internal.Resolve (Resolved)
 import Macrame.Internal.Scope (Entity, toGlobal)
 import Macrame.Internal.Signature (BlockReason (..), Blocker (..), Verdict (..))
@@ -132,6 +132,7 @@ import Macrame.Internal.Sort
     SortVariable (..),
     Tag (..),
     freshListSort,
+    freshNameSort,
     hasVariables,
     macroHasVariables,
     macroVariables,
@@ -193,9 +194,9 @@ A head variable of the same sort, or a use whose result is that sort,
 fits there too. So does a placeholder: it is a variable of sort Var,
 Con or Str, or [Local] for a fresh list, and only messages tell the two
 apart. Anything else is a mismatch. Only the operand of a Spread in a
-pattern takes a [Local]. A sort variable of the clause is a sort
-like any other: only a head variable or a use of that sort fits it. See
-Note [Sort variables].
+pattern and the list of a generator take a [Local]. A sort variable of
+the clause is a sort like any other: only a head variable or a use of
+that sort fits it. See Note [Sort variables].
 
 Code: at Expr and Ty, a term is code. How it may look depends on how it
 was written. In an expression, Expr takes any term (type (..) too) and
@@ -205,7 +206,7 @@ Expr only a name, a literal or a hole.
 Holes: in code, a head variable or a use is a hole. What it may have
 depends on where it stands:
 
-- an expression: Expr, Var, Con or Str;
+- an expression: Expr, Var, Con or Str, or Local, a fresh name;
 - a type: Ty, Var or Con;
 - a binder or an operator: Var, or Con for an uppercase name;
 - a pattern variable: Var or Str;
@@ -228,11 +229,11 @@ Metadata: the fields of each piece are checked against the tag's
 fields. Metadata never changes the sort of a term.
 
 Spreads: where the elements are code, xs in spread xs can have any list
-sort whose elements a hole there takes: [Expr], [Var], [Con] or [Str]
-for expressions, [Ty], [Var] or [Con] for types. That holds in code and
-in a list read against [Expr] or [Ty]. There, a list written out or a
-comprehension is read against [Expr] or [Ty], and a ':' chain by its
-tail, as in a generator. A list read against any other [S] takes
+sort whose elements a hole there takes from a use: [Expr], [Var], [Con]
+or [Str] for expressions, [Ty], [Var] or [Con] for types. That holds in
+code and in a list read against [Expr] or [Ty]. There, a list written
+out or a comprehension is read against [Expr] or [Ty], and a ':' chain
+by its tail, as in a generator. A list read against any other [S] takes
 exactly [S]. The tail of a chain that is not under a spread takes
 exactly the sort of its list. The list keeps its sort: this is not a
 conversion. A spread of record fields takes only a [Field], and one of
@@ -253,7 +254,8 @@ ones before it make. Then the repeated code is read and checked.
 
 - A generator's list gives the sort of the elements: a head variable or
   a use by its sort, a ':' chain by its tail, anything else (a list
-  written out, a comprehension) is read against [Expr].
+  written out, a comprehension) is read against [Expr]. A chain can't
+  end in a fresh list.
 - The pattern is read against that sort. It must not fail, and its
   variables can't be spelled like anything in scope.
 - A let reads name bindings.
@@ -403,7 +405,7 @@ data HoleKind = ExprHole | TypeHole | VarHole | ConHole | PatternHole | LineHole
 -- | The sorts a hole takes. A line takes only Decls.
 holeSorts :: HoleKind -> [Sort]
 holeSorts k = map Leaf $ case k of
-  ExprHole -> [ExprSort, VarSort, ConSort, StrSort]
+  ExprHole -> [ExprSort, VarSort, ConSort, StrSort, LocalSort]
   TypeHole -> [TySort, VarSort, ConSort]
   VarHole -> [VarSort]
   ConHole -> [ConSort]
@@ -412,16 +414,29 @@ holeSorts k = map Leaf $ case k of
 
 -- | The expected line of a mismatch at a hole.
 holeExpected :: HoleKind -> Shown
-holeExpected k = case k of
+holeExpected = expectedOf holeSorts
+
+-- | The sorts a hole takes from a use. No macro returns @Local@.
+resultSorts :: HoleKind -> [Sort]
+resultSorts = filter (/= freshNameSort) . holeSorts
+
+-- | The @expected:@ line for a use at a hole.
+resultExpected :: HoleKind -> Shown
+resultExpected = expectedOf resultSorts
+
+-- | The @expected:@ line for these sorts. A line of declarations takes
+-- only Decls.
+expectedOf :: (HoleKind -> [Sort]) -> HoleKind -> Shown
+expectedOf sorts k = case k of
   LineHole -> Shown (pprResult ReturnsDecls)
-  _ -> sortsOr (holeSorts k)
+  _ -> sortsOr (sorts k)
 
 -- | Whether a hole takes a use with this result.
 holeTakes :: HoleKind -> Result -> Bool
 holeTakes k r = case r of
   ReturnsDecls | LineHole <- k -> True
   ReturnsDecls -> False
-  Returns s -> s `elem` holeSorts k
+  Returns s -> s `elem` resultSorts k
 
 -- | The kind of a term of the wrong sort, by how it was written.
 byWriting :: WrittenAs -> TermKind
@@ -564,7 +579,7 @@ holeResult env k t u m
       mismatch
         env
         (InResult u.macro.name)
-        (holeExpected k)
+        (resultExpected k)
         (useTerm m.result)
         t
 
@@ -901,7 +916,7 @@ First pass: check the terms that can fix a variable: head variables,
 uses and macro names at Macro (...). Each one gives values, or a clash
 (a sort that can't match, or a term that can never fit, like 1 at [a]).
 Other terms at a variable wait. A variable never stands for Local: a
-fresh list clashes.
+fresh list clashes. A fresh name at a bare variable waits.
 
 Second pass: the first value of each variable wins. Then:
 
@@ -986,6 +1001,8 @@ pending env w s t
 -- | 'pending' on a term with no metadata.
 pendingBare :: (Monad m) => Env m -> Where -> Sort -> Term -> Later m Term
 pendingBare env w s t = case t.node of
+  -- A fresh name fixes nothing: it waits, like a name.
+  Bound b | Variable _ <- s, b.sort == freshNameSort -> waiting
   Bound b -> Compose (pure (fixing env t (matchSort s b.sort) again t))
   Use u ->
     Compose $
@@ -1018,13 +1035,14 @@ pendingBare env w s t = case t.node of
   _
     | Just x <- tupleSpread s t -> now (inStructure x)
     | Just r <- walkParts env parts w s t -> r
-    | Variable _ <- s ->
-        Compose $
-          pure
-            Pending {terms = [], taken = NoneTaken, rest = \vs -> sorted env w (s' vs) t}
+    | Variable _ <- s -> waiting
     -- A structure that can never fit: report it, but only once.
     | otherwise -> Compose (pure (fixing env t Clash again t))
   where
+    waiting =
+      Compose $
+        pure
+          Pending {terms = [], taken = NoneTaken, rest = \vs -> sorted env w (s' vs) t}
     parts = Parts {after = later, one = pending, spread = pendingSpread}
     s' vs = substitute vs s
     again vs = () <$ sorted env w (s' vs) t
@@ -1218,9 +1236,9 @@ codeHole c = case c of
   TyCode -> TypeHole
 
 -- | The lists a spread takes where its elements are code: those whose
--- elements a hole there takes.
+-- elements a hole there takes from a use. No fresh list.
 codeLists :: CodeSort -> [Sort]
-codeLists = map Sort.List . holeSorts . codeHole
+codeLists = map Sort.List . resultSorts . codeHole
 
 -- | The sort of the elements of a list a spread takes there. Nothing for
 -- a list that doesn't fit.
@@ -1509,7 +1527,15 @@ qualifier env used (L _ s) = case s of
 -- | The list of a generator, checked, and the sort of its elements.
 -- Nothing for a use taken as it is. See Note [Checking sorts].
 generatorList :: (Monad m) => Env m -> Term -> Reading m (Maybe (Sort, Term))
-generatorList env t =
+generatorList = generatorListAt WholeList
+
+-- | What part of a generator's list a term is.
+data ListPart = WholeList | ChainTail
+
+-- | 'generatorList' for the list or for the tail of its chain.
+generatorListAt ::
+  (Monad m) => ListPart -> Env m -> Term -> Reading m (Maybe (Sort, Term))
+generatorListAt listPart env t =
   (\ps g -> (\(srt, x) -> (srt, x {metadata = x.metadata ++ ps})) <$> g)
     <$> traverse (piece env w) t.metadata
     <*> bareList t {metadata = []}
@@ -1517,13 +1543,21 @@ generatorList env t =
     w = Where {place = InGeneratorList, writtenAs = AsExpression, argument = Nothing}
     bareList x = case x.node of
       Bound b
-        -- Nothing can read a fresh list yet.
-        | Sort.List srt <- b.sort, b.sort /= freshListSort -> pure (Just (srt, x))
+        -- A chain can't end in a fresh list.
+        | ChainTail <- listPart,
+          b.sort == freshListSort ->
+            mismatch
+              env
+              InGeneratorTail
+              listNotFresh
+              (boundTerm env (unLoc b.name) b.sort)
+              x
+        | Sort.List srt <- b.sort -> pure (Just (srt, x))
         | otherwise ->
             mismatch env w.place anyList (boundTerm env (unLoc b.name) b.sort) x
       Use u -> listOf <$> use env x u (listResult x)
       ConsChain xs tl ->
-        generatorList env tl `andThen` \g -> case g of
+        generatorListAt ChainTail env tl `andThen` \g -> case g of
           Nothing -> pure Nothing
           Just (srt, tl') ->
             (\ys -> Just (srt, x {node = ConsChain ys tl'}))

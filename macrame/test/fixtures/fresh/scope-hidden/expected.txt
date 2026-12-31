@@ -1,0 +1,50 @@
+ScopeHidden.hs:19:74: error:
+    [Macrame] The fresh list 'xs' cannot be read inside arrow notation, a Template Haskell splice or a pattern synonym declaration
+
+ScopeHidden.hs:23:68: error:
+    [Macrame] The fresh list 'xs' cannot be read inside arrow notation, a Template Haskell splice or a pattern synonym declaration
+
+ScopeHidden.hs:27:74: error:
+    [Macrame] The fresh list 'xs' cannot be read inside arrow notation, a Template Haskell splice or a pattern synonym declaration
+
+ScopeHidden.hs:31:78: error:
+    [Macrame] The fresh list 'xs' cannot be read inside arrow notation, a Template Haskell splice or a pattern synonym declaration
+
+ScopeHidden.hs:37:31: error:
+    [Macrame] The fresh list 'xs' cannot be read inside arrow notation, a Template Haskell splice or a pattern synonym declaration
+
+ScopeHidden.hs:43:45: error:
+    [Macrame] The fresh list 'xs' cannot be read inside arrow notation, a Template Haskell splice or a pattern synonym declaration
+
+ScopeHidden.hs:48:83: error:
+    [Macrame] The fresh list 'xs' cannot be read inside arrow notation, a Template Haskell splice or a pattern synonym declaration
+
+ScopeHidden.hs:53:22: error:
+    [Macrame] The loop variable 'x' holds a fresh name, so it cannot be written inside arrow notation or a Template Haskell splice
+
+ScopeHidden.hs:58:14: error:
+    [Macrame] The loop variable 'x' holds a fresh name, so it cannot be written inside arrow notation or a Template Haskell splice
+
+ScopeHidden.hs:63:14: error:
+    [Macrame] The loop variable 'x' holds a fresh name, so it cannot be written inside arrow notation or a Template Haskell splice
+
+ScopeHidden.hs:63:16: error:
+    [Macrame] The loop variable 'x' holds a fresh name, so it cannot be written inside arrow notation or a Template Haskell splice
+
+ScopeHidden.hs:67:74: error:
+    [Macrame] The fresh list 'xs' cannot be read inside arrow notation, a Template Haskell splice or a pattern synonym declaration
+
+ScopeHidden.hs:71:61: error:
+    [Macrame] The fresh list 'xs' cannot be read inside arrow notation, a Template Haskell splice or a pattern synonym declaration
+
+ScopeHidden.hs:75:85: error:
+    [Macrame] The fresh list 'xs' cannot be read inside arrow notation, a Template Haskell splice or a pattern synonym declaration
+
+ScopeHidden.hs:80:23: error:
+    [Macrame] The loop variable 'x' holds a fresh name, so it cannot be written inside arrow notation or a Template Haskell splice
+
+ScopeHidden.hs:80:36: error:
+    [Macrame] The fresh list 'xs' cannot be read inside arrow notation, a Template Haskell splice or a pattern synonym declaration
+
+ScopeHidden.hs:85:44: error:
+    [Macrame] The fresh list 'xs' cannot be read inside arrow notation, a Template Haskell splice or a pattern synonym declaration

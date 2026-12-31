@@ -7,12 +7,14 @@ module Spec.Check
 
     -- * Helpers
     Vars,
-    Source,
+    Kind (..),
+    Source (..),
     ex,
     ds,
     readText,
     readTextIn,
     checkedText,
+    checkedTextIn,
   )
 where
 
@@ -82,6 +84,7 @@ import Macrame.Internal.Sort
     Sort (..),
     SortVariable (..),
     freshListSort,
+    freshNameSort,
   )
 import Macrame.Internal.Stub (descOfEntity)
 import Macrame.Internal.Term
@@ -213,8 +216,13 @@ data Source = Source {kind :: Kind, text :: String}
 
 -- | Read a body and check it as the body of a macro, against a result.
 checkedText :: Toolchain -> Vars -> Source -> Result -> IO (Either String Term)
-checkedText tc vs s res = do
-  r <- readText tc vs s
+checkedText tc = checkedTextIn tc []
+
+-- | 'checkedText', with more extensions.
+checkedTextIn ::
+  Toolchain -> [String] -> Vars -> Source -> Result -> IO (Either String Term)
+checkedTextIn tc exts vs s res = do
+  r <- readTextIn tc exts vs [] s
   pure $
     r >>= \(env, t) -> case runIdentity (checkBody env (writtenOf s) m res t) of
       Signature.Readable x -> Right x.term
@@ -884,8 +892,10 @@ typeLists = "[Ty], [Var] or [Con]"
 wrongTail :: String -> String
 wrongTail x = inSpread exprLists ("'" ++ x ++ "', a variable of sort [Ty]")
 
-exprHole, typeHole :: String
-exprHole = "Expr, Var, Con or Str"
+-- | What a hole takes from a variable, and from a use.
+exprHole, useHole, typeHole :: String
+exprHole = "Expr, Var, Con, Str or Local"
+useHole = "Expr, Var, Con or Str"
 typeHole = "Ty, Var or Con"
 
 -- | All check tests.
@@ -903,6 +913,7 @@ checkTests tc =
     ++ lookupTests tc
     ++ placeholderTests tc
     ++ freshListTests tc
+    ++ freshNameTests tc
     ++ descOfTests tc
     ++ spreadTests tc
     ++ loopTests tc
@@ -1014,7 +1025,7 @@ codeTests tc =
       []
       (ty "expand k (expand g Int)")
       (At tyS)
-      (inResult "g" exprHole "'expand g Int', a use of sort Ty"),
+      (inResult "g" useHole "'expand g Int', a use of sort Ty"),
     gives tc [("t", tyS)] (ty "Maybe t") (At tyS) (ok "Maybe <t>"),
     gives tc [] (ex "Int") (At tyS) (ok "Int"),
     gives tc [] (ex "type (Maybe Int)") (At tyS) (ok "Maybe Int"),
@@ -1247,7 +1258,7 @@ useTests tc =
       []
       (ex "expand user")
       inExpr
-      (inResult "user" exprHole "'expand user', a use of sort Desc"),
+      (inResult "user" useHole "'expand user', a use of sort Desc"),
     gives
       tc
       []
@@ -1266,13 +1277,13 @@ useTests tc =
       []
       (ex "f (expand counter foo)")
       (At expr)
-      (inResult "counter" exprHole "'expand counter foo', a use of sort Decls"),
+      (inResult "counter" useHole "'expand counter foo', a use of sort Decls"),
     gives
       tc
       []
       (ex "\\y -> expand user")
       (At expr)
-      (inResult "user" exprHole "'expand user', a use of sort Desc"),
+      (inResult "user" useHole "'expand user', a use of sort Desc"),
     gives tc [] (ex "expand macro x") inExpr (ok "expand macro x"),
     gives
       tc
@@ -1379,8 +1390,8 @@ placeholderTests tc =
       (inResult "same" "Var" "'expand same label', a use of sort Str")
   ]
 
--- | A fresh list, @xs@. Only a @Spread@ in a pattern takes it. A sort
--- variable doesn't.
+-- | A fresh list, @xs@. Only a @Spread@ in a pattern and a generator
+-- take it. A sort variable doesn't.
 freshListTests :: Toolchain -> [Test]
 freshListTests tc =
   [ -- At a known sort.
@@ -1440,11 +1451,15 @@ freshListTests tc =
       (At expr)
       (inSpread "[Local]" "'ys', a local binder of the body"),
     -- The list of a generator.
-    fresh (ex "each [1 | x <- xs]") (At (listOf expr)) (inGenerator "a list of any sort"),
+    fresh (ex "each [1 | x <- xs]") (At (listOf expr)) (ok "each [1 | x <- <xs>]"),
     fresh
       (ex "each [1 | x <- 1 : xs]")
       (At (listOf expr))
-      (inGenerator "a list of any sort"),
+      ( mismatchIn
+          "after ':' in the list of a generator"
+          "a list of any sort but [Local]"
+          xs
+      ),
     fresh
       (ex "each [1 | x <- [spread xs]]")
       (At (listOf expr))
@@ -1477,8 +1492,61 @@ freshListTests tc =
     tysFound = "'tys', a variable of sort [Ty]"
     xs = "'xs', a placeholder of sort [Local]"
     inExpr = Outermost UseInExpression
-    inGenerator e = mismatchIn "in the list of a generator" e xs
     inSecond e = mismatchIn "in the second argument of 'pick'" e xs
+
+-- | A fresh name, @x@. Only an expression takes it.
+freshNameTests :: Toolchain -> [Test]
+freshNameTests tc =
+  [ name (ex "x") (At expr) (ok "<x>"),
+    name (ex "\\y -> x") (At expr) (ok "{e: \\ y -> Hole%0 | Hole%0 = <x>}"),
+    name (ex "f x") (At expr) (ok "f <x>"),
+    name (ex "1 : x") (At expr) (ok "1 : <x>"),
+    name (ex "x") (At tyS) (forName "x" typeHole x),
+    name (ex "\\x -> 1") (At expr) (forName "x" "Var or Str" x),
+    name (ds "x = 1") (Body ReturnsDecls) (forName "x" "Var" x),
+    name (ex "expand x 1") inExpr (forName "x" "Macro (...)" x),
+    name (ex "x") (At varS) (inArg "Var" x),
+    name (ex "x") (At conS) (inArg "Con" x),
+    name (ex "x") (At strS) (inArg "Str" x),
+    name (ex "x") (At (listOf expr)) (inArg "[Expr]" x),
+    name (ex "x") (At pairS) (inArg "(Expr, Expr)" x),
+    name (ex "x") (At desc) (inArg "Desc" x),
+    name (ex "[x]") (At (listOf expr)) (ok "[<x>]"),
+    -- At a sort variable.
+    name (ex "expand same x") inExpr "No argument of 'same' fixes its sort variable 'a'",
+    name (ex "expand pick e x") inExpr (ok "expand pick <e> <x>"),
+    name (ex "expand pick x e") inExpr (ok "expand pick <x> <e>"),
+    name
+      (ex "expand pick v x")
+      inExpr
+      (mismatchIn "in the second argument of 'pick'" "Var" x),
+    name (ex "expand pick x v") inExpr (inArgOf "pick" "Var" x),
+    name (ex "expand applyPoly x f") inExpr (ok "expand applyPoly <x> f"),
+    name (ex "expand applyPoly x mkVar") inExpr (inArgOf "applyPoly" "Var" x),
+    name (ex "expand applyPoly x ofTy") inExpr (forName "x" typeHole x),
+    name
+      (ex "expand listy (each [y | y <- xs])")
+      inExpr
+      "No argument of 'listy' fixes its sort variable 'a'",
+    -- As a loop variable.
+    name (ex "each [y | y <- xs]") (At (listOf expr)) (ok "each [<y> | y <- <xs>]"),
+    name (ex "each [1 | _ <- xs]") (At (listOf expr)) (ok "each [1 | _ <- <xs>]"),
+    name (ex "each [y | y@z <- xs]") (At (listOf expr)) (ok "each [<y> | y@z <- <xs>]"),
+    name
+      (ex "each [1 | (y, z) <- xs]")
+      (At (listOf expr))
+      (mismatchIn "in a pattern" "Local" "'(y, z)', a tuple pattern"),
+    -- A line hole takes no sort: its own expected line.
+    name
+      (ds "expand answer")
+      (Body ReturnsDecls)
+      (inResult "answer" "Decls" "'expand answer', a use of sort Expr")
+  ]
+  where
+    name = givesWith tc vs ["xs"]
+    vs = [("x", freshNameSort), ("xs", freshListSort), ("e", expr), ("v", varS)]
+    x = "'x', a variable of sort Local"
+    inExpr = Outermost UseInExpression
 
 -- | Uses of macros with sort variables.
 polymorphicUseTests :: Toolchain -> [Test]
@@ -1549,7 +1617,7 @@ polymorphicUseTests tc =
       []
       (ex "expand pick (expand answer) (expand counter foo)")
       inExpr
-      (inResult "counter" exprHole "'expand counter foo', a use of sort Decls"),
+      (inResult "counter" useHole "'expand counter foo', a use of sort Decls"),
     gives
       tc
       []
@@ -1567,7 +1635,7 @@ polymorphicUseTests tc =
       []
       (ex "expand applyPoly 1 toTy")
       inExpr
-      (inResult "applyPoly" exprHole "'expand applyPoly 1 toTy', a use of sort Ty"),
+      (inResult "applyPoly" useHole "'expand applyPoly 1 toTy', a use of sort Ty"),
     gives
       tc
       []
@@ -1654,7 +1722,7 @@ polymorphicUseTests tc =
       inExpr
       ( inResult
           "applyPoly"
-          exprHole
+          useHole
           "'expand applyPoly (expand skipped 1) toTy', a use of sort Ty"
       ),
     gives
@@ -1977,7 +2045,7 @@ rigidTests tc =
       [("x", sortA)]
       (ex "expand same x")
       (Body (Returns expr))
-      (inResult "same" exprHole "'expand same x', a use of sort a"),
+      (inResult "same" useHole "'expand same x', a use of sort a"),
     gives
       tc
       [("x", sortA)]

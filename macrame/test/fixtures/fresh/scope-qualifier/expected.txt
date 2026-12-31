@@ -1,0 +1,32 @@
+ScopeQualifier.hs:14:35: error:
+    [Macrame] The fresh list 'xs' is read in a qualifier of the loop that repeats its 'Spread'
+      ScopeQualifier.hs:14:23: the 'Spread'
+      ScopeQualifier.hs:14:35: the read
+
+ScopeQualifier.hs:20:29: error:
+    [Macrame] The fresh list 'xs' is read in a qualifier of the loop that repeats its 'Spread'
+      ScopeQualifier.hs:20:18: the 'Spread'
+      ScopeQualifier.hs:20:29: the read
+
+ScopeQualifier.hs:25:80: error:
+    [Macrame] The fresh list 'xs' is read in a qualifier of the loop that repeats its 'Spread'
+      ScopeQualifier.hs:25:23: the 'Spread'
+      ScopeQualifier.hs:25:80: the read
+
+ScopeQualifier.hs:30:51: error:
+    [Macrame] The fresh list 'xs' is read in a qualifier of the loop that repeats its 'Spread'
+      ScopeQualifier.hs:30:23: the 'Spread'
+      ScopeQualifier.hs:30:51: the read
+
+ScopeQualifier.hs:35:59: error:
+    [Macrame] The fresh list 'xs' is read in a qualifier of the loop that repeats its 'Spread'
+      ScopeQualifier.hs:35:42: the 'Spread'
+      ScopeQualifier.hs:35:59: the read
+
+ScopeQualifier.hs:39:76: warning: [-Wunused-matches]
+    [Macrame] The loop variable 'x' is not used in its clause
+
+ScopeQualifier.hs:39:81: error:
+    [Macrame] The fresh list 'xs' is read in a qualifier of the loop that repeats its 'Spread'
+      ScopeQualifier.hs:39:52: the 'Spread'
+      ScopeQualifier.hs:39:81: the read

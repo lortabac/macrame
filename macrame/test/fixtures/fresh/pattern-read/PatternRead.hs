@@ -1,5 +1,5 @@
--- A fresh list that a pattern binds can't be read yet: one macro per
--- read.
+-- Reads of a fresh list that a pattern binds: a generator can, a spread
+-- can't yet.
 module PatternRead where
 
 import Macrame

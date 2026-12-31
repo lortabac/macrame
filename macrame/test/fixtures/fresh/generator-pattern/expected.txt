@@ -1,0 +1,58 @@
+GeneratorPattern.hs:14:47: error:
+    [Macrame] Wrong sort in a pattern
+        expected: Local
+        found:    '(x, y)', a tuple pattern
+
+GeneratorPattern.hs:18:47: error:
+    [Macrame] Wrong sort in a pattern
+        expected: Local
+        found:    '[x]', a list pattern
+
+GeneratorPattern.hs:22:47: error:
+    [Macrame] Wrong sort in a pattern
+        expected: Local
+        found:    'x : _', a list pattern
+
+GeneratorPattern.hs:26:47: error:
+    [Macrame] Wrong sort in a pattern
+        expected: Local
+        found:    '"a"', a literal pattern
+
+GeneratorPattern.hs:30:47: error:
+    [Macrame] Wrong sort in a pattern
+        expected: Local
+        found:    '1', a literal pattern
+
+GeneratorPattern.hs:34:47: error:
+    [Macrame] Wrong sort in a pattern
+        expected: Local
+        found:    'C x', a constructor pattern
+
+GeneratorPattern.hs:38:47: error:
+    [Macrame] Wrong sort in a pattern
+        expected: Local
+        found:    'X', a constructor pattern
+
+GeneratorPattern.hs:42:47: error:
+    [Macrame] Wrong sort in a pattern
+        expected: Local
+        found:    '(x :: t)', an annotated pattern
+
+GeneratorPattern.hs:46:47: error:
+    [Macrame] Wrong sort in a pattern
+        expected: Local
+        found:    '()', a unit pattern
+
+GeneratorPattern.hs:50:48: error:
+    [Macrame] The generator pattern 'x :@ T' can fail on an element of its list
+
+GeneratorPattern.hs:54:48: error:
+    [Macrame] A macro clause cannot have the pattern '!x'
+
+GeneratorPattern.hs:58:51: error:
+    [Macrame] Wrong sort in a pattern
+        expected: Local
+        found:    '(x, _)', a tuple pattern
+
+GeneratorPattern.hs:62:49: warning: [-Wunused-matches]
+    [Macrame] The loop variable 'x' is not used in its clause

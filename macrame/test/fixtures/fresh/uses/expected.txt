@@ -1,11 +1,9 @@
 Uses.hs:43:32: error:
-    [Macrame] Wrong sort in the list of a generator
-        expected: a list of any sort
-        found:    'xs', a placeholder of sort [Local]
+    [Macrame] The fresh list 'xs' is read, but no 'Spread' in a pattern binds it
 
 Uses.hs:47:36: error:
-    [Macrame] Wrong sort in the list of a generator
-        expected: a list of any sort
+    [Macrame] Wrong sort after ':' in the list of a generator
+        expected: a list of any sort but [Local]
         found:    'xs', a placeholder of sort [Local]
 
 Uses.hs:51:40: error:
@@ -70,27 +68,27 @@ Uses.hs:106:27: error:
 
 Uses.hs:112:20: error:
     [Macrame] Wrong sort for 'xs'
-        expected: Expr, Var, Con or Str
+        expected: Expr, Var, Con, Str or Local
         found:    'xs', a placeholder of sort [Local]
 
 Uses.hs:116:27: error:
     [Macrame] Wrong sort for 'xs'
-        expected: Expr, Var, Con or Str
+        expected: Expr, Var, Con, Str or Local
         found:    'xs', a placeholder of sort [Local]
 
 Uses.hs:120:25: error:
     [Macrame] Wrong sort for 'xs'
-        expected: Expr, Var, Con or Str
+        expected: Expr, Var, Con, Str or Local
         found:    'xs', a placeholder of sort [Local]
 
 Uses.hs:124:17: error:
     [Macrame] Wrong sort for 'xs'
-        expected: Expr, Var, Con or Str
+        expected: Expr, Var, Con, Str or Local
         found:    'xs', a placeholder of sort [Local]
 
 Uses.hs:128:29: error:
     [Macrame] Wrong sort for 'xs'
-        expected: Expr, Var, Con or Str
+        expected: Expr, Var, Con, Str or Local
         found:    'xs', a placeholder of sort [Local]
 
 Uses.hs:133:27: error:
@@ -200,7 +198,7 @@ Uses.hs:226:30: error:
 
 Uses.hs:230:33: error:
     [Macrame] Wrong sort for 'xs'
-        expected: Expr, Var, Con or Str
+        expected: Expr, Var, Con, Str or Local
         found:    'xs', a placeholder of sort [Local]
 
 Uses.hs:234:31: error:

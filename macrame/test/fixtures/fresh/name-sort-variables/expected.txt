@@ -1,0 +1,67 @@
+NameSortVariables.hs:33:10: error:
+    [Macrame] No argument of 'idm' fixes its sort variable 'a'
+
+NameSortVariables.hs:38:10: error:
+    [Macrame] No argument of 'two' fixes its sort variable 'a'
+
+NameSortVariables.hs:43:10: error:
+    [Macrame] No argument of 'two' fixes its sort variable 'a'
+
+NameSortVariables.hs:48:10: error:
+    [Macrame] No argument of 'listy' fixes its sort variable 'a'
+
+NameSortVariables.hs:53:3: error:
+    [Macrame] No argument of 'listy' fixes its sort variable 'a'
+
+NameSortVariables.hs:58:23: error:
+    [Macrame] Wrong sort in the second argument of 'two'
+        expected: Var
+        found:    'x', a variable of sort Local
+
+NameSortVariables.hs:63:21: error:
+    [Macrame] Wrong sort in the first argument of 'two'
+        expected: Var
+        found:    'x', a variable of sort Local
+
+NameSortVariables.hs:68:25: error:
+    [Macrame] Wrong sort in the first argument of 'applyTo'
+        expected: Var
+        found:    'x', a variable of sort Local
+
+NameSortVariables.hs:73:25: error:
+    [Macrame] Wrong sort for 'x'
+        expected: Ty, Var or Con
+        found:    'x', a variable of sort Local
+
+NameSortVariables.hs:78:23: error:
+    [Macrame] Wrong sort in the first argument of 'listy'
+        expected: [a]
+        found:    'x', a variable of sort Local
+
+NameSortVariables.hs:83:23: error:
+    [Macrame] Wrong sort in the first argument of 'pairy'
+        expected: (a, a)
+        found:    'x', a variable of sort Local
+
+NameSortVariables.hs:88:23: error:
+    [Macrame] Wrong sort for 'x'
+        expected: Ty, Var or Con
+        found:    'x', a variable of sort Local
+
+NameSortVariables.hs:93:21: error:
+    [Macrame] Wrong sort in the first argument of 'two'
+        expected: Str
+        found:    'x', a variable of sort Local
+
+NameSortVariables.hs:98:21: error:
+    [Macrame] Wrong sort in the first argument of 'idm'
+        expected: a
+        found:    'xs', a placeholder of sort [Local]
+
+NameSortVariables.hs:98:26: warning: [-Wunused-matches]
+    [Macrame] The loop variable 'x' is not used in its clause
+
+NameSortVariables.hs:103:27: error:
+    [Macrame] Wrong sort in the first argument of 'listy'
+        expected: Var
+        found:    'x', a variable of sort Local

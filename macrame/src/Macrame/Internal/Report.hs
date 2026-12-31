@@ -10,6 +10,7 @@ module Macrame.Internal.Report
     foundLine,
     sortsOr,
     anyList,
+    listNotFresh,
 
     -- * Reporting
     wanted,
@@ -354,12 +355,45 @@ message d = case d of
     SpreadTwice first ->
       lines'
         ( text "The fresh list"
-            <+> q p.list
+            <+> q p.name
             <+> text "can be the operand of only one 'Spread'"
         )
         ( positionLines
             [(first, text "first 'Spread'"), (p.at, text "this 'Spread'")]
         )
+    NoSpread ->
+      line $
+        text "The fresh list"
+          <+> q p.name
+          <+> text "is read, but no 'Spread' in a pattern binds it"
+    ReadOutsideScope bound ->
+      lines'
+        ( text "The fresh list"
+            <+> q p.name
+            <+> text "is read outside the scope of the pattern that binds it"
+        )
+        (positionLines [(bound, text "the 'Spread'"), (p.at, text "the read")])
+    ReadInOwnQualifier bound ->
+      lines'
+        ( text "The fresh list"
+            <+> q p.name
+            <+> text "is read in a qualifier of the loop that repeats its 'Spread'"
+        )
+        (positionLines [(bound, text "the 'Spread'"), (p.at, text "the read")])
+    ReadInSkippedForm ->
+      line $
+        text "The fresh list"
+          <+> q p.name
+          <+> text
+            "cannot be read inside arrow notation, a Template Haskell splice or a \
+            \pattern synonym declaration"
+    LocalInSkippedForm ->
+      line $
+        text "The loop variable"
+          <+> q p.name
+          <+> text
+            "holds a fresh name, so it cannot be written inside arrow notation or a \
+            \Template Haskell splice"
   ReservedName p -> line $ case p.use of
     KeywordMisused k u ->
       quoted (keyword k) <+> text "is reserved and cannot be" <+> keywordUse u
@@ -821,6 +855,10 @@ sortsOr = Shown . listOr . map pprSort
 anyList :: Shown
 anyList = Shown (text "a list of any sort")
 
+-- | The @expected:@ line after @:@ in the list of a generator.
+listNotFresh :: Shown
+listNotFresh = Shown (text "a list of any sort but [Local]")
+
 -- | What a term of the wrong sort is, after its text.
 termKind :: TermKind -> SDoc
 termKind k = case k of
@@ -1020,6 +1058,7 @@ place p = case p of
   InTerm -> text "in a term"
   ForName x -> text "for" <+> q x
   InGeneratorList -> text "in the list of a generator"
+  InGeneratorTail -> text "after ':' in the list of a generator"
   InSpreadList -> text "in the list of a spread"
   InNameExpressionOperand -> text "in an operand of a name expression"
   InFreshLocalsOperand -> text "in the operand of 'freshLocals'"

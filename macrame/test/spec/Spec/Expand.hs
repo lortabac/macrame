@@ -253,6 +253,9 @@ sorts =
     ("freshOne", macroOf [listOf expr] expr),
     ("freshEach", macroOf [listOf (listOf expr)] expr),
     ("freshIn", exprToExpr),
+    ("readFresh", macroOf [listOf expr] expr),
+    ("readThrough", macroOf [listOf expr] expr),
+    ("readEach", macroOf [listOf (listOf expr)] expr),
     ("sigL", MacroSort {parameters = [listOf varS], result = ReturnsDecls})
   ]
 
@@ -1170,8 +1173,8 @@ loopTests tc =
     prefixM =
       ["macro prefixL vs = each [n | v <- vs, let n = show (dropPrefix \"get\" v)]"]
 
--- | Nothing can read a fresh list yet, so these look at the numbers that
--- the binders of a nested use get after it.
+-- | Fresh lists. The first ones look at the numbers that the binders of
+-- a nested use get after the list, the others read it.
 freshTests :: Toolchain -> [Test]
 freshTests tc =
   [ gives
@@ -1188,7 +1191,22 @@ freshTests tc =
       tc
       "a let is built once per element"
       (freshInM ++ freshEachM ++ ["x = expand freshEach [[p], [q, r]]"])
-      "[\\ _a%1 -> (\\ _b%3 -> _b%3 _a%1), \\ _a%1 -> (\\ _b%6 -> _b%6 _a%1)]"
+      "[\\ _a%1 -> (\\ _b%3 -> _b%3 _a%1), \\ _a%1 -> (\\ _b%6 -> _b%6 _a%1)]",
+    gives
+      tc
+      "a generator gives one copy per name of the pattern"
+      (readFreshM ++ ["x = expand readFresh [p, q]"])
+      "\\ (P _xs%1 _xs%2) -> [g _xs%1, g _xs%2]",
+    gives
+      tc
+      "a fresh name through a macro keeps its name"
+      (freshInM ++ readThroughM ++ ["x = expand readThrough [p]"])
+      "\\ (P _xs%1) -> [\\ _b%2 -> _b%2 _xs%1]",
+    gives
+      tc
+      "each copy of a loop reads its own list"
+      (readEachM ++ ["x = expand readEach [[p], [q, r]]"])
+      "[\\ (P _xs%1) -> [_xs%1], \\ (P _xs%2 _xs%3) -> [_xs%2, _xs%3]]"
   ]
   where
     freshInM = ["macro freshIn e = \\b -> b e"]
@@ -1197,6 +1215,19 @@ freshTests tc =
     freshEachM =
       [ "macro freshEach ess =",
         "  each [\\a -> expand freshIn a | es <- ess, let _xs = freshLocals es]"
+      ]
+    readFreshM =
+      [ "macro readFresh es = \\(P (Spread xs)) -> each [g x | x <- xs]",
+        "  where xs = freshLocals es"
+      ]
+    readThroughM =
+      [ "macro readThrough es = \\(P (Spread xs)) -> each [expand freshIn x | x <- xs]",
+        "  where xs = freshLocals es"
+      ]
+    readEachM =
+      [ "macro readEach ess =",
+        "  each [\\(P (Spread xs)) -> each [x | x <- xs]",
+        "       | es <- ess, let xs = freshLocals es]"
       ]
 
 lineTests :: Toolchain -> [Test]

@@ -1,0 +1,11 @@
+==================== Macrame: expansion of CaptureFree ====================
+
+module CaptureFree where
+import Macrame
+data P = P Int Int
+sumOf :: Macro (Expr -> Expr)
+sumOf = Macro
+sums :: Macro (Con -> [Ty] -> Expr)
+sums = Macro
+useSums :: P -> [Int]
+useSums = (\ (P _xs%1 _xs%2) -> [sum [_xs%1], sum [_xs%2]])

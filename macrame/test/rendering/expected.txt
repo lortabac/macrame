@@ -369,7 +369,7 @@ Empty.hs:105:1: error:
 
 Empty.hs:106:1: error:
     [Macrame] Wrong sort for 'xs'
-        expected: Expr, Var, Con or Str
+        expected: Expr, Var, Con, Str or Local
         found:    'xs', a variable of sort [Expr]
 
 Empty.hs:107:1: error:
@@ -815,3 +815,27 @@ Empty.hs:209:1: error:
     [Macrame] The fresh list 'xs' can be the operand of only one 'Spread'
       A.hs:3:16: first 'Spread'
       Empty.hs:209:1: this 'Spread'
+
+Empty.hs:210:1: error:
+    [Macrame] The fresh list 'xs' is read, but no 'Spread' in a pattern binds it
+
+Empty.hs:211:1: error:
+    [Macrame] The fresh list 'xs' is read outside the scope of the pattern that binds it
+      A.hs:3:16: the 'Spread'
+      Empty.hs:211:1: the read
+
+Empty.hs:212:1: error:
+    [Macrame] The fresh list 'xs' is read in a qualifier of the loop that repeats its 'Spread'
+      A.hs:3:16: the 'Spread'
+      Empty.hs:212:1: the read
+
+Empty.hs:213:1: error:
+    [Macrame] The fresh list 'xs' cannot be read inside arrow notation, a Template Haskell splice or a pattern synonym declaration
+
+Empty.hs:214:1: error:
+    [Macrame] The loop variable 'x' holds a fresh name, so it cannot be written inside arrow notation or a Template Haskell splice
+
+Empty.hs:215:1: error:
+    [Macrame] Wrong sort after ':' in the list of a generator
+        expected: a list of any sort but [Local]
+        found:    'xs', a placeholder of sort [Local]

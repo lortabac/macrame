@@ -1,0 +1,28 @@
+==================== Macrame: expansion of Lib ====================
+
+module Lib where
+import Macrame
+render :: Macro (DataDesc -> Decls)
+render = Macro
+renderEqs :: Macro (Var -> [Constr] -> Decls)
+renderEqs = Macro
+==================== Macrame: expansion of Fields ====================
+
+module Fields where
+import Lib
+import Macrame
+data Shape = Rect Double Double
+renderShape :: Shape -> String
+renderShape (Rect _xs%1 _xs%2)
+  = unwords ("Rect" : [show _xs%1, show _xs%2])
+==================== Macrame: expansion of App ====================
+
+module App where
+import Lib
+import Macrame
+data Shape = Circle Double | Rect {width, height :: Double} | Empty
+renderShape :: Shape -> String
+renderShape (Circle _xs%1) = unwords ("Circle" : [show _xs%1])
+renderShape _v%2@Rect {}
+  = unwords ("Rect" : [show (width _v%2), show (height _v%2)])
+renderShape (Empty) = unwords ("Empty" : [])

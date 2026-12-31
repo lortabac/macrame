@@ -1,0 +1,20 @@
+ScopeUnbound.hs:11:43: error:
+    [Macrame] The fresh list 'xs' is read, but no 'Spread' in a pattern binds it
+
+ScopeUnbound.hs:16:25: error:
+    [Macrame] The fresh list 'xs' is read, but no 'Spread' in a pattern binds it
+
+ScopeUnbound.hs:20:39: error:
+    [Macrame] The fresh list 'xs' is read, but no 'Spread' in a pattern binds it
+
+ScopeUnbound.hs:24:54: error:
+    [Macrame] The fresh list 'xs' is read, but no 'Spread' in a pattern binds it
+
+ScopeUnbound.hs:28:28: error:
+    [Macrame] The fresh list 'xs' is read, but no 'Spread' in a pattern binds it
+
+ScopeUnbound.hs:36:33: error:
+    [Macrame] The fresh list 'xs' is read, but no 'Spread' in a pattern binds it
+
+ScopeUnbound.hs:42:30: error:
+    [Macrame] The fresh list 'xs' is read, but no 'Spread' in a pattern binds it

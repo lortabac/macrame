@@ -1,0 +1,29 @@
+GeneratorChain.hs:11:57: error:
+    [Macrame] Wrong sort after ':' in the list of a generator
+        expected: a list of any sort but [Local]
+        found:    'xs', a placeholder of sort [Local]
+
+GeneratorChain.hs:15:68: error:
+    [Macrame] Wrong sort after ':' in the list of a generator
+        expected: a list of any sort but [Local]
+        found:    'xs', a placeholder of sort [Local]
+
+GeneratorChain.hs:19:66: error:
+    [Macrame] Wrong sort after ':' in the list of a generator
+        expected: a list of any sort but [Local]
+        found:    'xs', a placeholder of sort [Local]
+
+GeneratorChain.hs:23:68: error:
+    [Macrame] Wrong sort after ':' in the list of a generator
+        expected: a list of any sort but [Local]
+        found:    'xs', a placeholder of sort [Local]
+
+GeneratorChain.hs:27:70: error:
+    [Macrame] Wrong sort after ':' in the list of a generator
+        expected: a list of any sort but [Local]
+        found:    'xs', a placeholder of sort [Local]
+
+GeneratorChain.hs:31:64: error:
+    [Macrame] Wrong sort in the list of a generator
+        expected: a list of any sort
+        found:    'e', a variable of sort Expr

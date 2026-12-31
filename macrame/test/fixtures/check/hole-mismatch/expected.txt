@@ -1,16 +1,16 @@
 HoleMismatch.hs:18:16: error:
     [Macrame] Wrong sort for 'xs'
-        expected: Expr, Var, Con or Str
+        expected: Expr, Var, Con, Str or Local
         found:    'xs', a variable of sort [Expr]
 
 HoleMismatch.hs:21:19: error:
     [Macrame] Wrong sort for 'xs'
-        expected: Expr, Var, Con or Str
+        expected: Expr, Var, Con, Str or Local
         found:    'xs', a variable of sort [Expr]
 
 HoleMismatch.hs:24:22: error:
     [Macrame] Wrong sort for 't'
-        expected: Expr, Var, Con or Str
+        expected: Expr, Var, Con, Str or Local
         found:    't', a variable of sort Ty
 
 HoleMismatch.hs:27:32: error:
