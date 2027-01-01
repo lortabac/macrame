@@ -1,0 +1,26 @@
+App.hs:7:9: error: [GHC-81303]
+    An or-pattern may not bind term or type variables such as ‘_xs%2’
+
+==================== Macrame: expansion of Lib ====================
+
+module Lib where
+import Macrame
+data T = A | B | C Int
+either_ :: Macro (Con -> [Ty] -> Expr)
+either_ = Macro
+noNames :: T -> Bool
+noNames
+  = (\ _v%1
+       -> case _v%1 of
+            (A; B) -> True
+            _ -> False)
+==================== Macrame: expansion of App ====================
+
+module App where
+import Lib
+names :: T -> Bool
+names
+  = (\ _v%1
+       -> case _v%1 of
+            (C _xs%2; B) -> True
+            _ -> False)

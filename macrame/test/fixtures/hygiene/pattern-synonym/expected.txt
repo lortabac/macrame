@@ -1,0 +1,38 @@
+==================== Macrame: expansion of Lib ====================
+
+module Lib (
+        C(..), synonym, inLambda, inLet, inExpand
+    ) where
+import Macrame
+data C = C Int
+synonym :: Macro (Con -> Expr -> Expr -> Decls)
+synonym = Macro
+inLambda :: Macro (Con -> Expr -> Decls)
+inLambda = Macro
+inLet :: Macro (Con -> Expr -> Decls)
+inLet = Macro
+plus :: Macro (Expr -> Expr -> Expr)
+plus = Macro
+inExpand :: Macro (Con -> Expr -> Decls)
+inExpand = Macro
+==================== Macrame: expansion of App ====================
+
+module App where
+import Lib
+x, y :: Int
+x = 10
+y = 20
+add :: Int -> Int -> C
+add a b = C (a + b)
+pattern Captured :: Int -> C
+pattern Captured x <- C x where
+                     Captured x = add x x
+pattern InLambda :: Int -> C
+pattern InLambda x <- C x where
+                     InLambda x = C ((\ y -> y + y) x)
+pattern InLet :: Int -> C
+pattern InLet x <- C x where
+                  InLet x = C (let y = x in y + y)
+pattern InExpand :: Int -> C
+pattern InExpand x <- C x where
+                     InExpand x = C ((\ _y%1 -> _y%1 + y) x)

@@ -1,0 +1,11 @@
+GhcError.hs:14:14: error: [GHC-83865]
+    • Couldn't match expected type ‘Bool’ with actual type ‘Int’
+    • In the first argument of ‘not’, namely ‘_xs%1’
+      In the expression: not _xs%1
+      In the expression: [not _xs%1, not _xs%2]
+
+GhcError.hs:20:12: error: [GHC-83865]
+    • Couldn't match expected type ‘Bool’ with actual type ‘Int’
+    • In the first argument of ‘not’, namely ‘_y%1’
+      In the expression: not _y%1
+      In the expression: \ _y%1 -> not _y%1

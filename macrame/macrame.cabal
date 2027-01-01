@@ -116,8 +116,13 @@ test-suite spec
 test-suite examples
   import:         shared
   type:           exitcode-stdio-1.0
-  -- The JSON example is also the fixture example/json.
-  hs-source-dirs: test/examples test/fixtures/example/json
+  -- The last two are also the fixtures example/json and
+  -- example/positional.
+  hs-source-dirs:
+    test/examples
+    test/fixtures/example/json
+    test/fixtures/example/positional
+
   main-is:        Main.hs
   other-modules:
     Examples.FirstSplice
@@ -128,11 +133,15 @@ test-suite examples
     Examples.Json.User
     Examples.Json.Value
     Examples.Lib
+    Examples.Positional.Consumers
+    Examples.Positional.Types
     Examples.Shapes
     Examples.Sorts
     Examples.Splices
 
-  ghc-options:    -fplugin=Macrame
+  -- Some macros of the positional example don't cover every argument, on
+  -- purpose. Its fixture shows the warnings.
+  ghc-options:    -fplugin=Macrame -Wno-incomplete-patterns
   build-depends:
     , containers
     , macrame
