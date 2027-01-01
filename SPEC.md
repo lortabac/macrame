@@ -1383,7 +1383,10 @@ macro mk = [d|
   `pattern P x <- C x where P x = f x e`, with `e` a head variable, an
   `x` in its argument is captured. The binders inside an `expand`
   written in the declaration are renamed as usual **(verified:
-  fixture)**.
+  fixture)**. These variables are still local: inside its scope, such a
+  variable is never taken for a top-level or imported name of the
+  defining module. Since they keep their names, they can also be passed
+  as a `Var` **(verified: fixture)**.
 - Type variables are not renamed in this version.
 - An identifier written in a type position is a type variable, never a
   local binder.
@@ -3202,7 +3205,11 @@ Rules:
   names. A field label in a record update that is ambiguous where it
   was written is reported as `AmbiguousName`. A record pun in a
   construction or an update, `T { name }`, is resolved: its variable
-  is looked up like any name.
+  is looked up like any name. Names written inside arrow notation or
+  a Template Haskell splice, and the quoter of a quasi-quote, are left
+  as written too. They mean what they mean at the use, and
+  `MacroNameCaptured` is not reported for them. The names of a macro
+  expanded inside such a form are resolved as usual.
 
 **Uses in the defining module.** When a macro is used in the module
 that defines it, the plugin leaves the names of the body as written.
@@ -3263,7 +3270,13 @@ with one spelling in one use, of which a local variable captures one,
 give two errors, one for each place where the name was written; a
 built name, or a name of another module's clause that was not in scope
 there, spelled like a name of this module's clause and captured in the
-same use, makes that clause name reported too.
+same use, makes that clause name reported too. It can also report a name
+that nothing captures. This happens when the same use binds a local
+variable with the same spelling that keeps its name (section 6), such as
+one in a pattern synonym declaration, and uses that variable. In
+`pattern P z <- C z where P z = C ((\x -> x) z + x)`, the last `x` is
+reported in the module of the macro. Giving the local variable another
+name avoids it **(verified: fixture)**.
 
 **What has to be reachable.** A resolved name refers to the module that
 defines the entity. That module is always available to the using
@@ -4099,9 +4112,11 @@ Established with the implementation:
   the answer of the last group before it. It leaves out the names a
   body binds locally, using the scoping that hygiene computes (section
   6), and the names the body itself binds: the top-level definitions of
-  a declaration body, pattern variables, type variables. The method
-  and associated type binders of an instance body are looked up among
-  the members of the instance's class, as GHC does **(verified)**.
+  a declaration body, pattern variables, type variables. A pattern
+  synonym declaration, where hygiene renames nothing, gets a scoping of
+  its own for this **(verified: fixture)**. The method and associated
+  type binders of an instance body are looked up among the members of
+  the instance's class, as GHC does **(verified)**.
 - The names that an outermost use defines are known only at the use.
   The table keeps what each name was resolved to. A name in opaque
   code is resolved when its clause is expanded; a name that stands
@@ -4532,11 +4547,10 @@ in section 13.
 
 The mechanisms the plugin relies on have been tried in the two spikes
 (section 14), with the exceptions listed here. Thirteen items are
-listed. Items 1, 5, 6, 7, 8, 9, 10, 12 and 13 are settled; item 3 is
-settled except in pattern synonym declarations, item 4 except its last
-claim, and item 11 except its first. Of the items that remain, item 2
-needs a large project, item 3 a fix, and item 11 can be settled with
-the spikes:
+listed. Items 1, 3, 5, 6, 7, 8, 9, 10, 12 and 13 are settled; item 4
+is settled except its last claim, and item 11 except its first. Of the
+items that remain, item 2 needs a large project, and item 11 can be
+settled with the spikes:
 
 1. **The expansion rules and the sort rules themselves.** Settled by
    the implementation: the plugin expands macros and checks clauses and
@@ -4552,9 +4566,7 @@ the spikes:
    names that the outermost use defines, looking an uppercase name up
    in both name spaces, and detecting a capture in the defining
    module. The first spike resolves names by spelling only. Settled by
-   the implementation, except in a pattern synonym declaration in a
-   body: a variable bound there, whose name is in scope in the defining
-   module, is taken for that name.
+   the implementation.
 4. **The plugin's resolver beyond the cases tried** (section 14).
    Settled by the implementation: pattern and type items in an import
    list, record fields under DuplicateRecordFields, package-qualified

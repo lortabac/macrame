@@ -9,7 +9,7 @@ where
 
 import Control.Exception (SomeException, evaluate, try)
 import Data.List (elemIndex, sort, sortBy)
-import Data.Maybe (fromMaybe)
+import Data.Maybe (fromMaybe, isJust)
 import Data.Set qualified as Set
 import GHC.Hs (HsModule (..))
 import GHC.Parser.Annotation (getLocA)
@@ -88,7 +88,8 @@ extensions =
     "ParallelListComp",
     "TransformListComp",
     "MultiWayIf",
-    "ViewPatterns"
+    "ViewPatterns",
+    "PatternSynonyms"
   ]
 
 -- | The flags the bodies are scoped with: the test modules turn
@@ -392,9 +393,25 @@ scopingTests tc =
        in if got == ["x", "y"] then Nothing else Just (show got),
     onBody tc "locally bound names" [] (ex "\\o -> expand f o + p") $ \t ->
       let n = Set.size (locallyBound (scope t))
-       in if n == 2 then Nothing else Just (show n)
+       in if n == 2 then Nothing else Just (show n),
+    onBody tc "a pattern synonym is scoped apart" [] synonym $ \t ->
+      let sc = scope t
+          locals s = [name (unLoc o.written) | o <- s.occurrences, isJust o.binder]
+          got = (locals sc, map locals sc.patternSynonyms)
+       in if got == (["z", "z"], [["x", "x", "y", "y", "z", "z", "x"]])
+            then Nothing
+            else Just (show got),
+    renames
+      tc
+      "a pattern synonym keeps its names, but for the binders in its holes"
+      []
+      (ds "pattern P x <- C x where P x = C (expand f (\\z -> z x))")
+      ( "{d: pattern P x <- C x where P x = C Hole%0"
+          ++ " | Hole%0 = expand f {e: \\ _z%1 -> _z%1 x}}"
+      )
   ]
   where
+    synonym = ds "pattern P x <- C x where P x = C ((\\y -> y) (expand f (\\z -> z x)))"
     unused = ex "\\x -> (let y = 1 in 2, \\_z -> \\T {..} -> x)"
     unusedIn = unusedLocals flags (var "m")
 

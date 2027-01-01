@@ -1,0 +1,146 @@
+==================== Macrame: expansion of Lib ====================
+
+module Lib (
+        C(..), R(..), parameters, infixForm, implicit, fields, equations,
+        viewPattern, lambda, letGroup, whereGroup, alternative, statements,
+        comprehension, puns, wildcard, inExpand, asVar, inLoop, mixed
+    ) where
+import Macrame
+data C = C Int
+data R = R {fx :: Int, fy :: Int}
+x, size :: String
+x = "top"
+size = "top"
+plusX :: Macro (Expr -> Expr)
+plusX = Macro
+ident :: Macro (Expr -> Expr)
+ident = Macro
+lam :: Macro (Var -> Expr -> Expr)
+lam = Macro
+parameters :: Macro (Con -> Con -> Decls)
+parameters = Macro
+infixForm :: Macro (Con -> Decls)
+infixForm = Macro
+implicit :: Macro (Con -> Decls)
+implicit = Macro
+fields :: Macro (Con -> Decls)
+fields = Macro
+equations :: Macro (Con -> Decls)
+equations = Macro
+viewPattern :: Macro (Con -> Decls)
+viewPattern = Macro
+lambda :: Macro (Con -> Con -> Decls)
+lambda = Macro
+letGroup :: Macro (Con -> Decls)
+letGroup = Macro
+whereGroup :: Macro (Con -> Decls)
+whereGroup = Macro
+alternative :: Macro (Con -> Decls)
+alternative = Macro
+statements :: Macro (Con -> Decls)
+statements = Macro
+comprehension :: Macro (Con -> Decls)
+comprehension = Macro
+puns :: Macro (Con -> Con -> Decls)
+puns = Macro
+wildcard :: Macro (Con -> Decls)
+wildcard = Macro
+inExpand :: Macro (Con -> Decls)
+inExpand = Macro
+asVar :: Macro (Con -> Decls)
+asVar = Macro
+inLoop :: Macro (Con -> [Expr] -> Decls)
+inLoop = Macro
+mixed :: Macro (Con -> Con -> Decls)
+mixed = Macro
+==================== Macrame: expansion of App ====================
+
+module App where
+import Lib
+import Prelude hiding ( words )
+pattern Parameter :: Int -> C
+pattern Parameter x <- C x where
+                      Parameter x = C x
+pattern ParameterImported :: Int -> C
+pattern ParameterImported words <- C words where
+                                  ParameterImported words = C words
+pattern Infix :: Int -> Int -> (Int, Int)
+pattern x `Infix` words = (x, words)
+pattern Implicit :: Int -> C
+pattern Implicit x = C x
+pattern Fields :: Int -> Int -> (Int, Int)
+pattern Fields{size, other} <- (size, other) where
+                              Fields size words = (size, words)
+{-# COMPLETE Fields #-}
+swap :: (Int, Int) -> (Int, Int)
+swap _p%1 = _p%1 {size = other _p%1, other = size _p%1}
+pattern Equations :: Int -> C
+pattern Equations z <- C z where
+                      Equations 0 = C (length x)
+                      Equations x = C x
+pattern View :: Int -> C
+pattern View z <- C ((\ x -> x + 1) -> z)
+pattern Lambda :: Int -> C
+pattern Lambda z <- C z where
+                   Lambda z = C ((\ x -> x) z)
+pattern LambdaImported :: Int -> C
+pattern LambdaImported z <- C z where
+                           LambdaImported z = C ((\ words -> words) z)
+pattern Let :: Int -> C
+pattern Let z <- C z where
+                Let z
+                  = C (let
+                         x = z
+                         words y = y + x
+                       in words x)
+pattern Where :: Int -> C
+pattern Where z <- C z where
+                  Where z
+                    | x > 0 = C x
+                    | otherwise = C z
+                    where
+                        x = z
+pattern Alternative :: Int -> C
+pattern Alternative z <- C z where
+                        Alternative z
+                          = case z of
+                              0 -> C 0
+                              x | even x, words <- x -> C (words + x)
+                                | otherwise -> C x
+pattern Statements :: Int -> [Int]
+pattern Statements z <- [z] where
+                       Statements z
+                         = do x <- [z]
+                              let words = x
+                              [words]
+pattern Comprehension :: Int -> [Int]
+pattern Comprehension z <- [z] where
+                          Comprehension z = [x | x <- [z]]
+pattern Pun :: Int -> R
+pattern Pun fx <- R {fx = fx} where
+                 Pun fx = R {fx = fx, fy = 0}
+pattern PunInPattern :: R -> C
+pattern PunInPattern r <- (const (R 0 0) -> r) where
+                         PunInPattern R {fx = fx} = C fx
+pattern Wildcard :: R -> C
+pattern Wildcard r <- (const (R 0 0) -> r) where
+                     Wildcard R {..} = C (fx + fy)
+pattern InExpand :: Int -> C
+pattern InExpand z <- C z where
+                     InExpand x = C ((x + length x) + (\ _y%1 -> _y%1 + x) 1)
+pattern AsVar :: Int -> C
+pattern AsVar z <- C z where
+                  AsVar x = C ((\ x -> x) 7 + x)
+pattern InLoop :: Int -> C
+pattern InLoop z <- C z where
+                   InLoop z
+                     = C (sum
+                            [(\ _x%1 -> _x%1 + 1) z + length x,
+                             (\ _x%1 -> _x%1 + 2) z + length x])
+pattern Mixed :: Int -> C
+pattern Mixed x <- C x where
+                  Mixed z = C ((\ x -> x) z + length x)
+pattern MixedImported :: Int -> C
+pattern MixedImported z <- C (subtract (length x) -> z) where
+                          MixedImported z
+                            = C ((let words = z in words) + length (words "a b"))
