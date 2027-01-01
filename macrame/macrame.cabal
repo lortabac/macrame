@@ -138,6 +138,8 @@ test-suite examples
     Examples.Shapes
     Examples.Sorts
     Examples.Splices
+    Examples.Synonyms
+    Examples.SynonymUses
 
   -- Some macros of the positional example don't cover every argument, on
   -- purpose. Its fixture shows the warnings.

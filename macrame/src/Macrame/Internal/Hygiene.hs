@@ -104,6 +104,7 @@ import GHC.Hs
     Match (..),
     ParStmtBlock,
     Pat (..),
+    PatSynBind (..),
     RuleBndr (..),
     RuleDecl,
     Sig,
@@ -203,6 +204,9 @@ One walk does it all:
   pattern synonym, inside an opaque form) are walked at the end, with
   an empty scope.
 
+A pattern synonym declaration gets one more walk, which renames
+nothing: see Note [Pattern synonyms].
+
 Not binders: head variables, placeholders and loop variables (they are
 holes); the top-level definitions of a declaration body, methods,
 fields, constructors, type variables. Nothing at the top of a
@@ -268,6 +272,25 @@ it may have uses the walk can't see. Names after a wildcard, splice or
 quasi-quote pattern are marked PossiblyBound.
 -}
 
+{- Note [Pattern synonyms]
+
+The walk skips pattern synonym declarations, so the variables bound in
+one keep their names. But a name that refers to one of them must not be
+looked up as a name of the module: see
+Note [Names resolved where they are written] in
+"Macrame.Internal.References". So each declaration is also walked on its
+own, by the same scoping rules, to know which names are local and which
+forms are opaque. This second walk renames nothing.
+
+What it finds is kept apart (patternSynonyms). For everything else the
+declaration stays skipped: a fresh list can't be read there, its
+variables are never reported unused, and they can be passed as a Var.
+
+The second walk enters the holes of the declaration where they stand, so
+it knows which names in an argument are local. The main walk still
+enters them last, with an empty scope, and renames their binders.
+-}
+
 -- Results
 
 -- | The number of the next fresh name.
@@ -294,6 +317,9 @@ data Scoping = Scoping
     occurrences :: [Occurrence],
     -- | Where the opaque forms are.
     opaqueForms :: [SrcSpan],
+    -- | One for each pattern synonym declaration, which the walk skips.
+    -- See Note [Pattern synonyms].
+    patternSynonyms :: [Scoping],
     -- | In the order the walk met them, which is not source order.
     patternSpreads :: [PatternSpread],
     -- | In the order the walk met them.
@@ -633,6 +659,8 @@ data St = St
     foundOccurrences :: [Occurrence],
     -- | Last first.
     foundOpaque :: [SrcSpan],
+    -- | Last first.
+    foundSynonyms :: [Scoping],
     -- | The holes of the code being walked.
     holes :: Map Int Term,
     -- | Holes entered already.
@@ -669,6 +697,7 @@ start m ta (FreshCount n) fs =
       foundBinders = Map.empty,
       foundOccurrences = [],
       foundOpaque = [],
+      foundSynonyms = [],
       holes = Map.empty,
       visited = Set.empty,
       edited = Set.empty,
@@ -688,6 +717,7 @@ scopingFrom s =
     { binders = Map.elems s.foundBinders,
       occurrences = reverse s.foundOccurrences,
       opaqueForms = reverse s.foundOpaque,
+      patternSynonyms = reverse s.foundSynonyms,
       patternSpreads = reverse s.foundSpreads,
       listReads = reverse s.foundReads,
       skippedFreshNames = reverse s.foundSkippedFreshNames,
@@ -1207,9 +1237,26 @@ bind env b = case b of
     n' <- occur env BindingSite n
     ms' <- syntax env ms
     pure b {fun_id = n', fun_matches = ms'}
-  -- Its holes are entered afterwards.
-  PatSynBind {} -> pure b
+  -- Kept as it is. Its holes are entered afterwards.
+  PatSynBind _ psb -> b <$ patternSynonym env psb
   _ -> gmapM (syntax env) b
+
+-- | Walk a pattern synonym declaration on its own. See
+-- Note [Pattern synonyms].
+patternSynonym :: Env -> PatSynBind GhcPs GhcPs -> M ()
+patternSynonym env psb = modify (\s -> s {foundSynonyms = scoped s : s.foundSynonyms})
+  where
+    scoped s = scopingFrom (snd (runState walk (own s)))
+    own s =
+      (start ScopeOnly s.typeArguments (FreshCount 1) s.facts)
+        { holes = s.holes,
+          spreadHoles = s.spreadHoles
+        }
+    walk = do
+      -- The parameters are the variables of the pattern. The equations
+      -- of the where part don't see them.
+      _ <- runBinding (pat (Introduce PatternBinder mempty) psb.psb_def) env
+      syntax env psb.psb_dir
 
 -- | A signature or a pragma: its names are signature names. A
 -- SPECIALISE pragma with an expression has rule binders.

@@ -164,11 +164,13 @@ Which names: the candidates. Every name of a body except those that
 bind (the walk's binders), those that refer to a local binder of the
 body or may be bound by something hygiene can't see (a record
 wildcard, a splice), those inside opaque forms, type variables, head
-variables and placeholders, and fresh names. A field label is always a
-candidate, with the constructor of its construction or pattern. The
-variable of a pun in a construction or an update is a candidate too,
-at the label's place. The method binders and signatures of an
-instance are looked up like references: GHC wants the class's method.
+variables and placeholders, and fresh names. The same holds in a
+pattern synonym declaration, whose binders hygiene doesn't rename. A
+field label is always a candidate, with the constructor of its
+construction or pattern. The variable of a pun in a construction or an
+update is a candidate too, at the label's place. The method binders and
+signatures of an instance are looked up like references: GHC wants the
+class's method.
 
 An uppercase name is looked up both as a constructor and as a type.
 Where it lands picks the answer: in a type, a name with no type answer
@@ -219,12 +221,16 @@ exclusionsOf s bs =
       locals =
         Set.fromList
           [ r
-          | o <- s.occurrences,
+          | sc <- scopings,
+            o <- sc.occurrences,
             isJust o.binder || o.visibility == PossiblyBound,
             RealSrcSpan r _ <- [getLocA o.written]
           ],
-      opaque = s.opaqueForms
+      opaque = concatMap (.opaqueForms) scopings
     }
+  where
+    -- Pattern synonym declarations are scoped apart.
+    scopings = s : s.patternSynonyms
 
 -- | The candidates of a body. See
 -- Note [Names resolved where they are written].

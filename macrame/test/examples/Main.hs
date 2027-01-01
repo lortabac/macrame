@@ -20,6 +20,7 @@ import Examples.Lib
   )
 import Examples.Positional.Types qualified as Positional
 import Examples.Shapes (swap)
+import Examples.SynonymUses (synonyms)
 import Macrame (Expr, Macro, descOf)
 import System.Exit (exitFailure)
 
@@ -46,6 +47,7 @@ main = do
           && expand distinctCount "abca" == 3
           && json
           && positional
+          && synonyms
   unless ok exitFailure
 
 -- | The JSON examples: values encode to the expected JSON and decode

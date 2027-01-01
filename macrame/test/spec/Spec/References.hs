@@ -194,7 +194,33 @@ candidateTests tc =
         ("show", WrittenMember (Just "Show")),
         ("show", WrittenMember (Just "Show"))
       ],
-    looks "nothing inside a record wildcard" ["macro c = let size = 1 in R {..}"] "c" []
+    looks "nothing inside a record wildcard" ["macro c = let size = 1 in R {..}"] "c" [],
+    looks
+      "no variable of a pattern synonym, but the same name out of its scope"
+      [ "macro double x = x",
+        "macro classN P = [d|",
+        "    pattern P a <- (f a -> (a, g a -> b)) where",
+        "      P c = (\\d -> d) (expand double c) d",
+        "        where e = a e",
+        "  |]"
+      ]
+      "classN"
+      [ ("a", WrittenValue),
+        ("a", WrittenValue),
+        ("d", WrittenValue),
+        ("f", WrittenValue),
+        ("g", WrittenValue)
+      ],
+    looks
+      "nothing a wildcard in a pattern synonym may bind"
+      [ "macro classN P = [d|",
+        "    pattern P a <- a where",
+        "      P R {..} = f",
+        "      P b = g b",
+        "  |]"
+      ]
+      "classN"
+      [("g", WrittenValue)]
   ]
   where
     looks n ls m want = Test ("references: candidates: " ++ n) $ do

@@ -303,7 +303,13 @@ setupWith :: Toolchain -> Limits -> [String] -> IO (Either String Setup)
 setupWith tc limits ls = do
   let extensions =
         baseExtensions
-          ++ ["TemplateHaskellQuotes", "LambdaCase", "NamedFieldPuns", "RecordWildCards"]
+          ++ [ "TemplateHaskellQuotes",
+               "LambdaCase",
+               "NamedFieldPuns",
+               "RecordWildCards",
+               "PatternSynonyms",
+               "ViewPatterns"
+             ]
   -- Signatures go last, so the lines of the clauses and uses are the
   -- lines given, from line 2. Their types are not read.
   let signatures = [n ++ " :: Macro" | (n, _) <- sorts]

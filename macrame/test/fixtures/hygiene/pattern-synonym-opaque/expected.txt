@@ -1,0 +1,34 @@
+==================== Macrame: expansion of Lib ====================
+
+module Lib where
+import Macrame
+data C = C Int
+data R = R {fx :: Int, fy :: Int}
+x :: String
+x = "top"
+inSplice :: Macro (Con -> Decls)
+inSplice = Macro
+inProc :: Macro (Con -> Decls)
+inProc = Macro
+construction :: Macro (Con -> Decls)
+construction = Macro
+afterPattern :: Macro (Con -> Decls)
+afterPattern = Macro
+==================== Macrame: expansion of App ====================
+
+module App where
+import Control.Arrow ( returnA )
+import Language.Haskell.TH.Syntax ( lift )
+import Lib
+pattern InSplice :: Int -> C
+pattern InSplice z <- C z where
+                     InSplice z = C (z + $(lift ((\ x -> x) (1 :: Int))))
+pattern InProc :: Int -> C
+pattern InProc z <- C z where
+                   InProc z = C ((proc x -> returnA -< x) z)
+pattern Construction :: Int -> R
+pattern Construction z <- R z _ where
+                         Construction fx = let fy = 2 in R {..}
+pattern AfterPattern :: R -> C
+pattern AfterPattern r <- (const (R 0 0) -> r) where
+                         AfterPattern r = C ((\ R {..} -> fx + length x) r + length x)

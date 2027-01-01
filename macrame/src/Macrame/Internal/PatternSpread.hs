@@ -57,7 +57,7 @@ bare word. Parentheses around the Spread or the word don't count. Any
 other form gets one error, the first that applies:
 
 1. InHiddenForm: anywhere inside arrow notation, a splice or a pattern
-   synonym declaration. The hygiene walk doesn't look there. The
+   synonym declaration. The main hygiene walk doesn't look there. The
    arguments of an expand written there are refused too;
 2. InGenerator: in the pattern of a loop's generator;
 3. InDefinition: in a pattern binding at the top of a declaration body,

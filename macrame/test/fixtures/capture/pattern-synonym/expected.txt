@@ -1,0 +1,55 @@
+PatternSynonym.hs:61:1: error:
+    [Macrame] The name 'x' from a clause lands inside the scope of a local variable of the same name, bound at PatternSynonym.hs:61:1
+        x  (PatternSynonym.hs:19:14)
+      in the expansion of PatternSynonym.getX, used at PatternSynonym.hs:36:39
+      in the expansion of PatternSynonym.byLocal, used at PatternSynonym.hs:61:1
+
+PatternSynonym.hs:63:1: error:
+    [Macrame] The name 'x' from a clause lands inside the scope of a local variable of the same name, bound at PatternSynonym.hs:63:1
+        x  (PatternSynonym.hs:42:46)
+      in the expansion of PatternSynonym.byArgument, used at PatternSynonym.hs:63:1
+
+PatternSynonym.hs:65:1: error:
+    [Macrame] The name 'x' from a clause lands inside the scope of a local variable of the same name, bound at PatternSynonym.hs:65:1
+        x  (PatternSynonym.hs:48:53)
+      in the expansion of PatternSynonym.mixed, used at PatternSynonym.hs:65:1
+
+==================== Macrame: expansion of PatternSynonym ====================
+
+module PatternSynonym where
+import Macrame
+data C = C Int
+x :: Int
+x = 99
+getX :: Macro Expr
+getX = Macro
+parameter :: Macro (Con -> Decls)
+parameter = Macro
+inside :: Macro (Con -> Decls)
+inside = Macro
+byLocal :: Macro (Con -> Decls)
+byLocal = Macro
+byArgument :: Macro (Var -> Con -> Decls)
+byArgument = Macro
+mixed :: Macro (Con -> Decls)
+mixed = Macro
+mixedRenamed :: Macro (Con -> Decls)
+mixedRenamed = Macro
+pattern Parameter :: Int -> C
+pattern Parameter x <- C x where
+                      Parameter x = C (x + 1)
+pattern Inside :: Int -> C
+pattern Inside z <- C z where
+                   Inside z = C ((\ x -> x) z + (let x = z in x))
+pattern ByLocal :: Int -> C
+pattern ByLocal z <- C z where
+                    ByLocal x = C (x + x)
+pattern ByArgument :: Int -> C
+pattern ByArgument z <- C z where
+                       ByArgument z = C ((\ x -> x) z)
+pattern Mixed :: Int -> C
+pattern Mixed z <- C z where
+                  Mixed z = C ((\ x -> x) z + x)
+pattern MixedRenamed :: Int -> C
+pattern MixedRenamed z <- C z where
+                         MixedRenamed z = C ((\ y -> y) z + x)
