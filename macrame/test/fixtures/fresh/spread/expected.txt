@@ -1,0 +1,127 @@
+==================== Macrame: expansion of Spread ====================
+
+module Spread where
+import Macrame
+data P = P Int Int
+data U = U
+add :: Int -> Int -> Int
+add x y = x + y
+rebuild :: Macro (Var -> Con -> [Ty] -> Decls)
+rebuild = Macro
+copyP :: P -> P
+copyP (P _xs%1 _xs%2) = P _xs%1 _xs%2
+noFields :: U -> U
+noFields (U) = U
+call :: Macro (Expr -> [Ty] -> Expr)
+call = Macro
+useCall :: P -> Int
+useCall = (\ (P _xs%1 _xs%2) -> add _xs%1 _xs%2)
+total :: Macro ([Expr] -> Expr)
+total = Macro
+toMacro :: Macro ([Ty] -> Expr)
+toMacro = Macro
+useToMacro :: P -> Int
+useToMacro = (\ (P _xs%1 _xs%2) -> (sum [_xs%1, _xs%2]))
+inList :: Macro (Expr -> [Ty] -> Expr)
+inList = Macro
+useInList :: P -> [Int]
+useInList = (\ (P _xs%1 _xs%2) -> [1, _xs%1, _xs%2, 0])
+inTuple :: Macro (Expr -> [Ty] -> Expr)
+inTuple = Macro
+useInTuple :: P -> (Char, Int, Int)
+useInTuple = (\ (P _xs%1 _xs%2) -> ('c', _xs%1, _xs%2))
+one :: Macro (Expr -> Expr)
+one = Macro
+inTerms :: Macro ([Ty] -> Expr)
+inTerms = Macro
+useInTerms :: P -> ([Int], (Bool, Int, Int), P)
+useInTerms
+  = (\ (P _xs%1 _xs%2)
+       -> ([0, _xs%1, _xs%2], (True, _xs%1, _xs%2), (P _xs%1 _xs%2)))
+localAndList :: Macro ([Ty] -> Expr)
+localAndList = Macro
+useLocalAndList :: P -> [[Int]]
+useLocalAndList
+  = (\ (P _xs%1 _xs%2)
+       -> [[_xs%1, _xs%1, _xs%2], [_xs%2, _xs%1, _xs%2]])
+operands :: Macro ([Ty] -> Expr)
+operands = Macro
+useOperands :: P -> [[Int]]
+useOperands
+  = (\ (P _xs%1 _xs%2)
+       -> [[_xs%1, _xs%2], [0, _xs%1, _xs%2], [1, _xs%1, _xs%2],
+           2 : [_xs%1, _xs%2]])
+loopVariable :: Macro ([Ty] -> Expr)
+loopVariable = Macro
+useLoopVariable :: P -> [Int]
+useLoopVariable = (\ (P _xs%1 _xs%2) -> [0, _xs%1, _xs%2])
+viewRight :: Macro ([Ty] -> Expr)
+viewRight = Macro
+useViewRight :: P -> Int -> Int
+useViewRight
+  = (\ (P _xs%2 _xs%3) (add _xs%2 _xs%3 `seq` id -> _y%1)
+       -> _y%1 + 0 :: Int)
+inWhere :: Macro (Var -> [Ty] -> Decls)
+inWhere = Macro
+sumP :: P -> Int
+sumP (P _xs%3 _xs%4)
+  | add _xs%3 _xs%4 > 0 = _r%1
+  | otherwise = let _z%2 = add _xs%3 _xs%4 in _z%2
+  where
+      _r%1 = (sum [_xs%3, _xs%4])
+rebuildAll :: Macro (Var -> [Constr] -> Decls)
+rebuildAll = Macro
+data S = A Int | B Bool Char | E
+copyS :: S -> S
+copyS (A _xs%1) = A _xs%1
+copyS (B _xs%2 _xs%3) = B _xs%2 _xs%3
+copyS (E) = E
+data Pos = Pos Con [Ty]
+inLoop :: Macro (Var -> [Pos] -> Decls)
+inLoop = Macro
+copyS2 :: S -> S
+copyS2 (A _xs%1) = A _xs%1
+copyS2 (B _xs%2 _xs%3) = B _xs%2 _xs%3
+copyS2 (E) = E
+swap :: Macro ([Ty] -> Expr)
+swap = Macro
+useSwap :: P -> P -> (P, P)
+useSwap
+  = (\ (P _xs%1 _xs%2) (P _ys%3 _ys%4)
+       -> (P _ys%3 _ys%4, P _xs%1 _xs%2))
+under :: Macro ([Expr] -> Expr)
+under = Macro
+useUnder :: Macro ([Ty] -> Expr)
+useUnder = Macro
+underP :: P -> Int -> [Int]
+underP = (\ (P _xs%1 _xs%2) -> (\ _xs%3 -> [_xs%3, _xs%1, _xs%2]))
+constTy :: Macro ([Expr] -> Ty)
+constTy = Macro
+inType :: Macro ([Ty] -> Expr)
+inType = Macro
+useInType :: P -> Int
+useInType = (\ (P _xs%1 _xs%2) -> (add _xs%1 _xs%2 :: Int))
+totalOf :: Macro ([a] -> Macro ([a] -> b) -> b)
+totalOf = Macro
+byMacro :: Macro (Expr -> [Ty] -> Expr)
+byMacro = Macro
+useByMacro :: P -> (Int, Int)
+useByMacro
+  = (\ (P _xs%1 _xs%2)
+       -> ((sum [_xs%1, _xs%2]), (sum [_xs%1, _xs%2, 5])))
+lists :: Macro ([a] -> [a] -> [a])
+lists = Macro
+nested :: Macro ([[a]] -> [a])
+nested = Macro
+otherArgument :: Macro ([Expr] -> [Ty] -> Expr)
+otherArgument = Macro
+useOtherArgument :: P -> [Int]
+useOtherArgument = (\ (P _xs%1 _xs%2) -> [_xs%1, _xs%2, 5, 6])
+chainTail :: Macro ([Expr] -> [Ty] -> Expr)
+chainTail = Macro
+useChainTail :: P -> [Int]
+useChainTail = (\ (P _xs%1 _xs%2) -> [1, _xs%1, _xs%2, 5, 6])
+inNested :: Macro ([Expr] -> [Ty] -> Expr)
+inNested = Macro
+useInNested :: P -> [Int]
+useInNested = (\ (P _xs%1 _xs%2) -> [5, 6, _xs%1, _xs%2])

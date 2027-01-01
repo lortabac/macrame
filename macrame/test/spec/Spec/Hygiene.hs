@@ -554,7 +554,7 @@ data Stray
     OtherProblem
   deriving (Eq, Show)
 
--- | Generators over a fresh list. @R@ in a body stands for a read of
+-- | Reads of a fresh list. @R@ in a body stands for a generator over
 -- @xs@.
 listReadTests :: Toolchain -> [Test]
 listReadTests tc =
@@ -652,6 +652,39 @@ listReadTests tc =
       (ex "case 1 of Each P (Spread xs) | x <- xs -> x")
       [OwnQualifier 0 0],
     stray "a nested list" (ds "each f (P (Spread xs)) | y <- R = y") [OwnQualifier 0 0],
+    -- A spread.
+    stray "a spread in code" (ex "\\(P (Spread xs)) -> g (spread xs)") [],
+    stray "a spread in a term" (ex "\\(P (Spread xs)) -> expand allOf [spread xs]") [],
+    stray "a spread, no Spread" (ex "g (spread xs)") [Unbound 0],
+    stray "a spread and a generator, no Spread" (ex "(g (spread xs), R)") [Unbound 0],
+    stray
+      "a spread outside, in code"
+      (ex "\\_ -> (\\(P (Spread xs)) -> 1, \\z -> z (spread xs))")
+      [Outside 0 0],
+    stray
+      "a spread outside, in terms"
+      (ex "(\\(P (Spread xs)) -> 1, [spread xs], (1, spread xs), g (spread xs))")
+      [Outside 0 0, Outside 1 0, Outside 2 0],
+    stray
+      "a spread in the list of a spread"
+      (ex "(\\(P (Spread xs)) -> 1, g (spread [1, spread xs]))")
+      [Outside 0 0],
+    stray
+      "a spread in the list of a generator"
+      (ds "each f (P (Spread xs)) | y <- [spread xs] = y")
+      [OwnQualifier 0 0],
+    stray
+      "a spread in a view in a let"
+      (ex "let { P (Spread xs) = g; (h (spread xs) -> y) = k } in y")
+      [Outside 0 0],
+    stray
+      "a spread in proc"
+      (ex "\\(P (Spread xs)) -> proc y -> g (spread xs) -< y")
+      [Hidden 0],
+    stray
+      "a spread in a type"
+      (ex "(\\(P (Spread xs)) -> 1, 1 :: expand tyOfAll [spread xs])")
+      [Outside 0 0],
     -- In a skipped form.
     stray
       "a generator and its variable in proc"

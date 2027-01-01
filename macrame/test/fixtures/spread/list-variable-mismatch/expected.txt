@@ -10,7 +10,7 @@ ListVariableMismatch.hs:17:40: error:
 
 ListVariableMismatch.hs:20:61: error:
     [Macrame] Wrong sort in the list of a spread
-        expected: [Expr], [Var], [Con] or [Str]
+        expected: [Expr], [Var], [Con], [Str] or [Local]
         found:    'tys', a variable of sort [Ty]
 
 ListVariableMismatch.hs:23:62: error:
@@ -30,12 +30,12 @@ ListVariableMismatch.hs:30:63: error:
 
 ListVariableMismatch.hs:33:62: error:
     [Macrame] Wrong sort in the list of a spread
-        expected: [Expr], [Var], [Con] or [Str]
+        expected: [Expr], [Var], [Con], [Str] or [Local]
         found:    'o', a local binder of the body
 
 ListVariableMismatch.hs:36:52: error:
     [Macrame] Wrong sort in the list of a spread
-        expected: [Expr], [Var], [Con] or [Str]
+        expected: [Expr], [Var], [Con], [Str] or [Local]
         found:    '1', an expression
 
 ListVariableMismatch.hs:40:41: error:

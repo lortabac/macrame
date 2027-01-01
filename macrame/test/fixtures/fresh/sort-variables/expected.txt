@@ -38,10 +38,8 @@ SortVariables.hs:49:29: error:
         expected: Expr, Var, Con, Str or Local
         found:    'xs', a placeholder of sort [Local]
 
-SortVariables.hs:54:37: error:
-    [Macrame] Wrong sort in the list of a spread
-        expected: [a]
-        found:    'xs', a placeholder of sort [Local]
+SortVariables.hs:54:16: error:
+    [Macrame] No argument of 'listy' fixes its sort variable 'a'
 
 SortVariables.hs:58:43: error:
     [Macrame] Wrong sort in the list of a spread
@@ -49,14 +47,10 @@ SortVariables.hs:58:43: error:
         found:    'xs', a placeholder of sort [Local]
 
 SortVariables.hs:62:52: error:
-    [Macrame] Wrong sort in the list of a spread
-        expected: [Expr], [Var], [Con] or [Str]
-        found:    'xs', a placeholder of sort [Local]
+    [Macrame] The fresh list 'xs' is read, but no 'Spread' in a pattern binds it
 
 SortVariables.hs:66:41: error:
-    [Macrame] Wrong sort in the list of a spread
-        expected: [Expr], [Var], [Con] or [Str]
-        found:    'xs', a placeholder of sort [Local]
+    [Macrame] The fresh list 'xs' is read, but no 'Spread' in a pattern binds it
 
 SortVariables.hs:70:56: error:
     [Macrame] Wrong sort in the list of a spread

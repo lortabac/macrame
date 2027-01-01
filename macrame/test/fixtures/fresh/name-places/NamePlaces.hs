@@ -195,3 +195,9 @@ macro operatorSection tys = \(P (Spread xs)) ->
 bodyVar :: Macro ([Ty] -> [Var])
 macro bodyVar tys = xs
   where xs = freshLocals tys
+
+-- A loop variable over a spread of the list is an Expr, not a Var.
+exprAtVar :: Macro ([Ty] -> Expr)
+macro exprAtVar tys = \(P (Spread xs)) ->
+  each [ expand var y | y <- [spread xs] ]
+  where xs = freshLocals tys

@@ -1,0 +1,31 @@
+Lib.hs:8:1: warning: [-Wincomplete-patterns]
+    [Macrame] The clauses of 'equalEqs' do not cover every argument its signature allows
+        not matched: _ (RecCon _ _ : _)
+
+Lib.hs:19:1: warning: [-Wincomplete-patterns]
+    [Macrame] The clauses of 'allEqual' do not cover every argument its signature allows
+        not matched: [] (_ : _)
+        not matched: (_ : _) []
+
+==================== Macrame: expansion of Lib ====================
+
+module Lib where
+import Macrame
+equalEqs :: Macro (Var -> [Constr] -> Decls)
+equalEqs = Macro
+allEqual :: Macro ([Expr] -> [Expr] -> Expr)
+allEqual = Macro
+==================== Macrame: expansion of App ====================
+
+module App where
+import Lib
+import Macrame
+data P = P Int Bool
+equalP :: P -> P -> Bool
+equalP (P _xs%1 _xs%2) (P _ys%3 _ys%4)
+  = (_xs%1 == _ys%3 && (_xs%2 == _ys%4 && True))
+data S = N | B Int
+equalS :: S -> S -> Bool
+equalS (N) (N) = True
+equalS (B _xs%1) (B _ys%2) = (_xs%1 == _ys%2 && True)
+equalS _ _ = False

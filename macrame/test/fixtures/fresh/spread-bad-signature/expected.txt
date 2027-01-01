@@ -1,0 +1,5 @@
+SpreadBadSignature.hs:9:15: error:
+    [Macrame] 'Int' cannot be a shape: it has a field of type Int#, which is not a sort
+
+SpreadBadSignature.hs:13:33: error:
+    [Macrame] The fresh list 'xs' is read, but no 'Spread' in a pattern binds it

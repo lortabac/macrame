@@ -766,6 +766,8 @@ data Place
   | -- | After @:@ in the list of a generator.
     InGeneratorTail
   | InSpreadList
+  | -- | After @:@ in the list of a spread.
+    InSpreadTail
   | InNameExpressionOperand
   | InFreshLocalsOperand
   | InPattern

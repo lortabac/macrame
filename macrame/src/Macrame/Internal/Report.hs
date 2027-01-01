@@ -1060,6 +1060,7 @@ place p = case p of
   InGeneratorList -> text "in the list of a generator"
   InGeneratorTail -> text "after ':' in the list of a generator"
   InSpreadList -> text "in the list of a spread"
+  InSpreadTail -> text "after ':' in the list of a spread"
   InNameExpressionOperand -> text "in an operand of a name expression"
   InFreshLocalsOperand -> text "in the operand of 'freshLocals'"
   InPattern -> text "in a pattern"

@@ -7,29 +7,21 @@ Uses.hs:47:36: error:
         found:    'xs', a placeholder of sort [Local]
 
 Uses.hs:51:40: error:
-    [Macrame] Wrong sort in the list of a spread
-        expected: [Expr], [Var], [Con] or [Str]
-        found:    'xs', a placeholder of sort [Local]
+    [Macrame] The fresh list 'xs' is read, but no 'Spread' in a pattern binds it
 
 Uses.hs:56:27: error:
-    [Macrame] Wrong sort in the list of a spread
-        expected: [Expr], [Var], [Con] or [Str]
-        found:    'xs', a placeholder of sort [Local]
+    [Macrame] The fresh list 'xs' is read, but no 'Spread' in a pattern binds it
 
 Uses.hs:60:32: error:
-    [Macrame] Wrong sort in the list of a spread
+    [Macrame] Wrong sort after ':' in the list of a spread
         expected: [Expr], [Var], [Con] or [Str]
         found:    'xs', a placeholder of sort [Local]
 
 Uses.hs:64:35: error:
-    [Macrame] Wrong sort in the list of a spread
-        expected: [Expr], [Var], [Con] or [Str]
-        found:    'xs', a placeholder of sort [Local]
+    [Macrame] The fresh list 'xs' is read, but no 'Spread' in a pattern binds it
 
 Uses.hs:68:24: error:
-    [Macrame] Wrong sort in the list of a spread
-        expected: [Expr], [Var], [Con] or [Str]
-        found:    'xs', a placeholder of sort [Local]
+    [Macrame] The fresh list 'xs' is read, but no 'Spread' in a pattern binds it
 
 Uses.hs:73:35: error:
     [Macrame] Wrong sort in the list of a spread

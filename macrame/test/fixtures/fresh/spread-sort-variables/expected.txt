@@ -1,0 +1,53 @@
+SpreadSortVariables.hs:50:39: error:
+    [Macrame] No argument of 'listy' fixes its sort variable 'a'
+
+SpreadSortVariables.hs:54:45: error:
+    [Macrame] No argument of 'listy' fixes its sort variable 'a'
+
+SpreadSortVariables.hs:58:49: error:
+    [Macrame] No argument of 'listy' fixes its sort variable 'a'
+
+SpreadSortVariables.hs:62:58: error:
+    [Macrame] No argument of 'lists' fixes its sort variable 'a'
+
+SpreadSortVariables.hs:68:47: error:
+    [Macrame] No argument of 'idm' fixes its sort variable 'a'
+
+SpreadSortVariables.hs:73:41: error:
+    [Macrame] No argument of 'idm' fixes its sort variable 'a'
+
+SpreadSortVariables.hs:77:45: error:
+    [Macrame] No argument of 'listy' fixes its sort variable 'a'
+
+SpreadSortVariables.hs:81:44: error:
+    [Macrame] No argument of 'idm' fixes its sort variable 'a'
+
+SpreadSortVariables.hs:85:64: error:
+    [Macrame] Wrong sort for 'xs'
+        expected: Expr, Var, Con, Str or Local
+        found:    'xs', a placeholder of sort [Local]
+
+SpreadSortVariables.hs:90:77: error:
+    [Macrame] Wrong sort in the list of a spread
+        expected: [Var]
+        found:    'xs', a placeholder of sort [Local]
+
+SpreadSortVariables.hs:94:65: error:
+    [Macrame] Wrong sort in the list of a spread
+        expected: [Var]
+        found:    'xs', a placeholder of sort [Local]
+
+SpreadSortVariables.hs:98:74: error:
+    [Macrame] Wrong sort in the list of a spread
+        expected: [Ty], [Var] or [Con]
+        found:    'xs', a placeholder of sort [Local]
+
+SpreadSortVariables.hs:102:66: error:
+    [Macrame] Wrong sort in the list of a spread
+        expected: [Var]
+        found:    'xs', a placeholder of sort [Local]
+
+SpreadSortVariables.hs:106:64: error:
+    [Macrame] Wrong sort in the list of a spread
+        expected: [[a]]
+        found:    'xs', a placeholder of sort [Local]

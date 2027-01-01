@@ -9,7 +9,7 @@ import Macrame
 data P = P Int Int
 
 sortErrorFirst :: Macro ([Ty] -> Expr)
-macro sortErrorFirst tys = (each [ show x | x <- xs ], id (spread xs))
+macro sortErrorFirst tys = (each [ show x | x <- xs ], id (spread tys))
   where xs = freshLocals tys
 
 twiceAndRead :: Macro ([Ty] -> Expr)

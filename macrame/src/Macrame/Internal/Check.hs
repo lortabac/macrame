@@ -194,9 +194,10 @@ A head variable of the same sort, or a use whose result is that sort,
 fits there too. So does a placeholder: it is a variable of sort Var,
 Con or Str, or [Local] for a fresh list, and only messages tell the two
 apart. Anything else is a mismatch. Only the operand of a Spread in a
-pattern and the list of a generator take a [Local]. A sort variable of
-the clause is a sort like any other: only a head variable or a use of
-that sort fits it. See Note [Sort variables].
+pattern, the list of a generator and the list of a spread in an
+expression take a [Local]. A sort variable of the clause is a sort like
+any other: only a head variable or a use of that sort fits it. See
+Note [Sort variables].
 
 Code: at Expr and Ty, a term is code. How it may look depends on how it
 was written. In an expression, Expr takes any term (type (..) too) and
@@ -229,18 +230,18 @@ Metadata: the fields of each piece are checked against the tag's
 fields. Metadata never changes the sort of a term.
 
 Spreads: where the elements are code, xs in spread xs can have any list
-sort whose elements a hole there takes from a use: [Expr], [Var], [Con]
-or [Str] for expressions, [Ty], [Var] or [Con] for types. That holds in
+sort whose elements a hole there takes: [Expr], [Var], [Con], [Str] or
+[Local] for expressions, [Ty], [Var] or [Con] for types. That holds in
 code and in a list read against [Expr] or [Ty]. There, a list written
 out or a comprehension is read against [Expr] or [Ty], and a ':' chain
-by its tail, as in a generator. A list read against any other [S] takes
-exactly [S]. The tail of a chain that is not under a spread takes
-exactly the sort of its list. The list keeps its sort: this is not a
-conversion. A spread of record fields takes only a [Field], and one of
-constructors only a [Constr]. A spread as a part of a tuple read against
-a tuple sort, or as a field of a tag or of a piece of metadata, is
-MalformedSpread: those are structures, not code. It is reported before
-the size or the number of fields.
+by its tail, as in a generator. Here too a chain can't end in a fresh
+list. A list read against any other [S] takes exactly [S]. The tail of a
+chain that is not under a spread takes exactly the sort of its list. The
+list keeps its sort: this is not a conversion. A spread of record fields
+takes only a [Field], and one of constructors only a [Constr]. A spread
+as a part of a tuple read against a tuple sort, or as a field of a tag
+or of a piece of metadata, is MalformedSpread: those are structures, not
+code. It is reported before the size or the number of fields.
 
 descOf: a name written as its argument is looked up as a type, which
 must be a data type of this module that descOf can describe. It
@@ -604,7 +605,7 @@ structure env w s t = case (s, t.node) of
   _ -> wrong (byWriting w.writtenAs)
   where
     w' = part w
-    parts = Parts {after = andThen, one = sorted, spread = listSpread}
+    parts = Parts {after = andThen, one = sorted, spread = listSpread WholeList}
     wrong k = mismatch env w.place (sortShown s) k t
 
 -- | How 'walkParts' checks what it finds.
@@ -916,7 +917,8 @@ First pass: check the terms that can fix a variable: head variables,
 uses and macro names at Macro (...). Each one gives values, or a clash
 (a sort that can't match, or a term that can never fit, like 1 at [a]).
 Other terms at a variable wait. A variable never stands for Local: a
-fresh list clashes. A fresh name at a bare variable waits.
+fresh list clashes. A fresh name at a bare variable waits, and so does
+a fresh list that is the list of a spread.
 
 Second pass: the first value of each variable wins. Then:
 
@@ -1039,10 +1041,7 @@ pendingBare env w s t = case t.node of
     -- A structure that can never fit: report it, but only once.
     | otherwise -> Compose (pure (fixing env t Clash again t))
   where
-    waiting =
-      Compose $
-        pure
-          Pending {terms = [], taken = NoneTaken, rest = \vs -> sorted env w (s' vs) t}
+    waiting = Compose (pure (waits (\vs -> sorted env w (s' vs) t)))
     parts = Parts {after = later, one = pending, spread = pendingSpread}
     s' vs = substitute vs s
     again vs = () <$ sorted env w (s' vs) t
@@ -1066,6 +1065,10 @@ fixing env t m c x =
   where
     written = env.shown t.at (pprTerm t)
 
+-- | Terms that fix nothing, checked once the values are known.
+waits :: (Map SortVariable Sort -> Reading m a) -> Pending m a
+waits k = Pending {terms = [], taken = NoneTaken, rest = k}
+
 -- | A term taken as it is.
 asItIs :: (Applicative m) => Term -> Pending m Term
 asItIs x = Pending {terms = [], taken = SomeTaken, rest = \_ -> pure x}
@@ -1080,24 +1083,31 @@ data OwnSort
     ListOf Sort
   | -- | A term that can't be a list.
     NotAList
-  | -- | A list written out, a comprehension or a use taken as it is.
+  | -- | A fresh list, a list written out, a comprehension or a use taken
+    -- as it is.
     UnknownSort
 
 -- | The first pass on the list of a spread. See Note [Sort variables].
 pendingSpread :: (Monad m) => Env m -> WrittenAs -> Sort -> Term -> Later m Term
 pendingSpread env written s t = case s of
-  Sort.List a@(Variable _) -> Compose ((.list) <$> operand a t)
+  Sort.List a@(Variable _) -> Compose ((.list) <$> operand WholeList a t)
   -- No value makes its elements code.
   _ -> pending env w s t
   where
     w = inSpreadList written
     s' vs = substitute vs s
-    operand a x =
+    operand listPart a x =
       (\ps l -> l {list = (\r -> r {metadata = r.metadata ++ ps}) <$> l.list})
         <$> traverse (piece env w) x.metadata
-        <*> bareOperand a x {metadata = []}
-    bareOperand a x = case x.node of
-      Bound b -> pure (PendingList (ownSort b.sort) (fixed (matchSort s b.sort) x))
+        <*> bareOperand listPart a x {metadata = []}
+    bareOperand listPart a x = case x.node of
+      -- A fresh list fixes nothing: it waits.
+      Bound b
+        | WholeList <- listPart,
+          b.sort == freshListSort ->
+            pure (PendingList UnknownSort (waits (\vs -> spreadIn listPart vs x)))
+        | otherwise ->
+            pure (PendingList (ownSort b.sort) (fixed listPart (matchSort s b.sort) x))
       Use u ->
         ( \used -> case used.sort of
             Just r ->
@@ -1112,27 +1122,23 @@ pendingSpread env written s t = case s of
         )
           <$> use env x u (\_ -> pure ())
       ConsChain xs tl ->
-        operand a tl `andThen` \l ->
+        operand ChainTail a tl `andThen` \l ->
           (\hs -> l {list = (\ys u -> x {node = ConsChain ys u}) <$> hs <*> l.list})
             <$> heads a xs l.own
       List _ -> generic x
       Unchecked _ -> generic x
-      _ -> pure (PendingList NotAList (fixed Clash x))
+      _ -> pure (PendingList NotAList (fixed listPart Clash x))
     generic x = PendingList UnknownSort <$> getCompose (pendingBare env w s x)
-    fixed m x = fixing env x m (\vs -> () <$ listSpread env written (s' vs) x) x
+    fixed listPart m x = fixing env x m (\vs -> () <$ spreadIn listPart vs x) x
+    spreadIn listPart vs = listSpread listPart env written (s' vs)
     -- The heads of a chain, by the sort of its tail. If the tail doesn't
     -- fit, its own check reports it.
     heads a xs tailSort = case tailSort of
       ListOf e ->
-        pure
-          Pending
-            { terms = [],
-              taken = NoneTaken,
-              rest = \vs ->
-                if spreadTakes (s' vs) (Sort.List e)
-                  then traverse (sorted env w e) xs
-                  else pure xs
-            }
+        pure . waits $ \vs ->
+          if tailFits (s' vs) (Sort.List e)
+            then traverse (sorted env w e) xs
+            else pure xs
       NotAList -> pure (pure xs)
       UnknownSort -> getCompose (traverse (pending env w a) xs)
     ownSort x = case x of
@@ -1236,16 +1242,15 @@ codeHole c = case c of
   TyCode -> TypeHole
 
 -- | The lists a spread takes where its elements are code: those whose
--- elements a hole there takes from a use. No fresh list.
-codeLists :: CodeSort -> [Sort]
-codeLists = map Sort.List . resultSorts . codeHole
+-- elements a hole there takes. A chain can't end in a fresh list.
+codeLists :: ListPart -> CodeSort -> [Sort]
+codeLists listPart c = case listPart of
+  WholeList -> map Sort.List (holeSorts (codeHole c))
+  ChainTail -> resultLists c
 
--- | The sort of the elements of a list a spread takes there. Nothing for
--- a list that doesn't fit.
-codeElement :: CodeSort -> Sort -> Maybe Sort
-codeElement c s = case s of
-  Sort.List e | s `elem` codeLists c -> Just e
-  _ -> Nothing
+-- | The lists a spread takes there from a use.
+resultLists :: CodeSort -> [Sort]
+resultLists = map Sort.List . resultSorts . codeHole
 
 -- | The code a list holds, if its elements are code.
 listCode :: Sort -> Maybe CodeSort
@@ -1254,18 +1259,20 @@ listCode s = case s of
   Sort.List (Leaf TySort) -> Just TyCode
   _ -> Nothing
 
--- | Whether a spread in a list read against the first sort takes a list
--- of the second: any list a spread in code takes where the elements are
--- code, else exactly that sort.
-spreadTakes :: Sort -> Sort -> Bool
-spreadTakes s l = case listCode s of
-  Just c -> l `elem` codeLists c
+-- | Whether a chain that ends in a list of the second sort can be spread
+-- in a list read against the first: any such chain a spread in code takes
+-- where the elements are code, else exactly that sort.
+tailFits :: Sort -> Sort -> Bool
+tailFits s l = case listCode s of
+  Just c -> l `elem` codeLists ChainTail c
   Nothing -> l == s
 
--- | The list of a spread in a list read against a list sort.
-listSpread :: (Monad m) => Env m -> WrittenAs -> Sort -> Term -> Reading m Term
-listSpread env written s t = case listCode s of
-  Just c -> (.term) <$> codeList env written c t
+-- | The list of a spread in a list read against a list sort, or the tail
+-- of its chain.
+listSpread ::
+  (Monad m) => ListPart -> Env m -> WrittenAs -> Sort -> Term -> Reading m Term
+listSpread listPart env written s t = case listCode s of
+  Just c -> (.term) <$> codeListAt listPart env written c t
   Nothing -> sorted env (inSpreadList written) s t
 
 -- | The result of a use that is the list of a spread, at a list sort.
@@ -1280,8 +1287,8 @@ spreadResult env s = case listCode s of
 codeListResult ::
   (Applicative m) => Env m -> CodeSort -> Term -> Use -> MacroSort -> Reading m ()
 codeListResult env c t u m = case m.result of
-  Returns s | Just _ <- codeElement c s -> pure ()
-  r -> mismatch env (InResult u.macro.name) (sortsOr (codeLists c)) (useTerm r) t
+  Returns s | s `elem` resultLists c -> pure ()
+  r -> mismatch env (InResult u.macro.name) (sortsOr (resultLists c)) (useTerm r) t
 
 -- | The checked list of a spread whose elements are code, and the sort of
 -- its elements.
@@ -1289,7 +1296,12 @@ data CodeList = CodeList {term :: Term, element :: Sort}
 
 -- | The list of a spread whose elements are code. See Note [Checking sorts].
 codeList :: (Monad m) => Env m -> WrittenAs -> CodeSort -> Term -> Reading m CodeList
-codeList env written c t =
+codeList = codeListAt WholeList
+
+-- | 'codeList' for the list or for the tail of its chain.
+codeListAt ::
+  (Monad m) => ListPart -> Env m -> WrittenAs -> CodeSort -> Term -> Reading m CodeList
+codeListAt listPart env written c t =
   (\ps l -> CodeList l.term {metadata = l.term.metadata ++ ps} l.element)
     <$> traverse (piece env w) t.metadata
     <*> bareList t {metadata = []}
@@ -1298,18 +1310,24 @@ codeList env written c t =
     bareList x = case x.node of
       Ident i | localBinder env i -> wrong LocalBinderTerm x
       Bound b
-        | Just s <- codeElement c b.sort -> pure (CodeList x s)
+        | Sort.List e <- b.sort,
+          b.sort `elem` codeLists listPart c ->
+            pure (CodeList x e)
+        -- A fresh list at the end of a chain.
+        | b.sort `elem` codeLists WholeList c ->
+            wrongAt InSpreadTail (boundTerm env (unLoc b.name) b.sort) x
         | otherwise -> wrong (boundTerm env (unLoc b.name) b.sort) x
       Use u -> used <$> use env x u (codeListResult env c x u)
       ConsChain xs tl ->
-        codeList env written c tl `andThen` \l ->
+        codeListAt ChainTail env written c tl `andThen` \l ->
           (\ys -> CodeList x {node = ConsChain ys l.term} l.element)
             <$> traverse (sorted env w l.element) xs
       List _ -> writtenOut x
       Unchecked _ -> writtenOut x
       _ -> wrong (byWriting written) x
     writtenOut x = (`CodeList` codeSort c) <$> bare env w (Sort.List (codeSort c)) x
-    wrong = mismatch env w.place (sortsOr (codeLists c))
+    wrong = wrongAt w.place
+    wrongAt place = mismatch env place (sortsOr (codeLists listPart c))
     used u = CodeList u.term $ case u.sort of
       Just MacroSort {result = Returns (Sort.List e)} -> e
       -- Taken as it is.
@@ -1529,7 +1547,7 @@ qualifier env used (L _ s) = case s of
 generatorList :: (Monad m) => Env m -> Term -> Reading m (Maybe (Sort, Term))
 generatorList = generatorListAt WholeList
 
--- | What part of a generator's list a term is.
+-- | What part of the list of a generator or a spread a term is.
 data ListPart = WholeList | ChainTail
 
 -- | 'generatorList' for the list or for the tail of its chain.
