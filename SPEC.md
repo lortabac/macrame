@@ -1,13 +1,12 @@
 # Haskell Macros: Specification
 
-**Status:** draft, version 1. Nothing is implemented except two
-feasibility spikes (`spike/` and `spike-sorts/`). Statements marked
-**(verified)** were checked on GHC 9.10.3 and 9.14.1, with a spike or by
-parsing test files; the first spike was also run on 9.12.2 and 9.12.4,
-and a statement checked on other versions names them.
-Unless it says otherwise, a "(verified)" on a piece of syntax means that
-it parses; the expansion rules and the sort rules themselves have never
-been run. Section 15 lists what is still open.
+**Status:** draft, version 1. The plugin implements it. Two feasibility
+spikes came first (`spike/` and `spike-sorts/`). Statements marked
+**(verified)** were checked on GHC 9.10.3 and 9.14.1, with a spike, by
+parsing test files or with the plugin's tests; the first spike was also
+run on 9.12.2 and 9.12.4, and a statement checked on other versions
+names them. Unless it says otherwise, a "(verified)" on a piece of
+syntax means that it parses. Section 15 lists what is still open.
 
 The project is called *macrame*. Its core package is `macrame`, the
 plugin module is `Macrame`, and companion packages are named
@@ -1378,11 +1377,13 @@ macro mk = [d|
   the body are renamed as usual, including those inside an `expand`
   written under the form. A binder that the body uses as a type, as a
   required type argument, keeps its name too.
-- The rule does not rename the variables of a pattern synonym
-  declaration, so a body gets no protection for them. In
-  `pattern P x <- C x where P x = f x e`, with `e` a head variable,
-  an `x` in its argument is captured. The binders inside an `expand`
-  written in the declaration are renamed as usual.
+- The rule does not rename the variables bound in a pattern synonym
+  declaration, those of a lambda or a `let` in it included, so a body
+  gets no protection for them. In
+  `pattern P x <- C x where P x = f x e`, with `e` a head variable, an
+  `x` in its argument is captured. The binders inside an `expand`
+  written in the declaration are renamed as usual **(verified:
+  fixture)**.
 - Type variables are not renamed in this version.
 - An identifier written in a type position is a type variable, never a
   local binder.
@@ -2039,6 +2040,9 @@ four scope rules **(verified: fixtures)**.
   guard, and inside another pattern, as in
   `(C (Spread xs), D (Spread ys))`. It works in the loop forms too:
   `Each C (Spread xs) | … -> e` and `each f (C (Spread xs)) | … = e`.
+- An or-pattern (GHC 9.12 and later) cannot bind variables. So
+  `(C (Spread xs); D)` compiles only with an empty list. With names,
+  GHC reports an error at the use **(verified: fixture)**.
 - The pattern of a generator of a loop is not a pattern of the body:
   it is read against a sort (section 5). `Spread` cannot be written
   there (`MalformedSpread`). The left side of a `let` qualifier, or of
@@ -2545,10 +2549,9 @@ descOf :: Macro (Con -> DataDesc)
 data DataDesc = DataDesc Con [Constr]
 ```
 
-Most of this subsection is implemented; section 15.2 says what is
-left. This first version is small on purpose: it works on a type
-declared in the module being compiled, in ordinary syntax and without
-type parameters. Section 13 lists what is left out.
+This first version is small on purpose: it works on a type declared in
+the module being compiled, in ordinary syntax and without type
+parameters. Section 13 lists what is left out.
 
 - `DataDesc` holds the name of the type and its constructors, in the
   order of the declaration. `Constr` is the shape of section 3.
@@ -2799,11 +2802,9 @@ constructors one by one with a recursive helper, since a list of
 `Constr` can mix `PosCon` and `RecCon` and a loop cannot choose. Each
 helper outputs one equation per constructor, and the equations are
 joined ([above](#expanding-a-declaration-macro)). The fields of a
-positional constructor are bound with a fresh list and a `Spread` in
-a pattern (section 7). All three examples are implemented. The first
-one is a fixture, and so are the helpers `equalEqs` and `allEqual` of
-the second **(verified: fixtures)**. `equal`, `otherwiseFalse`,
-`bumpEqs` and `bumpAll` are not fixtures yet.
+positional constructor are bound with a fresh list and a `Spread` in a
+pattern (section 7). All three examples are in one fixture, and a test
+runs the generated functions **(verified)**.
 
 **A fold: rendering a value.**
 
@@ -2894,7 +2895,9 @@ equalP (P x1 x2) (P y1 y2) = x1 == y1 && (x2 == y2 && True)
   constructor, where GHC would report it as redundant.
 
 **Types in step: rebuilding a value.** The equations of `bumpEqs` add
-one to every `Int` field. The helper walks the types and the names together.
+one to every `Int` field. `bumpAll` walks the types and the names
+together. The macro that takes the description is left out: it looks
+like `render`.
 
 ```haskell
 bumpEqs :: Macro (Var -> [Constr] -> Decls)
@@ -3486,7 +3489,7 @@ that was given to it (section 9). An error
 GHC reports in generated code therefore points at the use, and an error
 in an argument points into the argument. Such an error can name a
 fresh name, of a renamed local binder or of a fresh list (sections 6
-and 7).
+and 7) **(verified: fixture)**.
 
 An error that arises during expansion is reported at a use written in
 the code of the module, and carries the expansion chain, innermost
@@ -3744,7 +3747,7 @@ recorded errors:
   binders that keep their names: those in scope where a record
   wildcard, arrow notation, a quasi-quote or a Template Haskell splice
   is written, a term variable that the body uses as a type, and the
-  variables of a pattern synonym declaration (section 6).
+  variables bound in a pattern synonym declaration (section 6).
 - **`RebindableSyntax` with a local binder.** A literal or a `do`
   block that implicitly uses a local `fromInteger` or `>>=` of a body
   is not seen as a use, and the binder is renamed away from it.
@@ -4253,11 +4256,10 @@ macro clauses, which GHC never sees. A plugin option resolve-all,
 meant for the plugin's own tests, makes it resolve every qualified or
 uppercase name of a module and compare each with GHC.
 
-**Checking sorts.** The checker has not been written. It needs no
-unification beyond the sort variables of one use (section 4) and no
-subsorting, so it is a single pass over each clause and each use. It
-runs at parse time, before any expansion, so that a sort error is
-reported before GHC sees generated code.
+**Checking sorts.** The checker needs no unification beyond the sort
+variables of one use (section 4) and no subsorting. It runs at parse
+time, before any expansion, so that a sort error is reported before GHC
+sees generated code.
 
 **Terms.** Head patterns, argument expressions and argument types are
 three different syntax trees in GHC. The implementation needs one term
@@ -4530,10 +4532,11 @@ in section 13.
 
 The mechanisms the plugin relies on have been tried in the two spikes
 (section 14), with the exceptions listed here. Thirteen items are
-listed. Items 1, 3, 5, 6, 7, 8, 9, 10 and 12 are settled; item 4 is
-settled except its last claim, and item 11 except its first. Of the
-items that remain, items 2 and 13 need an implementation; item 11 can
-be settled with the spikes:
+listed. Items 1, 5, 6, 7, 8, 9, 10, 12 and 13 are settled; item 3 is
+settled except in pattern synonym declarations, item 4 except its last
+claim, and item 11 except its first. Of the items that remain, item 2
+needs a large project, item 3 a fix, and item 11 can be settled with
+the spikes:
 
 1. **The expansion rules and the sort rules themselves.** Settled by
    the implementation: the plugin expands macros and checks clauses and
@@ -4541,8 +4544,6 @@ be settled with the spikes:
    should compile is a fixture, or a part of one, and compiles on every
    supported GHC; the expansions the fixtures show are those stated in
    this document, up to fresh names and parentheses **(verified)**.
-   The rules of item 13, and the examples that use them, are the
-   exception.
 2. **The cost of parsing stored clauses again** on a large project
    (section 14). That it works is established; how much time it takes
    is not.
@@ -4551,7 +4552,9 @@ be settled with the spikes:
    names that the outermost use defines, looking an uppercase name up
    in both name spaces, and detecting a capture in the defining
    module. The first spike resolves names by spelling only. Settled by
-   the implementation.
+   the implementation, except in a pattern synonym declaration in a
+   body: a variable bound there, whose name is in scope in the defining
+   module, is taken for that name.
 4. **The plugin's resolver beyond the cases tried** (section 14).
    Settled by the implementation: pattern and type items in an import
    list, record fields under DuplicateRecordFields, package-qualified
@@ -4616,8 +4619,7 @@ be settled with the spikes:
     is stale; with no change nothing is recompiled), and one by the
     spike's second package: data constructors in patterns and classes
     in constraints resolve at a use in another package (section 11).
-    One remains, marked "to confirm" where it occurs, as is the point of
-    item 10:
+    One remains, marked "to confirm" where it occurs:
     - GHC's serialiser for annotations fails on the types of the parsed
       tree (section 14, how a clause is stored);
 12. **`descOf`** (section 9). Reading a data declaration into a term,
@@ -4634,19 +4636,10 @@ be settled with the spikes:
     for a type a use generates, at a use and in a clause, through a
     built name, and when the generating use fails)**.
 13. **Fresh names, `Spread` in a pattern, and the sorts that a
-    `spread` in code takes** (section 7). A `spread` whose elements
-    are code takes a `[Var]` and a `[Con]`, and where they are
-    expressions a `[Str]`. That holds in code and in a list read
-    against `[Expr]` or `[Ty]`, a parameter of sort `[a]` included
-    **(verified: fixtures)**. A fresh binding is implemented too, with
-    the sort `Local`, and so is `Spread` in a pattern: the forms that
-    section 7 refuses as `MalformedSpread`, the pattern that binds a
-    fresh list, and the limit of one `Spread` per list **(verified:
-    fixtures)**. Reading a fresh list, with a generator or a `spread`,
-    is implemented too, with the sort `Local` of a loop variable and
-    the scope rules for a read **(verified: fixtures)**. Of the
-    examples of section 9, `equal`, `otherwiseFalse`, `bumpEqs` and
-    `bumpAll` are not fixtures yet.
+    `spread` in code takes** (section 7). Settled by the
+    implementation: fixtures cover these rules, the forms that section 7
+    refuses, and the examples of sections 7 and 9 that use them
+    **(verified)**.
     `Spread` in a pattern parses to the same pattern on every supported
     GHC, in the places and with the operands that section 7 names, the
     refused ones included, when the extensions that the surrounding

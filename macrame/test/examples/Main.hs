@@ -18,6 +18,7 @@ import Examples.Lib
     shape,
     sumType,
   )
+import Examples.Positional.Types qualified as Positional
 import Examples.Shapes (swap)
 import Macrame (Expr, Macro, descOf)
 import System.Exit (exitFailure)
@@ -44,6 +45,7 @@ main = do
           && Empty /= Circle 0
           && expand distinctCount "abca" == 3
           && json
+          && positional
   unless ok exitFailure
 
 -- | The JSON examples: values encode to the expected JSON and decode
@@ -60,6 +62,26 @@ json =
   where
     name s = (Key "name", String s)
     roundTrip v o = toJSON v == Object o && parse parseJSON (Object o) == Right v
+
+-- | The functions made for types with positional fields.
+positional :: Bool
+positional =
+  Positional.renderShape (Positional.Circle 1.5) == "Circle 1.5"
+    && Positional.renderShape (Positional.Rect 1 2) == "Rect 1.0 2.0"
+    && Positional.renderShape Positional.Empty == "Empty"
+    && Positional.equalP p p
+    && not (Positional.equalP p (Positional.P 1 False))
+    && Positional.equalP (Positional.bumpP p) (Positional.P 2 True)
+    && and [Positional.equalMove a b == (i == j) | (i, a) <- moves, (j, b) <- moves]
+    && Positional.equalMove
+      (Positional.bumpMove (Positional.Jump 1 'a' 5))
+      (Positional.Jump 2 'a' 6)
+  where
+    p = Positional.P 1 True
+    moves =
+      zip
+        [0 :: Int ..]
+        [Positional.Stay, Positional.Step 1, Positional.Step 2, Positional.Jump 1 'a' 2]
 
 -- A type and a function, generated.
 expand named Ping pingName "ping"

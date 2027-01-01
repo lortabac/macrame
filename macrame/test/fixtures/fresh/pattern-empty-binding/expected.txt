@@ -1,5 +1,8 @@
-PatternEmptyBinding.hs:13:17: warning: [GHC-61367] [-Wunused-pattern-binds]
+PatternEmptyBinding.hs:15:17: warning: [GHC-61367] [-Wunused-pattern-binds]
     This pattern-binding binds no variables: U = u
+
+PatternEmptyBinding.hs:25:1: warning: [GHC-61367] [-Wunused-pattern-binds]
+    This pattern-binding binds no variables: U = _u%1
 
 ==================== Macrame: expansion of PatternEmptyBinding ====================
 
@@ -10,3 +13,10 @@ emptyLet :: Macro (Expr -> [Ty] -> Expr)
 emptyLet = Macro
 useEmptyLet :: U -> Int
 useEmptyLet u = (let U = u in 1)
+emptyWhere :: Macro (Var -> [Ty] -> Decls)
+emptyWhere = Macro
+useEmptyWhere :: U -> Int
+useEmptyWhere _u%1
+  = 1
+  where
+      U = _u%1
