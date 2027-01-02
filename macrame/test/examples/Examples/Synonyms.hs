@@ -1,6 +1,8 @@
 {-# LANGUAGE PatternSynonyms #-}
 {-# LANGUAGE TemplateHaskellQuotes #-}
 {-# LANGUAGE ViewPatterns #-}
+-- For MixedHere.
+{-# OPTIONS_GHC -Wno-name-shadowing #-}
 
 -- | Macros that define pattern synonyms. The variables bound in them are
 -- spelled like a name of this module or like one of the Prelude, and
@@ -14,6 +16,7 @@ module Examples.Synonyms
     group,
     viewed,
     mixed,
+    pattern MixedHere,
   )
 where
 
@@ -88,3 +91,6 @@ macro mixed P =
     pattern P :: Int -> Box
     pattern P x <- Box x where P z = Box ((\x -> x) z + x)
     |]
+
+-- Used here too: the last x is not the local one.
+expand mixed MixedHere

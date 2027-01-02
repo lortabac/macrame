@@ -201,7 +201,13 @@ import Macrame.Internal.Tags
     tagContext,
     typeModules,
   )
-import Macrame.Internal.Term (ClauseRef (..), Sorted (..), Term (..), referents)
+import Macrame.Internal.Term
+  ( ClauseRef (..),
+    Sorted (..),
+    SourcePlace,
+    Term (..),
+    referents,
+  )
 import Macrame.Internal.Uses
   ( CheckedUses (..),
     ReadUses (..),
@@ -507,7 +513,7 @@ deferred d = case d of
 -- | The names of the module's bodies to look up after renaming, once
 -- per clause, spelling and name space. See Note [Looking names up] in
 -- "Macrame.Internal.Rename".
-bodyLookups :: TypeArguments -> Set RealSrcSpan -> Split -> Parts -> [Lookup]
+bodyLookups :: TypeArguments -> Set SourcePlace -> Split -> Parts -> [Lookup]
 bodyLookups ta binders split p =
   [ l
   | b <- p.bodies.macros,
@@ -520,7 +526,7 @@ bodyLookups ta binders split p =
 
 -- | The names of one clause's body to look up.
 clauseLookups ::
-  TypeArguments -> Set RealSrcSpan -> Segment -> ClauseRef -> Term -> [Lookup]
+  TypeArguments -> Set SourcePlace -> Segment -> ClauseRef -> Term -> [Lookup]
 clauseLookups ta binders segment clause t =
   [ Lookup {name = unLoc c.written, writtenSpace = c.writtenSpace, segment, clause}
   | c <- nubOrdOn key (candidates (exclusionsOf (scopingOf ta t) binders) t)

@@ -52,7 +52,7 @@ import GHC.Tc.Utils.Monad (initIfaceLoad)
 import GHC.Types.Error (isEmptyMessages)
 import GHC.Types.Name.Occurrence (OccName, dataName, mkOccName, occNameString, varName)
 import GHC.Types.Name.Reader (RdrName, mkRdrUnqual)
-import GHC.Types.SrcLoc (GenLocated (..), RealSrcSpan, SrcSpan, mkRealSrcLoc, unLoc)
+import GHC.Types.SrcLoc (GenLocated (..), SrcSpan, mkRealSrcLoc, unLoc)
 import GHC.Unit.Home.ModInfo (HomeModInfo (..))
 import GHC.Unit.Module (Module, mkModule, mkModuleName, moduleName, stringToUnit)
 import GHC.Unit.Module.Location (ml_hi_file, ml_hs_file)
@@ -143,7 +143,13 @@ import Macrame.Internal.Tags
     tagAnchor,
     tagLookupWith,
   )
-import Macrame.Internal.Term (Sorted (..), Term (..), WrittenAs (..), referents)
+import Macrame.Internal.Term
+  ( Sorted (..),
+    SourcePlace,
+    Term (..),
+    WrittenAs (..),
+    referents,
+  )
 import Macrame.Internal.Walk (clauseEvents)
 import System.IO.Unsafe (unsafePerformIO)
 
@@ -223,7 +229,7 @@ data Cached = Cached
 data Loaded = Loaded
   { clauses :: Clauses,
     -- | Where names bind in its clauses: binders and definitions.
-    binders :: Set RealSrcSpan
+    binders :: Set SourcePlace
   }
 
 -- | Tables and macros read in this process. A global IORef, as in
@@ -379,7 +385,7 @@ data LoadedMacros = LoadedMacros
   { -- | The macros read, to expand.
     table :: Table,
     -- | Where names bind in the clauses loaded.
-    binders :: Set RealSrcSpan,
+    binders :: Set SourcePlace,
     diagnostics :: [Diagnostic]
   }
 

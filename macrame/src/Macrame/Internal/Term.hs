@@ -59,6 +59,10 @@ module Macrame.Internal.Term
     placeholder,
     placeholderIndex,
 
+    -- * Places
+    SourcePlace (..),
+    sourcePlace,
+
     -- * Operations
     traverseParts,
     subterms,
@@ -86,9 +90,11 @@ import Data.Functor.Const (Const (..))
 import Data.List (intersperse)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
+import Data.Set qualified as Set
 import Data.Type.Equality ((:~:) (..))
 import Data.Typeable (cast, eqT)
 import GHC.Data.FastString (FastString, LexicalFastString (..), fsLit)
+import GHC.Data.Strict qualified as Strict
 import GHC.Hs
   ( ExprLStmt,
     GhcPs,
@@ -104,12 +110,19 @@ import GHC.Hs
     OverLitVal (..),
     Pat,
   )
-import GHC.Parser.Annotation (LocatedN)
+import GHC.Parser.Annotation (LocatedN, getLocA)
 import GHC.Records (HasField (..))
 import GHC.Types.Name.Occurrence (NameSpace, mkOccNameFS, occNameFS, occNameString)
 import GHC.Types.Name.Reader (RdrName (..), rdrNameOcc)
 import GHC.Types.SourceText (FractionalLit (..), IntegralLit (..))
-import GHC.Types.SrcLoc (GenLocated (..), SrcSpan, unLoc)
+import GHC.Types.SrcLoc
+  ( BufSpan,
+    GenLocated (..),
+    RealSrcSpan,
+    SrcSpan (..),
+    getBufSpan,
+    unLoc,
+  )
 import GHC.Unit.Module (Module)
 import GHC.Utils.Outputable
   ( SDoc,
@@ -581,23 +594,56 @@ code m s hs = MkCode m s hs (render s) (syntaxNodes s)
       DeclsSyntax ds -> hsep (punctuate semi (map (ppr . unparen . withoutApart) ds))
       AltSyntax a -> ppr (unparen (withoutApart a))
 
--- | The code with every location of its tree set to one. The text and
--- the count stay: they don't depend on locations.
-relocateCode :: SrcSpan -> Code -> Code
-relocateCode at (MkCode m s hs r n) = MkCode m (relocateSyntax s) hs r n
-  where
-    relocateSyntax x = case x of
-      ExprSyntax e -> ExprSyntax (relocate at e)
-      TySyntax t -> TySyntax (relocate at t)
-      DeclsSyntax ds -> DeclsSyntax (relocate at ds)
-      AltSyntax a -> AltSyntax (relocate at a)
+-- | Where something is written, with the offsets in the source. Two
+-- places of a module can have the same file, line and column: a file
+-- included twice, a LINE pragma used twice. The offsets tell them apart.
+-- In clauses loaded from another module each clause's offsets start at
+-- 0, so there they only tell apart places of one clause.
+data SourcePlace = SourcePlace {at :: RealSrcSpan, offsets :: Strict.Maybe BufSpan}
+  deriving (Eq, Ord)
 
--- | Every location inside, set to one.
-relocate :: forall a. (Data a) => SrcSpan -> a -> a
-relocate at x
-  | Just Refl <- eqT @a @SrcSpan = at
+-- | The place of a location, if it is in a file.
+sourcePlace :: SrcSpan -> Maybe SourcePlace
+sourcePlace s = case s of
+  RealSrcSpan r b -> Just SourcePlace {at = r, offsets = b}
+  UnhelpfulSpan _ -> Nothing
+
+-- | The code with every location of its tree changed: a name's by the
+-- function, any other to the one given. A placeholder is no name.
+-- What is around a name and has its location, like the label of a pun,
+-- changes with it. The text and the count stay: they don't depend on
+-- locations.
+relocateCode :: (SrcSpan -> SrcSpan) -> SrcSpan -> Code -> Code
+relocateCode ofName at (MkCode m s hs r n) = MkCode m relocated hs r n
+  where
+    relocated = case s of
+      ExprSyntax e -> ExprSyntax (relocate to e)
+      TySyntax t -> TySyntax (relocate to t)
+      DeclsSyntax ds -> DeclsSyntax (relocate to ds)
+      AltSyntax a -> AltSyntax (relocate to a)
+    to l
+      | Strict.Just b <- getBufSpan l, Set.member b names = ofName l
+      | otherwise = at
+    names = Set.fromList (withSyntax nameOffsets s)
+
+-- | The offsets of the names inside, placeholders left out.
+nameOffsets :: (Data a) => a -> [BufSpan]
+nameOffsets x = case cast x of
+  Just (n :: LocatedN RdrName)
+    | Nothing <- placeholderIndex (unLoc n),
+      Strict.Just b <- getBufSpan (getLocA n) ->
+        [b]
+    | otherwise -> []
+  Nothing
+    | noSyntaxInside x -> []
+    | otherwise -> concat (gmapQ nameOffsets x)
+
+-- | Every location inside, changed.
+relocate :: forall a. (Data a) => (SrcSpan -> SrcSpan) -> a -> a
+relocate to x
+  | Just Refl <- eqT @a @SrcSpan = to x
   | noSyntaxInside x = x
-  | otherwise = gmapT (relocate at) x
+  | otherwise = gmapT (relocate to) x
 
 -- | The code with its tree changed by a function on its parts, like a
 -- name resolved. The text and the count stay as written: terms

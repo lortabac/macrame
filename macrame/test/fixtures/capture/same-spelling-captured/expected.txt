@@ -1,0 +1,43 @@
+SameSpellingCaptured.hs:53:6: error:
+    [Macrame] The name 'x' from a clause lands inside the scope of a local variable of the same name, bound at SameSpellingCaptured.hs:53:6
+        x  (SameSpellingCaptured.hs:20:28)
+      in the expansion of SameSpellingCaptured.second, used at SameSpellingCaptured.hs:53:6
+
+SameSpellingCaptured.hs:56:6: error:
+    [Macrame] The name 'x' from a clause lands inside the scope of a local variable of the same name, bound at SameSpellingCaptured.hs:56:6
+        x  (SameSpellingCaptured.hs:16:14)
+      in the expansion of SameSpellingCaptured.getX, used at SameSpellingCaptured.hs:24:24
+      in the expansion of SameSpellingCaptured.twice, used at SameSpellingCaptured.hs:56:6
+
+SameSpellingCaptured.hs:59:8: error:
+    [Macrame] The name 'x' from a clause lands inside the scope of a local variable of the same name, bound at SameSpellingCaptured.hs:59:4
+        x  (SameSpellingCaptured.hs:33:14)
+      in the expansion of SameSpellingCaptured.both, used at SameSpellingCaptured.hs:59:8
+
+SameSpellingCaptured.hs:59:8: error:
+    [Macrame] The name 'x' from a clause lands inside the scope of a local variable of the same name, bound at SameSpellingCaptured.hs:59:4
+        x  (SameSpellingCaptured.hs:33:18)
+      in the expansion of SameSpellingCaptured.both, used at SameSpellingCaptured.hs:59:8
+
+SameSpellingCaptured.hs:62:6: error:
+    [Macrame] The name 'x' from a clause lands inside the scope of a local variable of the same name, bound at SameSpellingCaptured.hs:62:6
+        x  (SameSpellingCaptured.hs:37:27)
+      in the expansion of SameSpellingCaptured.built, used at SameSpellingCaptured.hs:62:6
+
+SameSpellingCaptured.hs:65:12: error:
+    [Macrame] The name 'total' from a clause lands inside the scope of a local variable of the same name, bound at SameSpellingCaptured.hs:65:4
+        total  (SameSpellingCaptured.hs:46:27)
+      in the expansion of SameSpellingCaptured.pun, used at SameSpellingCaptured.hs:46:16
+      in the expansion of SameSpellingCaptured.punned, used at SameSpellingCaptured.hs:65:12
+
+SameSpellingCaptured.hs:68:6: error:
+    [Macrame] The name 'x' from a clause lands inside the scope of a local variable of the same name, bound at SameSpellingCaptured.hs:68:6
+        x  (SameSpellingCaptured.hs:16:14)
+      in the expansion of SameSpellingCaptured.getX, used at SameSpellingCaptured.hs:29:22
+      in the expansion of SameSpellingCaptured.twiceLast, used at SameSpellingCaptured.hs:68:6
+
+SameSpellingCaptured.hs:71:6: error:
+    [Macrame] The name 'x' from a clause lands inside the scope of a local variable of the same name, bound at SameSpellingCaptured.hs:71:6
+        x  (SameSpellingCaptured.hs:50:44)
+      in the expansion of Lib.plusOne, used at SameSpellingCaptured.hs:50:29
+      in the expansion of SameSpellingCaptured.through, used at SameSpellingCaptured.hs:71:6

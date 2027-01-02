@@ -1,0 +1,14 @@
+SameSpellingExtraError.hs:30:5: error:
+    [Macrame] The name 'x' from a clause lands inside the scope of a local variable of the same name, bound at SameSpellingExtraError.hs:30:5
+        x  (SameSpellingExtraError.hs:20:52)
+      in the expansion of SameSpellingExtraError.spliced, used at SameSpellingExtraError.hs:30:5
+
+SameSpellingExtraError.hs:33:7: error:
+    [Macrame] The name 'total' from a clause lands inside the scope of a local variable of the same name, bound at SameSpellingExtraError.hs:33:7
+        total  (SameSpellingExtraError.hs:23:39)
+      in the expansion of SameSpellingExtraError.wild, used at SameSpellingExtraError.hs:33:7
+
+SameSpellingExtraError.hs:36:7: error:
+    [Macrame] The name 'total' from a clause lands inside the scope of a local variable of the same name, bound at SameSpellingExtraError.hs:36:7
+        total  (SameSpellingExtraError.hs:26:35)
+      in the expansion of SameSpellingExtraError.pun, used at SameSpellingExtraError.hs:36:7

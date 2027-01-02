@@ -1,0 +1,4 @@
+SameSpellingInQuotationCaptured.hs:11:14: error:
+    [Macrame] The name 'length' from a clause lands inside the scope of a local variable of the same name, bound at SameSpellingInQuotationCaptured.hs:11:14
+        length  (SameSpellingInQuotationCaptured.hs:9:38)
+      in the expansion of SameSpellingInQuotationCaptured.second, used at SameSpellingInQuotationCaptured.hs:11:14

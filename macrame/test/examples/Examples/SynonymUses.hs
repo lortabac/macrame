@@ -16,6 +16,7 @@ synonyms =
     && [n | ImportedParameter n <- [Box 1]] == [1]
     && [n | Viewed n <- [Box 1]] == [2]
     && Mixed 1 == Box 100
+    && MixedHere 1 == Box 100
 
 expand parameter Parameter
 

@@ -148,6 +148,7 @@ pluginFor name = case name of
   "descof/compared-with-ghc" -> removingPlugin (mkTcOcc "Gen")
   "descof/compared-with-ghc-variable" -> removingPlugin (mkTcOcc "Gen")
   "descof/compared-with-ghc-built-name" -> removingPlugin (mkTcOcc "Gen")
+  "descof/compared-with-ghc-clause-names" -> removingPlugin (mkTcOcc "Gen")
   _ -> plugin
 
 {- Note [Second pass without code]

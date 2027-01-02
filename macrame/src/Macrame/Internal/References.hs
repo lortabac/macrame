@@ -66,6 +66,7 @@ import Data.Set qualified as Set
 import Data.Type.Equality ((:~:) (..))
 import Data.Typeable (cast, eqT)
 import GHC.Data.FastString (LexicalFastString (..), fsLit)
+import GHC.Data.Strict qualified as Strict
 import GHC.Hs
   ( ClsInstDecl (..),
     DataFamInstDecl (..),
@@ -98,7 +99,15 @@ import GHC.Types.Name.Occurrence
     occNameString,
   )
 import GHC.Types.Name.Reader (RdrName (..), rdrNameOcc)
-import GHC.Types.SrcLoc (GenLocated (..), RealSrcSpan, SrcSpan (..), isSubspanOf, unLoc)
+import GHC.Types.SrcLoc
+  ( BufSpan (..),
+    GenLocated (..),
+    RealSrcSpan,
+    SrcSpan (..),
+    getBufSpan,
+    isSubspanOf,
+    unLoc,
+  )
 import GHC.Unit.Module (Module, mkModule, mkModuleName, stringToUnit)
 import GHC.Utils.Lexeme (isLexCon)
 import GHC.Utils.Monad.State.Strict (State, get, put, runState)
@@ -137,6 +146,7 @@ import Macrame.Internal.Term
     Node (..),
     Piece (..),
     Qualifier (..),
+    SourcePlace (..),
     Syntax (..),
     Term (..),
     Use (..),
@@ -144,6 +154,7 @@ import Macrame.Internal.Term
     noSyntaxInside,
     placeholderIndex,
     resolveCode,
+    sourcePlace,
     subterms,
     traverseParts,
     useWithArguments,
@@ -206,25 +217,25 @@ data Candidate = Candidate {written :: LocatedN RdrName, writtenSpace :: Written
 -- Note [Names resolved where they are written].
 data Exclusions = Exclusions
   { -- | Where names bind: binders and top-level definitions.
-    binders :: Set RealSrcSpan,
+    binders :: Set SourcePlace,
     -- | Names that refer to a local binder, or may be bound by
     -- something hygiene can't see.
-    locals :: Set RealSrcSpan,
+    locals :: Set SourcePlace,
     opaque :: [SrcSpan]
   }
 
 -- | The exclusions of a body: from its scoping and the binders.
-exclusionsOf :: Scoping -> Set RealSrcSpan -> Exclusions
+exclusionsOf :: Scoping -> Set SourcePlace -> Exclusions
 exclusionsOf s bs =
   Exclusions
     { binders = bs,
       locals =
         Set.fromList
-          [ r
+          [ p
           | sc <- scopings,
             o <- sc.occurrences,
             isJust o.binder || o.visibility == PossiblyBound,
-            RealSrcSpan r _ <- [getLocA o.written]
+            Just p <- [sourcePlace (getLocA o.written)]
           ],
       opaque = concatMap (.opaqueForms) scopings
     }
@@ -296,16 +307,20 @@ data SpotKind
 -- | Whether a spot is a candidate. See
 -- Note [Names resolved where they are written].
 included :: Exclusions -> Spot -> Bool
-included ex s = case getLocA s.written of
-  RealSrcSpan r _ ->
-    not (inOpaque r) && case s.kind of
-      PlainSpot -> not (Set.member r ex.binders) && not (Set.member r ex.locals)
-      PunSpot -> not (Set.member r ex.locals)
+included ex s = case sourcePlace (getLocA s.written) of
+  Just p ->
+    not (any (inside p) ex.opaque) && case s.kind of
+      PlainSpot -> not (Set.member p ex.binders) && not (Set.member p ex.locals)
+      PunSpot -> not (Set.member p ex.locals)
       LabelSpot -> True
       MemberSpot -> True
-  UnhelpfulSpan _ -> False
+  Nothing -> False
   where
-    inOpaque r = any (\o -> RealSrcSpan r mempty `isSubspanOf` o) ex.opaque
+    -- By the offsets, if both have them.
+    inside p o = case (p.offsets, getBufSpan o) of
+      (Strict.Just i, Strict.Just j) ->
+        bufSpanStart j <= bufSpanStart i && bufSpanEnd i <= bufSpanEnd j
+      _ -> RealSrcSpan p.at p.offsets `isSubspanOf` o
 
 -- | Whether a name can be looked up: written unqualified or qualified,
 -- not a type variable, a placeholder, a fresh name or a marker.
@@ -387,9 +402,7 @@ walkSpots f = go Nothing Map.empty
           pure (maybe n (L l) new)
       | otherwise = pure n
       where
-        member = case getLocA n of
-          RealSrcSpan s _ -> Map.lookup s ms
-          UnhelpfulSpan _ -> Nothing
+        member = sourcePlace (getLocA n) >>= (`Map.lookup` ms)
     -- A field: its label, then its variable if it is a pun, else its
     -- right side.
     field :: forall b. (Data b) => RecordForm -> Members -> b -> m b
@@ -422,7 +435,7 @@ walkSpots f = go Nothing Map.empty
 
 -- | The binders of the instances around: their spans, each with the
 -- class of its instance as written, if it can be looked up.
-type Members = Map RealSrcSpan (Maybe String)
+type Members = Map SourcePlace (Maybe String)
 
 -- | The binders of an instance: methods, signatures, associated types.
 memberBinders :: ClsInstDecl GhcPs -> Members
@@ -434,26 +447,26 @@ memberBinders d = case d of
         Just r | lookable r -> Just (writtenName r)
         _ -> Nothing
       types =
-        [r | L _ TyFamInstDecl {tfid_eqn = e} <- tfs, r <- realSpan e.feqn_tycon]
+        [p | L _ TyFamInstDecl {tfid_eqn = e} <- tfs, p <- place e.feqn_tycon]
       datas =
-        [r | L _ DataFamInstDecl {dfid_eqn = e} <- dfs, r <- realSpan e.feqn_tycon]
-      realSpan n = [r | RealSrcSpan r _ <- [getLocA n]]
+        [p | L _ DataFamInstDecl {dfid_eqn = e} <- dfs, p <- place e.feqn_tycon]
+      place n = toList (sourcePlace (getLocA n))
 
 -- | The spans of the method binders and signatures of an instance.
-methodBinders :: ClsInstDecl GhcPs -> Set RealSrcSpan
+methodBinders :: ClsInstDecl GhcPs -> Set SourcePlace
 methodBinders d = case d of
   ClsInstDecl {cid_binds = bs, cid_sigs = ss} ->
     Set.fromList $
-      [ r
+      [ p
       | b <- bindsList bs,
         not (isApart b),
         FunBind {fun_id = n} <- [unLoc b],
-        RealSrcSpan r _ <- [getLocA n]
+        Just p <- [sourcePlace (getLocA n)]
       ]
-        ++ [ r
+        ++ [ p
            | s <- ss,
              n <- sigNames (unLoc s),
-             RealSrcSpan r _ <- [getLocA n]
+             Just p <- [sourcePlace (getLocA n)]
            ]
   where
     -- An instance signature is a ClassOpSig to the parser.
@@ -476,12 +489,12 @@ placeholderSpaces c = Map.fromList (withSyntax found c.syntax)
 
 -- | The spans of the method binders and signatures of the instances in
 -- code.
-methodBinderSpans :: Code -> Set RealSrcSpan
+methodBinderSpans :: Code -> Set SourcePlace
 methodBinderSpans c = case c.syntax of
   DeclsSyntax ds -> found ds
   _ -> Set.empty
   where
-    found :: (Data a) => a -> Set RealSrcSpan
+    found :: (Data a) => a -> Set SourcePlace
     found x = case cast x of
       Just (d :: ClsInstDecl GhcPs) -> methodBinders d
       Nothing
@@ -624,7 +637,8 @@ data ResolvedBody = ResolvedBody
   }
 
 -- | A name of a clause of this module that lands as a value reference:
--- where it was written, and the location its code carries.
+-- where it was written, and the location its code carries, without the
+-- offsets.
 data OwnLanding = OwnLanding
   { name :: RdrName,
     written :: Written,
