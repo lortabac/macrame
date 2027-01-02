@@ -1,0 +1,10 @@
+SameSpellingInSpliceCaptured.hs:16:17: error:
+    [Macrame] The name 'length' from a clause lands inside the scope of a local variable of the same name, bound at SameSpellingInSpliceCaptured.hs:16:17
+        length  (SameSpellingInSpliceCaptured.hs:10:38)
+      in the expansion of SameSpellingInSpliceCaptured.second, used at SameSpellingInSpliceCaptured.hs:16:17
+
+SameSpellingInSpliceCaptured.hs:16:39: error:
+    [Macrame] The name 'maxBound' from a clause lands inside the scope of a local variable of the same name, bound at SameSpellingInSpliceCaptured.hs:16:39
+        maxBound  (SameSpellingInSpliceCaptured.hs:14:58)
+      in the expansion of Lib.plusOne, used at SameSpellingInSpliceCaptured.hs:14:43
+      in the expansion of SameSpellingInSpliceCaptured.through, used at SameSpellingInSpliceCaptured.hs:16:39

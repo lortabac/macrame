@@ -1,0 +1,4 @@
+SameSpellingExtraErrorRebindable.hs:19:20: error:
+    [Macrame] The name 'fromInteger' from a clause lands inside the scope of a local variable of the same name, bound at SameSpellingExtraErrorRebindable.hs:19:20
+        fromInteger  (SameSpellingExtraErrorRebindable.hs:13:29)
+      in the expansion of SameSpellingExtraErrorRebindable.literal, used at SameSpellingExtraErrorRebindable.hs:19:20

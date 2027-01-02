@@ -17,11 +17,12 @@ where
 import Data.Data (Data, gmapQ)
 import Data.Foldable (toList)
 import Data.Functor.Identity (Identity (..))
-import Data.List (intercalate, isInfixOf, nub)
+import Data.List (intercalate, isInfixOf, nub, sort)
 import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Typeable (cast)
+import GHC.Data.Strict qualified as Strict
 import GHC.Hs
   ( GhcPs,
     HsDecl (..),
@@ -38,9 +39,13 @@ import GHC.Parser.Annotation (LocatedN, getLocA, locA)
 import GHC.Types.Name.Occurrence (OccName, mkDataOcc, mkTcOcc, mkVarOcc, occNameString)
 import GHC.Types.Name.Reader (RdrName, mkRdrQual, mkRdrUnqual, rdrNameOcc)
 import GHC.Types.SrcLoc
-  ( GenLocated (..),
+  ( BufPos (..),
+    BufSpan (..),
+    GenLocated (..),
     SrcSpan (..),
+    getBufSpan,
     noSrcSpan,
+    removeBufSpan,
     srcSpanStartCol,
     srcSpanStartLine,
     unLoc,
@@ -95,6 +100,7 @@ import Macrame.Internal.Expand
     limitsOf,
     normalise,
   )
+import Macrame.Internal.Expand qualified as Expand
 import Macrame.Internal.Heads (MacroHeads (..))
 import Macrame.Internal.Hygiene (TypeArguments (..))
 import Macrame.Internal.Names
@@ -139,6 +145,7 @@ import Macrame.Internal.Term
     Use (..),
     WrittenAs (..),
     erase,
+    noSyntaxInside,
     pprTerm,
   )
 import Macrame.Internal.Uses (isOutermostUse)
@@ -1294,9 +1301,18 @@ locationTests tc =
         Done t -> case writeExpr (erase t) of
           Just e -> do
             let ls = literalSpans e
-            expect (not (null ls) && all (== u.at) ls) ("spans: " ++ positions ls)
+            expect
+              (not (null ls) && all (== removeBufSpan u.at) ls)
+              ("spans: " ++ positions ls)
           Nothing -> Left "not written"
         _ -> Left ("got " ++ shownOutcome o),
+    offsetsHold "a name of this module keeps its offsets" id $
+      -- The r is renamed, and the (+) is a name alone.
+      ["(+)", "+", "negate", "r", "size", "y"],
+    offsetsHold
+      "a name of another module has those of the use"
+      (\env -> env {Expand.here = moduleNamed "Other"})
+      ["expand inc y", "y"],
     expandTest "a name keeps its argument's location" $
       lastUse tc ["macro lam v = \\v -> v", "x = expand lam y"] $ \u o ->
         case (o, u.node) of
@@ -1308,6 +1324,23 @@ locationTests tc =
           _ -> Left ("got " ++ shownOutcome o)
   ]
   where
+    -- What the source has at the offsets in the result, each once.
+    offsetsHold n change want = expandTest n $ do
+      let ls = ["macro inc x = \\r -> (negate x + 1, r {size}, (+))", "x = expand inc y"]
+          text = unlines ("module Test where" : ls)
+          at (BufSpan (BufPos a) (BufPos b)) = take (b - a) (drop a text)
+      r <- setup tc ls
+      pure $ do
+        s <- r
+        case s.uses of
+          [u] | Done t <- (expandUse (change s.env) Set.empty u).outcome ->
+            case writeExpr (erase t) of
+              Just e ->
+                let offsets = [b | Strict.Just b <- map getBufSpan (allSpans e)]
+                    found = nub (sort (map at offsets))
+                 in expect (found == want) ("got " ++ show found)
+              Nothing -> Left "not written"
+          _ -> Left "not expanded"
     positions = show . map position
     position s = case s of
       RealSrcSpan r _ -> show (srcSpanStartLine r, srcSpanStartCol r)
@@ -1555,6 +1588,14 @@ spansOf t = t.at : concatMap piece t.metadata ++ inNode t.node
       ConsChain xs tl -> concatMap spansOf xs ++ spansOf tl
       Node _ xs -> concatMap spansOf xs
       _ -> []
+
+-- | Every location in some syntax.
+allSpans :: (Data a) => a -> [SrcSpan]
+allSpans x = case cast x of
+  Just s -> [s]
+  Nothing
+    | noSyntaxInside x -> []
+    | otherwise -> concat (gmapQ allSpans x)
 
 -- | The locations of the literals in some syntax.
 literalSpans :: (Data a) => a -> [SrcSpan]

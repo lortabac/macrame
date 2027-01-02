@@ -91,6 +91,7 @@ import GHC.Types.SrcLoc
     SrcSpan (..),
     realSrcSpanEnd,
     realSrcSpanStart,
+    removeBufSpan,
     srcSpanFile,
     unLoc,
   )
@@ -470,12 +471,16 @@ uniqueNames :: [Resolved] -> [Resolved]
 uniqueNames = go Map.empty
   where
     -- The spans seen for each name. SrcSpan has no Ord, but one name
-    -- is written at few places.
+    -- is written at few places. Compared without the offsets, or the
+    -- names of clauses at one use would differ (see
+    -- Note [Captured names] in "Macrame.Internal.Capture").
     go seen rs = case rs of
       [] -> []
       r : rest
-        | r.at `elem` Map.findWithDefault [] r.name seen -> go seen rest
-        | otherwise -> r : go (Map.insertWith (++) r.name [r.at] seen) rest
+        | at `elem` Map.findWithDefault [] r.name seen -> go seen rest
+        | otherwise -> r : go (Map.insertWith (++) r.name [at] seen) rest
+        where
+          at = removeBufSpan r.at
 
 -- | For tests: every qualified or uppercase name the module refers to,
 -- names in macro clauses included. Definitions, binders, import and

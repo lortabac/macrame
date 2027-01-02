@@ -1,0 +1,5 @@
+SameSpellingInGeneratedSpliceCaptured.hs:16:1: error:
+    [Macrame] The name 'length' from a clause lands inside the scope of a local variable of the same name, bound at SameSpellingInGeneratedSpliceCaptured.hs:16:1
+        length  (SameSpellingInGeneratedSpliceCaptured.hs:9:38)
+      in the expansion of SameSpellingInGeneratedSpliceCaptured.second, used at SameSpellingInGeneratedSpliceCaptured.hs:13:21
+      in the expansion of SameSpellingInGeneratedSpliceCaptured.gen, used at SameSpellingInGeneratedSpliceCaptured.hs:16:1

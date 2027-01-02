@@ -9,11 +9,6 @@ PatternSynonym.hs:63:1: error:
         x  (PatternSynonym.hs:42:46)
       in the expansion of PatternSynonym.byArgument, used at PatternSynonym.hs:63:1
 
-PatternSynonym.hs:65:1: error:
-    [Macrame] The name 'x' from a clause lands inside the scope of a local variable of the same name, bound at PatternSynonym.hs:65:1
-        x  (PatternSynonym.hs:48:53)
-      in the expansion of PatternSynonym.mixed, used at PatternSynonym.hs:65:1
-
 ==================== Macrame: expansion of PatternSynonym ====================
 
 module PatternSynonym where

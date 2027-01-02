@@ -3,9 +3,9 @@
 
 -- A variable bound in a pattern synonym declaration is no captured name.
 -- It can capture the name of another clause, and a variable of the use
--- can capture a name of the declaration. byLocal, byArgument and mixed
--- are errors. mixed is a false one: nothing captures its last x, but a
--- local of the same use is called x. Renaming it avoids the error.
+-- can capture a name of the declaration. byLocal and byArgument are
+-- errors. mixed is not: nothing captures its last x, though a local of
+-- the same use is called x.
 module PatternSynonym where
 
 import Macrame

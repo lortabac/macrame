@@ -1,0 +1,10 @@
+SameSpellingExtraErrorDo.hs:16:20: error:
+    [Macrame] The name 'mempty' from a clause lands inside the scope of a local variable of the same name, bound at SameSpellingExtraErrorDo.hs:16:20
+        mempty  (SameSpellingExtraErrorDo.hs:14:19)
+      in the expansion of SameSpellingExtraErrorDo.second, used at SameSpellingExtraErrorDo.hs:16:20
+
+SameSpellingExtraErrorDo.hs:16:20: error:
+    [Macrame] The name 'mempty' from a clause lands inside the scope of a local variable of the same name, bound at SameSpellingExtraErrorDo.hs:16:20
+        mempty  (SameSpellingExtraErrorDo.hs:14:44)
+      in the expansion of SameSpellingExtraErrorDo.end, used at SameSpellingExtraErrorDo.hs:14:33
+      in the expansion of SameSpellingExtraErrorDo.second, used at SameSpellingExtraErrorDo.hs:16:20

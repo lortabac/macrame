@@ -18,22 +18,32 @@ module Macrame.Internal.Capture
     -- * Internal
 
     -- | Exported for the unit tests.
+    Local (..),
+    Locals,
     capturesOf,
   )
 where
 
-import Control.Applicative ((<|>))
 import Data.Data (Data, gmapQ)
 import Data.Either (partitionEithers)
+import Data.List (partition)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Typeable (cast)
+import GHC.Data.Strict qualified as Strict
 import GHC.Hs (GhcRn, GhcTc, HsExpr (..), HsGroup, LHsExpr)
 import GHC.Parser.Annotation (locA)
 import GHC.Types.Name (Name, getName, isInternalName, nameOccName, nameSrcSpan)
 import GHC.Types.Name.Occurrence (isVarOcc, occNameFS)
 import GHC.Types.Name.Reader (rdrNameOcc)
-import GHC.Types.SrcLoc (GenLocated (..), RealSrcSpan, SrcSpan (..))
+import GHC.Types.SrcLoc
+  ( BufSpan,
+    GenLocated (..),
+    RealSrcSpan,
+    SrcSpan (..),
+    getBufSpan,
+    noSrcSpan,
+  )
 import GHC.Utils.Outputable (ppr)
 import GHC.Utils.Panic (pprPanic)
 import Macrame.Internal.Clause (snippet)
@@ -63,11 +73,48 @@ a type or a field.
 
 At expansion, each such name that lands as a value is recorded, with the
 location its code gets: that of the root where its clause was
-instantiated. In the renamer hook, a local variable occurrence at that
-location with the same spelling is a capture, if the name is in scope
-at the top level where it was written: in the clause's segment, as the
-lookups of the bodies find it (see Note [Looking names up] in
+instantiated. In the renamer hook, a local variable occurrence that is
+that name (see below) is a capture, if the name is in scope at the top
+level where it was written: in the clause's segment, as the lookups of
+the bodies find it (see Note [Looking names up] in
 "Macrame.Internal.Rename"). A name in scope nowhere is not an error.
+
+Which occurrence is a recorded name: all the code of a root has the
+root's location, so file, line and column are not enough. But a SrcSpan
+also holds the offsets in the source (its BufSpan), which GHC keeps and
+never shows. So in the code of a root:
+
+- a name of this module's clauses keeps the offsets where it was
+  written;
+- a name of another module's clauses, or a built one, has those of the
+  use. Its own are offsets in another file, and could be equal to some
+  here by accident;
+- an expression that is only such a name has the same offsets. Other
+  code has none, or those of the use. The placeholder of a head variable
+  has none.
+
+An occurrence is a recorded name if location, spelling and offsets are
+the same. If it has no offsets, location and spelling decide: GHC took
+its location from something that is not the name, and a missed capture
+would be silent. The cases we know:
+
+- a pun of a head variable, C {v}: GHC gives the variable the location
+  of the field, not the one of the name v is bound to. This can be a
+  capture;
+- up to 9.12, in a top-level splice, a head variable that is the last
+  statement of a do: only the location of the statement is left. This
+  can be a capture too;
+- a variable GHC adds, like those of a record wildcard, C {..}, or, in
+  a top-level splice, the fromInteger of a literal with
+  RebindableSyntax;
+- a variable a nested splice makes.
+
+The last two are never a capture, so they give an extra error if a
+clause name with that spelling lands in the same root.
+
+The offsets also tell apart two names of this module written at the same
+file, line and column: in a file included twice, or after two equal LINE
+pragmas.
 
 A splice an expansion generates cuts a segment into groups, and GHC
 renames the code before it first. So a matched record whose name isn't
@@ -87,11 +134,10 @@ Note [Splices] in "Macrame.Internal.Plugin"). A splice nested in a
 declaration is renamed with its group, which keeps its code: its
 records are matched there.
 
-Known extra errors: records are told apart by spelling and location
-only. Two clause names with one spelling in one root, or a built or
-foreign name spelled like a clause name, give an extra error when one
-of them is captured. Names in code that is later dropped are still
-recorded, so they can add such an extra error too.
+One error per place written: a clause instantiated twice in one root
+gives its names the same offsets each time. Each is recorded once, with
+the chain of the first time, and reported once if any is captured. So
+the chain can show the other use of the clause.
 
 Late errors: a capture that waits is reported only when GHC reaches the
 definition. A failed splice or a renaming error on the way stops the
@@ -142,68 +188,84 @@ inTopScope refs r =
     (writtenName r.landing.name, WrittenValue)
     (Map.findWithDefault Map.empty r.landing.written.clause refs)
 
--- | The occurrences of local variables in a group, by where they are.
-localsIn :: HsGroup GhcRn -> Map RealSrcSpan [Name]
-localsIn g = Map.fromListWith (++) [(r, [n]) | (r, n) <- go g]
+-- | An occurrence of a local variable, with the offsets in the source
+-- that its location holds, if any.
+data Local = Local {offsets :: Strict.Maybe BufSpan, name :: Name}
+
+-- | Occurrences of local variables, by where they are.
+type Locals = Map RealSrcSpan [Local]
+
+-- | The occurrences given, by where they are. Those with no place in a
+-- file are left out.
+localsAt :: [(SrcSpan, Name)] -> Locals
+localsAt ls =
+  Map.fromListWith
+    (++)
+    [(r, [Local {offsets = b, name = n}]) | (RealSrcSpan r b, n) <- ls]
+
+-- | The occurrences of local variables in a group.
+localsIn :: HsGroup GhcRn -> Locals
+localsIn = localsAt . go
   where
-    go :: (Data a) => a -> [(RealSrcSpan, Name)]
+    go :: (Data a) => a -> [(SrcSpan, Name)]
     go x = case cast x of
-      Just (e :: HsExpr GhcRn)
-        | Just (RealSrcSpan r _, n) <- localVar e -> [(r, n)]
+      Just (e :: HsExpr GhcRn) | Just l <- localVar e -> [l]
       _ -> concat (gmapQ go x)
 
--- | The occurrences of local variables in a typechecked splice, by
--- where they are, those in its quotations included.
-localsInSplice :: LHsExpr GhcTc -> Map RealSrcSpan [Name]
-localsInSplice e = Map.fromListWith (++) [(r, [n]) | (r, n) <- go Nothing e]
+-- | The occurrences of local variables in a typechecked splice, those
+-- in its quotations included.
+localsInSplice :: LHsExpr GhcTc -> Locals
+localsInSplice = localsAt . go noSrcSpan
   where
-    -- The location of the nearest expression around.
-    go :: (Data a) => Maybe RealSrcSpan -> a -> [(RealSrcSpan, Name)]
+    -- The location is the one of the nearest expression around.
+    go :: (Data a) => SrcSpan -> a -> [(SrcSpan, Name)]
     go around x = case cast x of
-      Just (L l ex :: LHsExpr GhcTc)
-        | RealSrcSpan r _ <- locA l -> expr (Just r) ex
+      Just (L l ex :: LHsExpr GhcTc) -> expr (locA l `orElse` around) ex
       _ -> case cast x of
         Just (ex :: HsExpr GhcTc) -> expr around ex
         _ -> case cast x of
           -- A quotation keeps its body renamed.
-          Just (ex :: HsExpr GhcRn)
-            | Just (RealSrcSpan r _, n) <- localVar ex -> [(r, n)]
+          Just (ex :: HsExpr GhcRn) | Just l <- localVar ex -> [l]
           _ -> concat (gmapQ (go around) x)
-    expr :: Maybe RealSrcSpan -> HsExpr GhcTc -> [(RealSrcSpan, Name)]
+    expr :: SrcSpan -> HsExpr GhcTc -> [(SrcSpan, Name)]
     expr around ex = case ex of
       -- Up to 9.12 the typechecker drops the location of a variable's
       -- own name: take the one of the nearest expression around it.
-      -- Generated code carries its root's location everywhere, so the
-      -- record still matches.
       HsVar _ (L l v)
-        | isInternalName (getName v),
-          Just r <- real (locA l) <|> around ->
-            [(r, getName v)]
+        | isInternalName (getName v) -> [(locA l `orElse` around, getName v)]
       _ -> concat (gmapQ (go around) ex)
-    real s = case s of
-      RealSrcSpan r _ -> Just r
-      UnhelpfulSpan _ -> Nothing
+    orElse l around = case l of
+      RealSrcSpan _ _ -> l
+      UnhelpfulSpan _ -> around
 
--- | Check records against the local variables, by location. A record
--- that matches a local waits, with the old waiting ones, until its name
--- is in scope. The function says whether a record's name is in scope at
--- the top level where it was written.
-capturesOf ::
-  Map RealSrcSpan [Name] -> (Recorded -> Bool) -> [Waiting] -> [Recorded] -> Captures
-capturesOf locals inScope ws rs = Captures {errors, kept, unsettled}
+-- | Check records against the local variables. A record that matches a
+-- local waits, with the old waiting ones, until its name is in scope.
+-- The function says whether a record's name is in scope at the top
+-- level where it was written.
+capturesOf :: Locals -> (Recorded -> Bool) -> [Waiting] -> [Recorded] -> Captures
+capturesOf ls inScope ws rs = Captures {errors, kept, unsettled}
   where
     (matched, kept) = partitionEithers (map match rs)
-    match r = case filter (sameName r.landing) (localsAt r.landing.landedIn) of
-      n : _ -> Left Waiting {record = r, binder = n}
+    match r = case capturing r.landing (Map.findWithDefault [] r.landing.landedIn ls) of
+      l : _ -> Left Waiting {record = r, binder = l.name}
       [] -> Right r
     (errors, unsettled) = partitionEithers (map settle (ws ++ matched))
     settle w
       | inScope w.record = Left (report w.record w.binder)
       | otherwise = Right w
-    localsAt at = Map.findWithDefault [] at locals
-    sameName o n =
-      isVarOcc (nameOccName n)
-        && occNameFS (nameOccName n) == occNameFS (rdrNameOcc o.name)
+
+-- | Of the local variables where a name landed, those that are that
+-- name: the ones with its spelling and offsets, then those with its
+-- spelling where the offsets of one side are missing.
+capturing :: OwnLanding -> [Local] -> [Local]
+capturing o ls = same ++ filter unknown others
+  where
+    (same, others) = partition (\l -> l.offsets == own) (filter spelled ls)
+    own = getBufSpan o.written.at
+    unknown l = own == Strict.Nothing || l.offsets == Strict.Nothing
+    spelled l =
+      isVarOcc (nameOccName l.name)
+        && occNameFS (nameOccName l.name) == occNameFS (rdrNameOcc o.name)
 
 -- | The error for a captured name: at its use, with the chain when it
 -- was recorded, quoting the name where it was written.

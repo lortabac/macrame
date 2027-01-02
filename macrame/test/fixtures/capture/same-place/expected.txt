@@ -1,0 +1,24 @@
+SamePlace.hs:79:6: error:
+    [Macrame] The name 'x' from a clause lands inside the scope of a local variable of the same name, bound at SamePlace.hs:79:6
+        x  (Gen.x:7:4)
+      in the expansion of SamePlace.free, used at SamePlace.hs:79:6
+
+SamePlace.hs:80:6: error:
+    [Macrame] The name 'x' from a clause lands inside the scope of a local variable of the same name, bound at SamePlace.hs:80:6
+        x  (Gen.x:7:11)
+      in the expansion of SamePlace.local, used at SamePlace.hs:80:6
+
+SamePlace.hs:81:6: error:
+    [Macrame] The name 'x' from a clause lands inside the scope of a local variable of the same name, bound at SamePlace.hs:81:6
+        x  (Gen.x:7:6)
+      in the expansion of SamePlace.binder, used at SamePlace.hs:81:6
+
+SamePlace.hs:82:6: error:
+    [Macrame] The name 'x' from a clause lands inside the scope of a local variable of the same name, bound at SamePlace.hs:82:6
+        x  (Gen.x:7:6)
+      in the expansion of SamePlace.splice, used at SamePlace.hs:82:6
+
+SamePlace.hs:84:1: error:
+    [Macrame] The name 'xx' from a clause lands inside the scope of a local variable of the same name, bound at SamePlace.hs:84:1
+        xx  (Gen.x:7:5)
+      in the expansion of SamePlace.method, used at SamePlace.hs:84:1

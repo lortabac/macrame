@@ -72,7 +72,9 @@ import GHC.Types.SrcLoc
   ( GenLocated (..),
     RealSrcSpan,
     SrcSpan (..),
+    getBufSpan,
     isSubspanOf,
+    removeBufSpan,
     unLoc,
   )
 import GHC.Unit.Module (Module, ModuleName, moduleName)
@@ -165,6 +167,7 @@ import Macrame.Internal.Term
     Qualifier (..),
     SiteKind (..),
     Sorted (..),
+    SourcePlace,
     Term (..),
     Use (..),
     Written (at),
@@ -177,6 +180,7 @@ import Macrame.Internal.Term
     pprTerm,
     relocateCode,
     size,
+    sourcePlace,
     traverseParts,
     useWithArguments,
     useWithMacro,
@@ -224,7 +228,8 @@ their own. So an error GHC finds in generated code points at the use,
 and one in an argument points into the argument. A use nested in an
 argument is its own root, so its code carries its own location.
 Relocation is done while instantiating: afterwards the two can't be
-told apart.
+told apart. The offsets in a location tell the names of this module's
+clauses apart: see Note [Captured names] in "Macrame.Internal.Capture".
 
 A name at a binder in code (a pattern variable, a function name, a
 type variable binder) can't take a qualified name: ArgumentNotAName.
@@ -406,7 +411,7 @@ data ExpandEnv = ExpandEnv
     here :: Module,
     -- | Where names bind, in the clause bodies: binders and top-level
     -- definitions, from the walk.
-    binders :: Set RealSrcSpan,
+    binders :: Set SourcePlace,
     limits :: Limits,
     -- | The local declarations descOf can read, by name.
     descriptions :: Map OccName Description,
@@ -447,13 +452,13 @@ limitsOf o = Limits {depth = o.maxDepth, expansions = o.maxExpansions, nodes = o
 -- | Where names bind: binders and top-level definitions, as the walk
 -- reports them. Clause bodies are in the module, so their binders are
 -- in it too.
-bindingSpans :: [Event] -> Set RealSrcSpan
+bindingSpans :: [Event] -> Set SourcePlace
 bindingSpans events =
   Set.fromList
-    [ r
+    [ p
     | Event {what = NameEvent role n} <- events,
       binds role,
-      RealSrcSpan r _ <- [getLocA n]
+      Just p <- [sourcePlace (getLocA n)]
     ]
   where
     binds role = case role of
@@ -955,7 +960,7 @@ data Progress = Progress
 data OwnKey = OwnKey
   { spelling :: LexicalFastString,
     landedIn :: RealSrcSpan,
-    writtenAt :: RealSrcSpan
+    writtenAt :: SourcePlace
   }
   deriving (Eq, Ord)
 
@@ -1156,8 +1161,8 @@ recordAmbiguity a = do
 -- the chain of uses now. See Note [Captured names] in
 -- "Macrame.Internal.Capture".
 recordOwn :: OwnLanding -> Expanding ()
-recordOwn o = case o.written.at of
-  RealSrcSpan w _ -> do
+recordOwn o = case sourcePlace o.written.at of
+  Just w -> do
     c <- context
     let x = Recorded {landing = o, chain = map (.frame) c.active}
         key =
@@ -1168,7 +1173,7 @@ recordOwn o = case o.written.at of
             }
         keep k = k {ownRecords = Map.insertWith (\_ old -> old) key x k.ownRecords}
     Expanding (\_ k -> (Right (), keep k))
-  UnhelpfulSpan _ -> pure ()
+  Nothing -> pure ()
 
 -- | An identifier that lands at the location given, decided: see
 -- Note [Names resolved where they are written] in
@@ -1286,9 +1291,7 @@ holeLanding env c i h = case h.site of
       | otherwise = case Map.lookup i (placeholderSpaces c) of
           Just ns | isTcClsNameSpace ns || isTvNameSpace ns -> Just TypeLanding
           _ -> Just ValueLanding
-    isMethod = case h.term.at of
-      RealSrcSpan r _ -> Set.member r (methodBinderSpans c)
-      UnhelpfulSpan _ -> False
+    isMethod = maybe False (`Set.member` methodBinderSpans c) (sourcePlace h.term.at)
 
 -- | Stop if a term of this size is too big.
 checkNodes :: Term -> Int -> Expanding ()
@@ -1470,11 +1473,12 @@ instantiate landing at b t = do
       env <- (.env) <$> context
       traverse_ (notAName env) c.holes
       hs <- traverse (codeHole env c) (zip [0 ..] c.holes)
+      let relocated = relocateCode (nameAt env c.writtenIn at) (removeBufSpan at)
       pure
         Term
           { at,
             metadata = ms,
-            node = Code (relocateCode at (withHoles hs c))
+            node = Code (relocated (withHoles hs c))
           }
     List xs -> do
       ys <- spliced xs
@@ -1493,8 +1497,10 @@ instantiate landing at b t = do
         y : ys' -> Term {at, metadata = ms, node = App f' (y :| ys')}
     -- Decided before it moves: the answers keep where it was written.
     Ident i -> do
+      env <- (.env) <$> context
       i' <- maybe (pure i) (\l -> decide l at i) landing
-      pure Term {at, metadata = ms, node = Ident (identifierAt at i')}
+      let at' = nameAt env i.writtenIn at i.at
+      pure Term {at = at', metadata = ms, node = Ident (identifierAt at' i')}
     Annotated e ty -> do
       e' <- go e
       ty' <- instantiate (Just TypeLanding) at b ty
@@ -1598,7 +1604,7 @@ declaredNames e ts = case e of
 binderSite :: ExpandEnv -> Hole -> Bool
 binderSite env h = case h.site of
   PatternSite -> True
-  NameSite | RealSrcSpan r _ <- h.term.at -> Set.member r env.binders
+  NameSite | Just p <- sourcePlace h.term.at -> Set.member p env.binders
   _ -> False
 
 -- | The term a head variable is bound to.
@@ -1627,6 +1633,15 @@ parts f n = case n of
 -- | A piece of metadata with each field changed.
 onFields :: (Applicative f) => (Term -> f Term) -> Piece -> f Piece
 onFields f p = Piece p.tag <$> traverse f p.fields
+
+-- | The location a name of a body gets, from the module it is written
+-- in, the root's location and its own. It is the root's, but a name
+-- written in this module keeps its own offsets: see
+-- Note [Captured names] in "Macrame.Internal.Capture".
+nameAt :: ExpandEnv -> Module -> SrcSpan -> SrcSpan -> SrcSpan
+nameAt env m at from = case at of
+  RealSrcSpan r _ | m == env.here -> RealSrcSpan r (getBufSpan from)
+  _ -> at
 
 -- | The identifier, at another location.
 identifierAt :: SrcSpan -> Identifier -> Identifier
